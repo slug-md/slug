@@ -1,0 +1,260 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import {COMMENTS_MANIFEST, serializeCommentsManifest} from '@slug/contract'
+import {resolveAliasTarget} from './aliases'
+import {publicationAssetOutputPath} from './assets'
+import {BuildDiagnosticsError, type BuildDiagnostic, type PublicationModel} from './types'
+
+function decodeHtmlEntities(raw: string): string {
+  return raw
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;|&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_m, dec: string) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&amp;/g, '&')
+}
+
+function extractAttr(tag: string, attrName: string): string | null {
+  const re = new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i')
+  const match = re.exec(tag)
+  if (!match) return null
+  return decodeHtmlEntities(match[1] ?? match[2] ?? '')
+}
+
+function findMetaContent(html: string, attr: 'name' | 'property', value: string): string | null {
+  const metaTags = html.match(/<meta\b[^>]*>/gi) ?? []
+  for (const tag of metaTags) {
+    if (extractAttr(tag, attr)?.toLowerCase() === value.toLowerCase()) {
+      return extractAttr(tag, 'content')
+    }
+  }
+  return null
+}
+
+function findCanonicalHref(html: string): string | null {
+  const linkTags = html.match(/<link\b[^>]*>/gi) ?? []
+  for (const tag of linkTags) {
+    if (extractAttr(tag, 'rel')?.toLowerCase() === 'canonical') {
+      return extractAttr(tag, 'href')
+    }
+  }
+  return null
+}
+
+/**
+ * Post-build verifier asserting output completeness, metadata round-trip parity,
+ * asset existence, and comment embeds before publishing the artifact.
+ */
+export function verifyPagesArtifact(outputDir: string, model: PublicationModel): void {
+  const diagnostics: BuildDiagnostic[] = []
+
+  const requiredFiles = [
+    'index.html',
+    '404.html',
+    'feed.xml',
+    'sitemap.xml',
+    '.nojekyll',
+  ]
+  for (const rel of requiredFiles) {
+    if (!fs.existsSync(path.join(outputDir, rel))) {
+      diagnostics.push({
+        file: rel,
+        code: 'MISSING_ARTIFACT_FILE',
+        message: `Expected generated file "${rel}" is missing from artifact output`,
+      })
+    }
+  }
+
+  const payloads = [
+    'index.txt',
+    ...model.sections.flatMap(({name}) => [name + '.txt', path.join(name, 'index.txt')]),
+    ...[...model.articles, ...model.pages]
+      .filter(doc => !('sectionIndex' in doc && doc.sectionIndex))
+      .map(doc => path.join(doc.section, doc.stem + '.txt')),
+  ]
+  for (const file of payloads) {
+    const stat = fs.statSync(path.join(outputDir, file), {throwIfNoEntry: false})
+    if (!stat?.isFile() || stat.size === 0) {
+      diagnostics.push({file, code: 'MISSING_ARTIFACT_FILE', message: 'Missing or empty navigation payload'})
+    }
+  }
+
+  const feedPath = path.join(outputDir, 'feed.xml')
+  const feedXml = fs.existsSync(feedPath) ? fs.readFileSync(feedPath, 'utf-8') : ''
+  const sitemapPath = path.join(outputDir, 'sitemap.xml')
+  const sitemapXml = fs.existsSync(sitemapPath) ? fs.readFileSync(sitemapPath, 'utf-8') : ''
+  const archives = new Map<string, string>()
+  const feedSections = new Set<string>()
+  for (const section of model.sections) {
+    const index = path.join(outputDir, section.name, 'index.html')
+    if (!fs.existsSync(index))
+      diagnostics.push({file: index, code: 'MISSING_ARTIFACT_FILE', message: 'Missing archive'})
+    else archives.set(section.name, fs.readFileSync(index, 'utf8'))
+    if (section.feed) feedSections.add(section.name)
+  }
+
+  const allReferencedAssets = new Set<string>()
+  const sectionNames = new Set(model.sections.map(s => s.name.toLowerCase()))
+
+  for (const article of [...model.articles, ...model.pages]) {
+    for (const a of article.assets) allReferencedAssets.add(a)
+
+    const articleRel = path.join(article.section, article.stem + '.html')
+    const articleFull = path.join(outputDir, articleRel)
+    if (!fs.existsSync(articleFull)) {
+      diagnostics.push({
+        file: articleRel,
+        code: 'MISSING_ARTICLE_HTML',
+        message: `Admitted post "${article.sourcePath}" has no generated HTML at "${articleRel}"`,
+      })
+      continue
+    }
+
+    const html = fs.readFileSync(articleFull, 'utf-8')
+
+    // 1. Canonical URL check
+    const canonical = findCanonicalHref(html)
+    if (canonical !== article.canonicalUrl) {
+      diagnostics.push({
+        file: articleRel,
+        field: 'canonical',
+        code: 'CANONICAL_MISMATCH',
+        message: `Expected canonical "${article.canonicalUrl}", found "${canonical ?? '(missing)'}"`,
+      })
+    }
+
+    // 2. All three description meta tags must round-trip to the exact resolved plain-text description
+    const metaDesc = findMetaContent(html, 'name', 'description')
+    const ogDesc = findMetaContent(html, 'property', 'og:description')
+    const twDesc = findMetaContent(html, 'name', 'twitter:description')
+
+    for (const [label, actual] of [
+      ['meta[name="description"]', metaDesc],
+      ['meta[property="og:description"]', ogDesc],
+      ['meta[name="twitter:description"]', twDesc],
+    ] as const) {
+      if (actual !== article.description) {
+        diagnostics.push({
+          file: articleRel,
+          field: label,
+          code: 'DESCRIPTION_META_MISMATCH',
+          message: `Expected ${label} to equal resolved description`,
+        })
+      }
+    }
+
+    if ('projects' in article && article.projects) {
+      const links = new Set((html.match(/<a\b[^>]*>/gi) ?? []).map(tag => extractAttr(tag, 'href')))
+      for (const project of article.projects) {
+        const primary = project.href.startsWith('/') ? model.site.encodedBasePath + project.href : project.href
+        for (const href of [primary, project.demo, project.repository?.url]) {
+          if (href && !links.has(href))
+            diagnostics.push({file: articleRel, code: 'MISSING_PROJECT_LINK', message: 'Missing project link ' + href})
+        }
+      }
+    }
+    if ('project' in article && article.project) {
+      const links = new Set((html.match(/<a\b[^>]*>/gi) ?? []).map(tag => extractAttr(tag, 'href')))
+      const {demo, repository, href: projectHref} = article.project
+      const source = repository?.url !== projectHref ? repository?.url : undefined
+      for (const href of [source, demo]) {
+        if (href && !links.has(href))
+          diagnostics.push({file: articleRel, code: 'MISSING_PROJECT_LINK', message: 'Missing project link ' + href})
+      }
+    }
+
+    // 3. Posts index must link to this article's slashless encodedPath
+    if ('publishedAt' in article && !archives.get(article.section)?.includes(`href="${article.encodedPath}"`)) {
+      diagnostics.push({
+        file: article.section + '/index.html',
+        field: article.stem,
+        code: 'MISSING_POSTS_INDEX_LINK',
+        message: `Posts index does not contain link to "${article.encodedPath}"`,
+      })
+    }
+
+    // 4. Atom feed and sitemap.xml must contain entries for this article's canonicalUrl
+    if (
+      ('publishedAt' in article && feedSections.has(article.section)) !==
+      feedXml.includes(`<id>${article.canonicalUrl}</id>`)
+    ) {
+      diagnostics.push({
+        file: 'feed.xml',
+        field: article.stem,
+        code: 'MISSING_ATOM_ENTRY',
+        message: `Incorrect Atom inclusion for "${article.canonicalUrl}"`,
+      })
+    }
+    if (!sitemapXml.includes(`<loc>${article.canonicalUrl}</loc>`)) {
+      diagnostics.push({
+        file: 'sitemap.xml',
+        field: article.stem,
+        code: 'MISSING_SITEMAP_ENTRY',
+        message: `Sitemap does not contain entry loc "${article.canonicalUrl}"`,
+      })
+    }
+
+    // 5. Verify any front-matter redirect aliases point canonically to this article
+    for (const aliasPath of article.aliases ?? []) {
+      const resolved = resolveAliasTarget(aliasPath, sectionNames)
+      if (!resolved.ok) continue
+      const aliasFull = path.join(outputDir, ...resolved.value.outputRelPath.split('/'))
+      if (!fs.existsSync(aliasFull)) {
+        diagnostics.push({
+          file: resolved.value.outputRelPath,
+          field: 'aliases',
+          code: 'MISSING_ALIAS_HTML',
+          message: `Expected redirect page for alias "${aliasPath}" at "${resolved.value.outputRelPath}"`,
+        })
+        continue
+      }
+      const aliasHtml = fs.readFileSync(aliasFull, 'utf-8')
+      if (findCanonicalHref(aliasHtml) !== article.canonicalUrl) {
+        diagnostics.push({
+          file: resolved.value.outputRelPath,
+          field: 'aliases',
+          code: 'ALIAS_CANONICAL_MISMATCH',
+          message: `Redirect alias "${aliasPath}" canonical href does not match "${article.canonicalUrl}"`,
+        })
+      }
+    }
+
+    const embedded = /<iframe\b[^>]*\btitle="Comments"/i.test(html)
+    if (embedded !== article.comments) {
+      diagnostics.push({
+        file: articleRel,
+        code: 'INVALID_COMMENT_EMBED',
+        message: 'Comment iframe does not match the article settings',
+      })
+    }
+  }
+  const manifest = path.join(outputDir, COMMENTS_MANIFEST)
+  const expected = model.site.comments
+    ? serializeCommentsManifest(model.articles, model.site.discussionCategory)
+    : undefined
+  if ((fs.existsSync(manifest) ? fs.readFileSync(manifest, 'utf8') : undefined) !== expected) {
+    diagnostics.push({
+      file: COMMENTS_MANIFEST,
+      code: 'INVALID_MANIFEST',
+      message: 'Comments manifest does not match the publication',
+    })
+  }
+
+  // Ensure all referenced local assets were copied into the artifact
+  for (const relAsset of allReferencedAssets) {
+    const outputRel = publicationAssetOutputPath(relAsset)
+    if (!fs.existsSync(path.join(outputDir, ...outputRel.split('/')))) {
+      diagnostics.push({
+        file: relAsset,
+        code: 'MISSING_COPIED_ASSET',
+        message: `Referenced local asset "${relAsset}" was not copied into the Pages artifact`,
+      })
+    }
+  }
+
+  if (diagnostics.length > 0) {
+    throw new BuildDiagnosticsError(diagnostics)
+  }
+}

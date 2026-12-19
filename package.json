@@ -1,0 +1,49 @@
+{
+  "name": "slug",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Publish Markdown blogs on GitHub Pages.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "pnpm --filter blog dev",
+    "build": "pnpm --filter blog build",
+    "check": "pnpm --filter blog check",
+    "lint": "pnpm run lint:js && pnpm run lint:css",
+    "lint:js": "eslint .",
+    "lint:css": "stylelint \"**/*.css\"",
+    "lint:oxlint": "oxlint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm --filter @slug/contract exec tsc --noEmit && pnpm --filter blog exec tsc --noEmit && pnpm --filter comments typecheck",
+    "test": "vitest run"
+  },
+  "prettier": "@github/prettier-config",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.26.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.26.0",
+  "type": "module",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@github/prettier-config": "^0.0.6",
+    "@next/eslint-plugin-next": "^16.5.0",
+    "@playwright/test": "^1.65.2",
+    "@primer/stylelint-config": "^13.6.0",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-primer-react": "^9.4.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "oxlint": "^1.96.0",
+    "prettier": "^3.10.1",
+    "stylelint": "^16.26.1",
+    "tsx": "^4.23.15",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

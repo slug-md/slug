@@ -1,0 +1,128 @@
+import {embedOrigin} from '../src/embedOrigin'
+import {authorize, callback, exchangeEmbed, getViewer, logout} from './session'
+import {githubBackoff} from './octokit'
+import {resetAppCache, discussionId, verifyArticle, readThread, replies, mutate} from './github'
+import {HttpError, requireSameOrigin, threadParams, type Env} from './runtime'
+
+async function api(request: Request, env: Env, url: URL) {
+  let data: Record<string, unknown> = {}
+  const write = request.method === 'POST'
+  if (write) {
+    requireSameOrigin(request)
+    if (!request.headers.get('content-type')?.startsWith('application/json')) throw new HttpError(415, 'Expected JSON.')
+    try {
+      data = await request.json()
+    } catch {
+      throw new HttpError(400, 'Invalid JSON.')
+    }
+    if (!data || !['comment', 'reply', 'reaction', 'upvote', 'preview'].includes(String(data.action)))
+      throw new HttpError(400, 'Unknown action.')
+    if (
+      !['reaction', 'upvote'].includes(String(data.action)) &&
+      (typeof data.body !== 'string' || !data.body.trim() || data.body.length > 65536)
+    )
+      throw new HttpError(400, 'Enter a comment of up to 65536 characters.')
+  } else if (request.method !== 'GET') throw new HttpError(405, 'Unsupported method.')
+  const viewer = await getViewer(request, env)
+  if (write && !viewer) throw new HttpError(401, 'Sign in with GitHub to participate.')
+  if (viewer && data.action === 'preview') {
+    const {owner, repo} = threadParams(url)
+    const result = await viewer.client.request('POST /markdown', {
+      text: String(data.body),
+      mode: 'gfm',
+      context: owner + '/' + repo,
+    })
+    return Response.json({html: result.data})
+  }
+  const article = await verifyArticle(url, env)
+  const client = viewer?.client ?? article.client
+  const create =
+    write &&
+    (data.action === 'comment' ||
+      ((data.action === 'reaction' || data.action === 'upvote') &&
+        (data.target === undefined || data.target === null) &&
+        data.add === true))
+  const id = await discussionId(env, article, create)
+  if (!write) {
+    const parent = url.searchParams.get('parent')
+    if (parent && id) {
+      return Response.json(
+        await replies(
+          client,
+          parent,
+          {before: url.searchParams.get('replyBefore'), after: url.searchParams.get('replyAfter')},
+          id,
+          article,
+        ),
+      )
+    }
+    const rawLimit = Number(url.searchParams.get('limit'))
+    const limit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 15 ? rawLimit : 15
+    const thread = id
+      ? await readThread(client, id, article, {
+          after: url.searchParams.get('after'),
+          before: url.searchParams.get('before'),
+          limit,
+        })
+      : null
+    return Response.json({login: viewer?.login ?? null, thread, origin: article.identity.origin})
+  }
+  if (!id || !viewer) throw new HttpError(409, 'Discussion is unavailable.')
+  const result = await mutate(viewer.client, id, data, article)
+  return Response.json({ok: true, ...result})
+}
+async function route(request: Request, env: Env) {
+  const url = new URL(request.url)
+  if (url.pathname === '/api/thread') return api(request, env, url)
+  if (url.pathname === '/auth/exchange' && request.method === 'POST') {
+    requireSameOrigin(request)
+    return exchangeEmbed(request, env)
+  }
+  if (url.pathname === '/auth/logout' && request.method === 'POST') {
+    requireSameOrigin(request)
+    return logout(request, env)
+  }
+  if (request.method !== 'GET' && request.method !== 'HEAD') throw new HttpError(405, 'Unsupported method.')
+  if (url.pathname === '/auth/login') return authorize(request, env)
+  if (url.pathname === '/auth/callback') return callback(request, env)
+  const asset = await env.ASSETS.fetch(request)
+  if (!asset.headers.get('content-type')?.includes('text/html')) return asset
+  const response = new Response(asset.body, asset)
+  let ancestors = "'none'"
+  if (url.pathname === '/thread/' && url.searchParams.get('embed') === '1') {
+    const {article} = threadParams(url)
+    ancestors = embedOrigin(url, article, request.headers.get('Referer'))
+  }
+  response.headers.set('Content-Security-Policy', "object-src 'none'; base-uri 'self'; frame-ancestors " + ancestors)
+  return response
+}
+export default {
+  async fetch(request: Request, env: Env) {
+    let response: Response
+    try {
+      response = await route(request, env)
+    } catch (e) {
+      const backoff = githubBackoff(e)
+      const status = e instanceof HttpError ? e.status : (backoff?.status ?? 502)
+      const upstream = e && typeof e === 'object' && 'status' in e ? Number(e.status) : 0
+      if (!backoff && !(e instanceof HttpError) && [401, 403, 404].includes(upstream)) resetAppCache()
+      const message =
+        e instanceof HttpError
+          ? e.message
+          : status === 429
+            ? 'GitHub rate limit reached. Try again later.'
+            : upstream === 404
+              ? 'Check the GitHub App installation, Pages configuration and repository permissions.'
+              : upstream === 403
+                ? 'GitHub denied access.'
+                : 'GitHub or the comments service is unavailable. Try again later.'
+      response = Response.json({error: message}, {status})
+      if (backoff) response.headers.set('Retry-After', String(backoff.seconds))
+    }
+    const result = new Response(response.body, response)
+    result.headers.set('Cache-Control', 'private, no-store')
+    result.headers.set('Referrer-Policy', 'no-referrer')
+    result.headers.set('X-Content-Type-Options', 'nosniff')
+    return result
+  },
+}

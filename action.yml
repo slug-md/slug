@@ -1,0 +1,134 @@
+name: Slug Blog
+description: Compile a Markdown content repository into a verified static GitHub Pages blog
+branding:
+  icon: book-open
+  color: gray-dark
+
+inputs:
+  content-dir:
+    description: Path to the Markdown content checkout (absolute, or relative to GITHUB_WORKSPACE). Defaults to GITHUB_WORKSPACE.
+    required: false
+    default: ''
+  base-url:
+    description: Public HTTPS site URL override. Defaults to actions/configure-pages base_url, root CNAME, or <owner>.github.io.
+    required: false
+    default: ''
+  timezone:
+    description: UTC offset (e.g. +08:00) or IANA timezone (e.g. America/New_York). Defaults to the author offset in Git history.
+    required: false
+    default: ''
+  lang:
+    description: BCP 47 language tag for HTML and Atom feed metadata (e.g. en, zh-CN, ja). Defaults to en.
+    required: false
+    default: ''
+  title:
+    description: Site title override. Defaults to the author's GitHub profile name or login.
+    required: false
+    default: ''
+  license:
+    description: SPDX license ID (e.g. CC-BY-NC-SA-4.0) or custom label override. Defaults to the repository license on GitHub or root LICENSE file.
+    required: false
+    default: ''
+  comments-origin:
+    description: Public HTTPS origin of the hosted Slug comments service (enables embedded comments), or 'false' to disable comments configured in slug.yml.
+    required: false
+    default: ''
+  discussion-category:
+    description: GitHub Discussions category slug for new threads (defaults to general when omitted).
+    required: false
+    default: ''
+  drafts:
+    description: 'Compile draft posts (draft: true) for pull_request preview validation. Defaults to false.'
+    required: false
+    default: ''
+  upload:
+    description: Configure GitHub Pages and upload the verified output via actions/upload-pages-artifact. Set to false for pull_request checks.
+    required: false
+    default: 'true'
+  github-token:
+    description: GitHub token used to read the public author profile and repositories.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  path:
+    description: Absolute filesystem path to the verified static Pages artifact directory.
+    value: ${{ steps.build.outputs.path }}
+  base-url:
+    description: Canonical Pages base URL compiled into the artifact.
+    value: ${{ steps.build.outputs.base_url }}
+  total-posts:
+    description: Number of admitted posts rendered into the artifact.
+    value: ${{ steps.build.outputs.total_posts }}
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare build configuration
+      id: prepare
+      shell: bash
+      env:
+        INPUT_CONTENT_DIR: ${{ inputs.content-dir }}
+        INPUT_BASE_URL: ${{ inputs.base-url }}
+        INPUT_UPLOAD: ${{ inputs.upload }}
+        INPUT_DRAFTS: ${{ inputs.drafts }}
+      run: node "$GITHUB_ACTION_PATH/apps/blog/scripts/action-prepare.mjs"
+
+    - name: Configure GitHub Pages
+      id: pages
+      if: steps.prepare.outputs.should_configure_pages == 'true'
+      uses: actions/configure-pages@v6
+
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v6
+      with:
+        version: ${{ steps.prepare.outputs.pnpm_version }}
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v6
+      with:
+        node-version: '24'
+
+    - name: Locate pnpm store
+      id: pnpm-store
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: node "$GITHUB_ACTION_PATH/apps/blog/scripts/action-prepare.mjs" --pnpm-store
+
+    - name: Cache pnpm store
+      uses: actions/cache@v5
+      with:
+        path: ${{ steps.pnpm-store.outputs.path }}
+        key: slug-pnpm-${{ runner.os }}-${{ steps.prepare.outputs.lockfile_hash }}
+        restore-keys: |
+          slug-pnpm-${{ runner.os }}-
+
+    - name: Install generator dependencies
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: pnpm install --frozen-lockfile --filter blog...
+
+    - name: Build and verify Pages artifact
+      id: build
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      env:
+        SLUG_CONTENT_DIR: ${{ steps.prepare.outputs.content_dir }}
+        SLUG_OUTPUT_DIR: ${{ steps.prepare.outputs.output_dir }}
+        INPUT_BASE_URL: ${{ inputs.base-url }}
+        PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
+        SLUG_TIMEZONE: ${{ inputs.timezone }}
+        SLUG_LANG: ${{ inputs.lang }}
+        SLUG_TITLE: ${{ inputs.title }}
+        SLUG_LICENSE: ${{ inputs.license }}
+        SLUG_COMMENTS_ORIGIN: ${{ inputs.comments-origin }}
+        SLUG_DISCUSSION_CATEGORY: ${{ inputs.discussion-category }}
+        SLUG_DRAFTS: ${{ steps.prepare.outputs.drafts }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: pnpm --filter blog run build:action
+
+    - name: Upload Pages artifact
+      if: steps.prepare.outputs.should_upload == 'true'
+      uses: actions/upload-pages-artifact@v5
+      with:
+        path: ${{ steps.build.outputs.path }}

@@ -1,0 +1,19 @@
+{
+  "name": "Slug",
+  "description": "Enable comments and reactions on Slug blogs using GitHub Discussions.",
+  "url": "https://slug.md",
+  "redirect_url": "http://127.0.0.1:8976/register",
+  "callback_urls": ["https://comments.slug.md/auth/callback"],
+  "public": true,
+  "hook_attributes": {
+    "url": "https://comments.slug.md/github/webhook",
+    "active": false
+  },
+  "default_events": [],
+  "default_permissions": {
+    "discussions": "write",
+    "pages": "read",
+    "metadata": "read"
+  },
+  "request_oauth_on_install": false
+}

@@ -1,0 +1,25 @@
+.widget {
+  position: relative;
+  margin-block-start: var(--base-size-24);
+  inline-size: 100%;
+}
+
+.frame {
+  display: block;
+  inline-size: 100%;
+  block-size: var(--comment-frame-height, 320px);
+  min-block-size: 160px;
+  border: 0;
+  background-color: transparent;
+}
+
+.fallbackLink {
+  display: inline-block;
+  margin-block-start: var(--base-size-8);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.fallbackLink[hidden] {
+  display: none;
+}

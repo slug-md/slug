@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://slug.md/slug.schema.json",
+  "title": "Slug Site Configuration",
+  "description": "Configuration schema for slug.yml, slug.yaml, and slug.json in a Slug blog content repository.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema URI for editor validation and autocompletion."
+    },
+    "title": {
+      "type": "string",
+      "description": "Site title override. Defaults to the author's GitHub profile name or login."
+    },
+    "lang": {
+      "type": "string",
+      "description": "BCP 47 language tag for HTML and Atom feed metadata (e.g. 'en', 'zh-CN', 'ja'). Defaults to 'en'.",
+      "examples": ["en", "zh-CN", "ja"]
+    },
+    "timezone": {
+      "type": "string",
+      "description": "Fixed UTC offset (e.g. '+08:00') or IANA timezone (e.g. 'America/New_York'). Defaults to the author offset in Git history.",
+      "examples": ["UTC", "+08:00", "America/New_York", "Asia/Shanghai"]
+    },
+    "baseUrl": {
+      "type": "string",
+      "description": "Public HTTPS site URL override (e.g. 'https://example.com' or 'https://octo.github.io/journal')."
+    },
+    "drafts": {
+      "type": "boolean",
+      "description": "Compile draft documents (draft: true) for local or pull-request preview validation. Defaults to false."
+    },
+    "license": {
+      "description": "SPDX license ID (e.g. 'CC-BY-NC-SA-4.0'), custom label string, or { name, url } object.",
+      "oneOf": [
+        {
+          "type": "string",
+          "examples": ["CC-BY-4.0", "CC-BY-NC-SA-4.0", "MIT"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "SPDX identifier or human-readable license label."
+            },
+            "url": {
+              "type": "string",
+              "description": "Optional HTTPS URL to the full license text."
+            }
+          }
+        }
+      ]
+    },
+    "licenseUrl": {
+      "type": "string",
+      "description": "Optional license URL override (prefer 'license.url' when configuring license as an object)."
+    },
+    "comments": {
+      "description": "Enable/disable embedded GitHub Discussions comments, set the hosted service HTTPS origin directly, or configure full widget settings.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string",
+          "description": "Public HTTPS origin of the hosted Slug comments service."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Explicitly enable or disable comments. Defaults to true when origin is set."
+            },
+            "origin": {
+              "type": "string",
+              "description": "Public HTTPS origin of the hosted Slug comments service."
+            },
+            "category": {
+              "type": "string",
+              "description": "GitHub Discussions category slug for new threads (defaults to 'general')."
+            },
+            "inputPosition": {
+              "type": "string",
+              "enum": ["top", "bottom"],
+              "description": "Placement of the comment composer relative to the thread."
+            },
+            "defaultCommentOrder": {
+              "type": "string",
+              "enum": ["oldest", "newest"],
+              "description": "Initial comment sort order."
+            }
+          }
+        }
+      ]
+    },
+    "commentsOrigin": {
+      "type": "string",
+      "description": "Alias for 'comments.origin': public HTTPS origin of the hosted Slug comments service."
+    },
+    "discussionCategory": {
+      "type": "string",
+      "description": "Alias for 'comments.category': GitHub Discussions category slug for new threads."
+    },
+    "sections": {
+      "type": "object",
+      "description": "Additional top-level content folders to publish as chronological post archives or curated project sections. Omit to auto-discover conventional notes/ and projects/ folders alongside posts/.",
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "null",
+            "description": "Publish folder as a chronological 'posts' section with default title and Atom feed enabled."
+          },
+          {
+            "type": "string",
+            "enum": ["posts", "projects"],
+            "description": "Shorthand section kind ('posts' or 'projects')."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["posts", "projects"],
+                "default": "posts",
+                "description": "Section kind: 'posts' for dated chronological archives, or 'projects' for undated project portfolios/case studies."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Display title for the section archive and default navigation tab."
+              },
+              "feed": {
+                "type": "boolean",
+                "default": true,
+                "description": "Include entries from this 'posts' section in the site Atom feed (/feed.xml)."
+              }
+            }
+          }
+        ]
+      }
+    },
+    "pages": {
+      "type": "array",
+      "description": "Root Markdown files to publish as standalone undated pages (e.g. 'about.md' or 'about'). Omit to auto-discover conventional projects.md, about.md, and uses.md files.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "nav": {
+      "description": "Navigation tab order: omit or set 'auto' to include Home, active sections, and standalone root pages automatically (optionally sorted by frontmatter 'order'), or supply an ordered list of site paths / { path, label } items.",
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "auto"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^/"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["path"],
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "pattern": "^/",
+                    "description": "Decoded site-relative destination path without trailing slash (except '/')."
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Custom navigation tab label."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

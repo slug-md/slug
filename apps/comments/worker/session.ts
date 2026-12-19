@@ -1,0 +1,284 @@
+import {createCipheriv, createDecipheriv, randomBytes, createHash} from 'node:crypto'
+import {WorkerOctokit} from './octokit'
+import {HttpError, threadParams, type Env} from './runtime'
+
+const day = 86400
+function isLoopbackHttp(url: URL) {
+  const host = url.hostname.toLowerCase().replace(/\.$/, '')
+  return (
+    url.protocol === 'http:' &&
+    (host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(host))
+  )
+}
+function cookieConfig(url: URL) {
+  if (isLoopbackHttp(url)) {
+    return {session: 'slug', state: 'slug-oauth', secure: false, sessionSameSite: 'Lax'} as const
+  }
+  return {session: '__Host-slug', state: '__Host-slug-oauth', secure: true, sessionSameSite: 'None'} as const
+}
+const digest = (value: string) => createHash('sha256').update(value).digest('base64url')
+function getCookie(r: Request, name: string) {
+  return (
+    r.headers
+      .get('cookie')
+      ?.split(';')
+      .map(x => x.trim())
+      .find(x => x.startsWith(name + '='))
+      ?.slice(name.length + 1) ?? ''
+  )
+}
+function cookie(name: string, value: string, age: number, sameSite: string, secure: boolean) {
+  return (
+    name +
+    '=' +
+    value +
+    '; Path=/;' +
+    (secure ? ' Secure;' : '') +
+    ' HttpOnly; Max-Age=' +
+    age +
+    '; SameSite=' +
+    sameSite
+  )
+}
+interface Credentials {
+  access_token: string
+  refresh_token?: string
+  expires: number
+}
+function key(env: Env) {
+  const buffer = Buffer.from(env.SESSION_KEY ?? '', 'base64')
+  if (buffer.length !== 32)
+    throw new HttpError(
+      503,
+      'SESSION_KEY must be a base64-encoded 32-byte key. Restart the Worker after updating its secrets.',
+    )
+  return buffer
+}
+function seal(env: Env, tokens: Credentials) {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key(env), iv)
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(tokens), 'utf8'), cipher.final()])
+  return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64')
+}
+function open(env: Env, data: string): Credentials {
+  const bytes = Buffer.from(data, 'base64')
+  const cipher = createDecipheriv('aes-256-gcm', key(env), bytes.subarray(0, 12))
+  cipher.setAuthTag(bytes.subarray(12, 28))
+  return JSON.parse(Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString())
+}
+async function exchange(env: Env, fields: Record<string, string>): Promise<Credentials> {
+  const res = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: {Accept: 'application/json'},
+    body: new URLSearchParams({...fields, client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET}),
+  })
+  const data = (await res.json()) as {
+    access_token?: string
+    refresh_token?: string
+    expires_in?: number
+    error?: string
+  }
+  if (!res.ok || !data.access_token)
+    throw new HttpError(res.status >= 500 ? 503 : 401, 'GitHub authorization failed. Please sign in again.')
+  return {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    expires: data.expires_in ? Date.now() + 1000 * data.expires_in : Number.MAX_SAFE_INTEGER,
+  }
+}
+const tokenPattern = /^[A-Za-z0-9_-]{43}$/
+const embedName = '__Host-slug-embed'
+
+async function complete(env: Env, sessionId: string, challenge: string, destination: string, headers: Headers) {
+  const code = randomBytes(32).toString('base64url')
+  const nonce = randomBytes(18).toString('base64')
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM embed_codes WHERE expires <= ?').bind(Date.now()),
+    env.DB.prepare('INSERT INTO embed_codes(id,challenge,session_id,expires) VALUES (?,?,?,?)').bind(
+      digest(code),
+      challenge,
+      sessionId,
+      Date.now() + 60000,
+    ),
+  ])
+  headers.delete('Location')
+  headers.set('Content-Type', 'text/html; charset=utf-8')
+  headers.set(
+    'Content-Security-Policy',
+    `default-src 'none'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`,
+  )
+  // Only the initiating comments frame can read this document. Never send a credential in a message.
+  const thread = destination.replaceAll('&', '&amp;')
+  return new Response(
+    `<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Signed in · Slug</title>
+    <p>Signed in. You can return to the article or <a href="${thread}">continue on the thread page</a>.</p>
+    <script nonce="${nonce}">
+      const link = document.querySelector('a')
+      if (!window.opener) location.replace(link.href)
+      else {
+        document.documentElement.dataset.exchange = '${code}'
+        window.opener.postMessage('auth-ready', location.origin)
+        setTimeout(() => location.replace(link.href), 60000)
+      }
+    </script></html>`,
+    {headers},
+  )
+}
+
+export async function exchangeEmbed(req: Request, env: Env) {
+  const data = await req.json().catch(() => null)
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    !('code' in data) ||
+    !('verifier' in data) ||
+    typeof data.code !== 'string' ||
+    typeof data.verifier !== 'string' ||
+    !tokenPattern.test(data.code) ||
+    !tokenPattern.test(data.verifier)
+  )
+    throw new HttpError(400, 'Invalid sign-in request.')
+  const row = await env.DB.prepare(
+    'DELETE FROM embed_codes WHERE id=? AND challenge=? AND expires>? RETURNING session_id',
+  )
+    .bind(digest(data.code), digest(data.verifier), Date.now())
+    .first<{session_id: string}>()
+  if (!row) throw new HttpError(401, 'Sign-in expired. Please try again.')
+  const id = randomBytes(32).toString('base64url')
+  const result = await env.DB.prepare(
+    'INSERT INTO embed_sessions(id,session_id) SELECT ?,id FROM sessions WHERE id=? AND expires>?',
+  )
+    .bind(digest(id), row.session_id, Date.now())
+    .run()
+  if (!result.meta.changes) throw new HttpError(401, 'Session expired. Please sign in again.')
+  return Response.json(
+    {ok: true},
+    {headers: {'Set-Cookie': cookie(embedName, id, 30 * day, 'None', true) + '; Partitioned'}},
+  )
+}
+
+export async function authorize(req: Request, env: Env) {
+  const url = new URL(req.url)
+  const cookies = cookieConfig(url)
+  const destination = '/thread/?' + new URLSearchParams(threadParams(url))
+  // Fail before starting OAuth if this Worker cannot store the session.
+  key(env)
+  const challenge = url.searchParams.get('challenge')
+  if (challenge !== null) {
+    if (!tokenPattern.test(challenge)) throw new HttpError(400, 'Invalid sign-in challenge.')
+    const raw = getCookie(req, cookies.session)
+    if (raw && (await getViewer(req, env, true)))
+      return complete(env, digest(raw), challenge, destination, new Headers())
+  }
+  const state = randomBytes(32).toString('base64url')
+  const verifier = randomBytes(32).toString('base64url')
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM oauth_states WHERE expires <= ?').bind(Date.now()),
+    env.DB.prepare('DELETE FROM sessions WHERE expires <= ?').bind(Date.now()),
+    env.DB.prepare('INSERT INTO oauth_states(id,destination,expires,challenge) VALUES (?,?,?,?)').bind(
+      digest(state + verifier),
+      destination,
+      Date.now() + 600000,
+      challenge,
+    ),
+  ])
+  const github = new URL('https://github.com/login/oauth/authorize')
+  github.search = new URLSearchParams({
+    client_id: env.GITHUB_CLIENT_ID,
+    state,
+    redirect_uri: url.origin + '/auth/callback',
+    code_challenge: digest(verifier),
+    code_challenge_method: 'S256',
+  }).toString()
+  return new Response(null, {
+    status: 302,
+    headers: {Location: github.href, 'Set-Cookie': cookie(cookies.state, verifier, 600, 'Lax', cookies.secure)},
+  })
+}
+export async function callback(req: Request, env: Env) {
+  const url = new URL(req.url)
+  const cookies = cookieConfig(url)
+  const verifier = getCookie(req, cookies.state)
+  const state = url.searchParams.get('state')
+  if (!verifier || !state) throw new HttpError(400, 'Missing login state. Restart sign-in.')
+  const row = await env.DB.prepare('DELETE FROM oauth_states WHERE id=? AND expires>? RETURNING destination,challenge')
+    .bind(digest(state + verifier), Date.now())
+    .first<{destination: string; challenge: string | null}>()
+  if (!row) throw new HttpError(400, 'Login expired or already used. Restart sign-in.')
+  const tokens = await exchange(env, {
+    code: url.searchParams.get('code') ?? '',
+    code_verifier: verifier,
+    redirect_uri: url.origin + '/auth/callback',
+  })
+  const {data: user} = await new WorkerOctokit({auth: tokens.access_token}).request('GET /user')
+  const id = randomBytes(32).toString('base64url')
+  await env.DB.prepare('INSERT INTO sessions(id,login,credentials,expires) VALUES (?,?,?,?)')
+    .bind(digest(id), user.login, seal(env, tokens), Date.now() + 30 * day * 1000)
+    .run()
+  const headers = new Headers({Location: row.destination})
+  headers.append('Set-Cookie', cookie(cookies.state, '', 0, 'Lax', cookies.secure))
+  headers.append('Set-Cookie', cookie(cookies.session, id, 30 * day, cookies.sessionSameSite, cookies.secure))
+  if (row.challenge) return complete(env, digest(id), row.challenge, row.destination, headers)
+  return new Response(null, {status: 303, headers})
+}
+async function sessionId(req: Request, env: Env, firstPartyOnly = false) {
+  const raw = getCookie(req, cookieConfig(new URL(req.url)).session)
+  if (raw) {
+    const id = digest(raw)
+    if (
+      firstPartyOnly ||
+      !getCookie(req, embedName) ||
+      (await env.DB.prepare('SELECT 1 FROM sessions WHERE id=? AND expires>?').bind(id, Date.now()).first())
+    )
+      return id
+  }
+  const embedded = getCookie(req, embedName)
+  if (firstPartyOnly || !embedded) return null
+  return env.DB.prepare('SELECT session_id FROM embed_sessions WHERE id=?')
+    .bind(digest(embedded))
+    .first<string>('session_id')
+}
+
+export async function logout(req: Request, env: Env) {
+  const cookies = cookieConfig(new URL(req.url))
+  const id = await sessionId(req, env)
+  if (id) await env.DB.prepare('DELETE FROM sessions WHERE id=?').bind(id).run()
+  const headers = new Headers()
+  headers.append('Set-Cookie', cookie(cookies.session, '', 0, cookies.sessionSameSite, cookies.secure))
+  if (getCookie(req, embedName)) headers.append('Set-Cookie', cookie(embedName, '', 0, 'None', true) + '; Partitioned')
+  return Response.json({ok: true}, {headers})
+}
+export async function getViewer(req: Request, env: Env, firstPartyOnly = false) {
+  const id = await sessionId(req, env, firstPartyOnly)
+  if (!id) return null
+  const row = await env.DB.prepare('SELECT login,credentials FROM sessions WHERE id=? AND expires>?')
+    .bind(id, Date.now())
+    .first<{login: string; credentials: string}>()
+  if (!row) return null
+  let tokens = open(env, row.credentials)
+  if (tokens.expires < Date.now() + 60000) {
+    if (!tokens.refresh_token) return null
+    const lease = Date.now() + 60000
+    const claim = await env.DB.prepare(
+      'UPDATE sessions SET refresh_lock=? WHERE id=? AND credentials=? AND refresh_lock < ?',
+    )
+      .bind(lease, id, row.credentials, Date.now())
+      .run()
+    if (!claim.meta.changes) throw new HttpError(503, 'Your session is refreshing. Try again.')
+    try {
+      tokens = await exchange(env, {grant_type: 'refresh_token', refresh_token: tokens.refresh_token})
+      await env.DB.prepare('UPDATE sessions SET credentials=?,refresh_lock=0 WHERE id=? AND refresh_lock=?')
+        .bind(seal(env, tokens), id, lease)
+        .run()
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 401) {
+        await env.DB.prepare('DELETE FROM sessions WHERE id=? AND refresh_lock=?').bind(id, lease).run()
+        return null
+      }
+      throw error
+    }
+  }
+  return {login: row.login, client: new WorkerOctokit({auth: tokens.access_token})}
+}

@@ -1,0 +1,114 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  margin-block-start: var(--base-size-8);
+}
+
+.heading {
+  margin: 0 0 var(--base-size-8);
+  font-size: var(--text-title-size-small);
+  font-weight: var(--base-text-weight-normal);
+  color: var(--fgColor-default);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--base-size-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 768px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  padding: var(--base-size-16);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  background-color: var(--bgColor-default);
+  color: var(--fgColor-muted);
+  min-inline-size: 0;
+}
+
+.cardHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-inline-size: 0;
+}
+
+.repoIcon {
+  display: inline-flex;
+  color: var(--fgColor-muted);
+  flex-shrink: 0;
+}
+
+.repoName {
+  font-weight: var(--base-text-weight-semibold);
+  font-size: var(--text-body-size-medium);
+  overflow-wrap: anywhere;
+}
+
+.visibilityLabel {
+  font-weight: var(--base-text-weight-normal);
+  flex-shrink: 0;
+}
+
+.forkLine {
+  margin: 0 0 var(--base-size-8);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.description {
+  margin: var(--base-size-8) 0 0;
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-16);
+  margin-block-start: var(--base-size-8);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.metaItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-6);
+}
+
+.langDot {
+  inline-size: 12px;
+  block-size: 12px;
+  border-radius: var(--borderRadius-full);
+  border: var(--borderWidth-thin) solid var(--borderColor-muted);
+  flex-shrink: 0;
+}
+
+.metaLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  color: var(--fgColor-muted);
+  text-decoration: none;
+}
+
+.metaLink:hover {
+  color: var(--fgColor-accent);
+  text-decoration: none;
+}

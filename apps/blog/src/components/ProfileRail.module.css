@@ -1,0 +1,80 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.section {
+  padding-block-start: var(--base-size-16);
+  font-style: normal;
+}
+
+.license {
+  margin-block-start: var(--base-size-16);
+  padding-block-start: var(--base-size-16);
+  border-block-start: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.heading {
+  margin: 0 0 var(--base-size-8);
+  font-size: var(--text-title-size-small);
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-default);
+}
+
+.contactList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contactItem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--base-size-6);
+  padding-block-start: var(--base-size-4);
+  font-size: var(--text-body-size-medium);
+  color: var(--fgColor-default);
+}
+
+.contactIcon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--fgColor-muted);
+  margin-block-start: var(--base-size-2);
+  flex-shrink: 0;
+}
+
+.contactLink,
+.contactText {
+  color: var(--fgColor-default);
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+
+.contactLink:hover {
+  color: var(--fgColor-accent);
+  text-decoration: underline;
+}
+
+.loginLink {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.licenseText {
+  margin: 0;
+  font-size: var(--text-body-size-medium);
+  color: var(--fgColor-default);
+  overflow-wrap: anywhere;
+}
+
+.licenseLink {
+  color: var(--fgColor-default);
+}
+
+.licenseLink:hover {
+  color: var(--fgColor-accent);
+  text-decoration: underline;
+}

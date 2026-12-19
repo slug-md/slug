@@ -1,0 +1,592 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {compilePublication} from '../src/build/compile-publication'
+import {verifyPagesArtifact} from '../src/build/verify-artifact'
+import {BuildDiagnosticsError} from '../src/build/types'
+import type {OctokitLike} from '../src/build/github-profile'
+import {buildStaticSite, resolveCliBuildConfig} from '../scripts/build-site'
+import {prepareDevPublication} from '../scripts/prepare-dev'
+
+let root: string
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'slug-sections-'))
+})
+afterEach(() => fs.rmSync(root, {recursive: true, force: true}))
+function write(name: string, body: string) {
+  fs.mkdirSync(path.dirname(path.join(root, name)), {recursive: true})
+  fs.writeFileSync(path.join(root, name), body)
+}
+function config() {
+  return {
+    contentDir: root,
+    outputDir: path.join(root, 'out'),
+    owner: 'octo',
+    repo: 'journal',
+    sha: 'HEAD',
+    timezone: 'UTC',
+    baseUrl: 'https://octo.github.io/journal',
+    profileFixturePath: path.resolve(import.meta.dirname, '../fixtures/sample-profile.json'),
+  }
+}
+const dated = '---\npublished: 2026-01-01\nmodified: 2026-01-01\n---\n'
+
+it('exports separate archives, an undated page, links, aliases and an ordered menu under a Pages prefix', async () => {
+  write(
+    'slug.yml',
+    `sections:
+  blog: {kind: posts, title: Writing}
+  notes: {kind: posts, feed: false}
+pages: [uses.md, hidden.md]
+nav: [/, /blog, {path: /uses, label: Tools}, /notes]
+`,
+  )
+  write(
+    'posts/index.md',
+    '---\ntitle: Essays\naliases: [/writing]\n---\nArchive introduction. [First article](same.md)',
+  )
+  write('blog/index.md', 'A collection of stories. [Essays](../posts/index.md)')
+  write('blog/same.md', dated + '# Blog story\n\n[Tools](../uses.md#editor)')
+  write('notes/same.md', dated + '# Note\n\nSome notes')
+  write('posts/same.md', dated + '# Legacy\n\nOriginal')
+  write('uses.md', '---\naliases: [/kit]\n---\n# Uses\n\n[Story](blog/same.md)\n\n## Editor')
+  write('hidden.md', '---\ndraft: true\n---\n# Draft')
+  write('SECURITY.md', '# Internal')
+  const {model, atomXml, sitemapXml} = await buildStaticSite({
+    ...config(),
+    comments: true,
+    commentsOrigin: 'https://comments.example.org',
+  })
+  const read = (name: string) => fs.readFileSync(path.join(root, 'out', name), 'utf8')
+  expect(model.nav.map(n => n.label)).toEqual(['Home', 'Writing', 'Tools', 'Notes'])
+  expect(model.pages.filter(p => !p.sectionIndex).map(p => p.stem)).toEqual(['uses'])
+  expect(model.nav[1]?.count).toBe(1)
+  expect(read('index.txt')).toContain('home')
+  expect(read('posts/index.html')).toContain('Archive introduction.')
+  expect(read('blog/index.html')).toContain('href="/journal/posts/"')
+  expect(read('writing.html')).toContain('https://octo.github.io/journal/posts/')
+  expect(atomXml).not.toContain('Archive introduction.')
+  expect(sitemapXml.match(/<loc>https:\/\/octo.github.io\/journal\/posts\/<\/loc>/g)).toHaveLength(1)
+  expect(sitemapXml).not.toContain('/index</loc>')
+  expect(model.articles.map(a => a.section)).toEqual(['blog', 'notes', 'posts'])
+  expect(read('blog/index.html')).toContain('href="/journal/blog/same"')
+  expect(read('posts/index.html')).not.toContain('href="/journal/blog/same"')
+  expect(read('notes/index.html')).toContain('href="/journal/notes/same"')
+  expect(read('blog/same.html')).toContain('href="/journal/uses#editor"')
+  expect(read('uses.html')).toContain('href="/journal/blog/same"')
+  expect(read('kit.html')).toContain('https://octo.github.io/journal/uses')
+  expect(read('index.html')).toContain('href="/journal/notes/same"')
+  expect(Object.keys(JSON.parse(read('comments.json')).articles)).toEqual(['/journal/posts/same'])
+  expect(atomXml).toContain('<id>https://octo.github.io/journal/blog/same</id>')
+  expect(atomXml).not.toContain('/notes/same')
+  expect(sitemapXml).toContain('/journal/notes/')
+  expect(sitemapXml).toContain('/journal/uses</loc></url>')
+
+  // A complete HTML export can still be missing client navigation payloads.
+  for (const name of ['index.txt', 'blog.txt', 'blog/index.txt', 'blog/same.txt', 'uses.txt']) {
+    const file = path.join(root, 'out', name)
+    const payload = fs.readFileSync(file)
+    fs.unlinkSync(file)
+    expect(() => verifyPagesArtifact(config().outputDir, model)).toThrow(name)
+    fs.writeFileSync(file, '')
+    expect(() => verifyPagesArtifact(config().outputDir, model)).toThrow(name)
+    fs.writeFileSync(file, payload)
+  }
+  verifyPagesArtifact(config().outputDir, model)
+}, 120000)
+
+it.each([
+  ['pages: [../outside.md]', 'INVALID_SITE_CONFIG'],
+  ['pages: [missing.md]', 'MISSING_PAGE'],
+  ['sections: {assets: {kind: posts}}', 'INVALID_SITE_CONFIG'],
+  ['sections: {blog: {kind: tree}}', 'INVALID_SITE_CONFIG'],
+  ['sections: {blog: {kind: posts}}\npages: [Blog.md]', 'DUPLICATE_OUTPUT_PATH'],
+  ['pages: [uses.md]\nnav: [/uses, /uses]', 'INVALID_NAV_TARGET'],
+  ['nav: [/missing]', 'INVALID_NAV_TARGET'],
+  ['pages: [draft.md]\nnav: [/draft]', 'INVALID_NAV_TARGET'],
+  ['pages: [uses.md, alias.md]', 'DUPLICATE_ALIAS'],
+  ['nav: [/repositories]', 'INVALID_NAV_TARGET'],
+  ['nav: [/readme]', 'INVALID_NAV_TARGET'],
+  ['pages: [comments.md]', 'UNSUPPORTED_COMMENTS'],
+])('rejects invalid or conflicting settings %s', async (settings, code) => {
+  write('slug.yml', settings)
+  write('uses.md', '# Uses')
+  write('Blog.md', '# Blog')
+  write('blog/item.md', dated + '# Story')
+  write('repositories.md', '# Repositories')
+  write('alias.md', '---\naliases: [/uses/]\n---\n# Alias')
+  write('draft.md', '---\ndraft: true\n---\n# Draft')
+  write('comments.md', '---\ncomments: true\n---\n# Comments')
+  await expect(compilePublication(config())).rejects.toThrow(code)
+})
+
+it('allows authors to opt into either former profile path as a page', async () => {
+  write('slug.yml', 'pages: [repositories.md, README.md]\nnav: [/, /repositories, /readme]')
+  write('repositories.md', '# Code')
+  write('README.md', '---\nslug: readme\n---\n# Guide')
+  const {model, sitemapXml} = await compilePublication(config())
+  expect(model.nav.map(item => item.label)).toEqual(['Home', 'Code', 'Guide'])
+  for (const leaf of ['repositories', 'readme']) expect(sitemapXml).toContain('/journal/' + leaf + '</loc>')
+})
+
+it('auto-populates omitted nav and reports unlinked public destinations when nav is explicit', async () => {
+  write('slug.json', JSON.stringify({sections: {notes: {kind: 'posts'}}, pages: ['uses.md']}))
+  write('notes/one.md', dated + '# New note')
+  write('uses.md', '# My desk')
+  write('posts/sub/ignored.md', '# Private')
+  const autoNav = await compilePublication(config())
+  expect(autoNav.model.nav.map(item => item.path)).toEqual(['/', '/posts', '/notes', '/uses'])
+  expect(autoNav.model.articles).toHaveLength(1)
+  expect(autoNav.warnings).toEqual([])
+
+  write(
+    'slug.json',
+    JSON.stringify({sections: {notes: {kind: 'posts'}}, pages: ['uses.md'], nav: ['/', '/posts']}),
+  )
+  const explicitNav = await compilePublication(config())
+  expect(explicitNav.model.nav.map(item => item.path)).toEqual(['/', '/posts'])
+  expect(explicitNav.warnings.join(' ')).toMatch(/\/notes.*\/uses/)
+})
+
+it('rejects a directory alias that shadows a standalone page', async () => {
+  write('slug.yml', 'pages: [uses.md, about.md]')
+  write('uses.md', '# Uses')
+  write('about.md', '---\naliases: [/uses/old]\n---\n# About')
+  await expect(compilePublication(config())).rejects.toThrow('DUPLICATE_ALIAS')
+})
+
+it('rejects nested Markdown in new sections', async () => {
+  write('slug.yml', 'sections: {notes: {kind: posts}}')
+  write('notes/sub/hidden.md', '# Nested')
+  await expect(compilePublication(config())).rejects.toThrow('NESTED_MARKDOWN')
+})
+
+it('uses index titles and keeps generated archive counts independent of the intro', async () => {
+  write('posts/index.md', '# Essays')
+  write('posts/story.md', dated + '# Story')
+  const {model} = await compilePublication(config())
+  expect(model.nav[1]).toEqual({path: '/posts', label: 'Essays', count: 1})
+  expect(model.pages[0]).toMatchObject({sectionIndex: true, comments: false, headingOnly: true})
+})
+
+it.each(['slug: elsewhere', 'draft: true', 'comments: true', 'projects: []'])(
+  'rejects ambiguous post index frontmatter %s',
+  async field => {
+    write('posts/index.md', '---\n' + field + '\n---\nIntro')
+    write('posts/story.md', dated + '# Story')
+    await expect(compilePublication(config())).rejects.toThrow(
+      /INVALID_SECTION_INDEX|UNSUPPORTED_COMMENTS|INVALID_PROJECT/,
+    )
+  },
+)
+
+it('parses slug.yml with BOM, leading --- and trailing ..., and rejects multi-document YAML', async () => {
+  write('slug.yml', '\uFEFF# Header comment\n---\nsections:\n  notes: {kind: posts, title: Open-Source}\npages: [about.md]\n...\n')
+  write('notes/entry.md', dated + '# Entry')
+  write('about.md', '# About')
+  const {model} = await compilePublication(config())
+  expect(model.sections.find(s => s.name === 'notes')?.title).toBe('Open-Source')
+  expect(model.pages.map(p => p.stem)).toEqual(['about'])
+
+  write('slug.yml', '---\ntitle: One\n---\ntitle: Two\n')
+  await expect(compilePublication(config())).rejects.toThrow(/INVALID_SITE_CONFIG/)
+})
+
+it('preserves explicit section titles verbatim and keeps metadata-only authored index.md', async () => {
+  write(
+    'slug.yml',
+    `sections:
+  notes: {kind: posts, title: "2026-01-01-Micro_Notes"}
+  projects: {kind: projects, title: "Open-Source"}
+nav: [/, /notes, /projects]
+`,
+  )
+  write('notes/index.md', '---\ndescription: Short updates\n---\n')
+  write('projects/tool.md', '# Tool')
+  const {model} = await compilePublication(config())
+  expect(model.nav.map(n => n.label)).toEqual(['Home', '2026-01-01-Micro_Notes', 'Open-Source'])
+  expect(model.pages.find(p => p.section === 'notes' && p.sectionIndex)?.description).toBe('Short updates')
+})
+
+it('handles YAML null values on optional route settings and rejects empty nav or trailing slashes', async () => {
+  write('slug.yml', 'sections:\npages:\nnav:\n')
+  write('posts/hello.md', dated + '# Hello')
+  const {model} = await compilePublication(config())
+  expect(model.nav.map(n => n.path)).toEqual(['/', '/posts'])
+
+  write('slug.yml', 'nav: []\n')
+  await expect(compilePublication(config())).rejects.toThrow(/INVALID_SITE_CONFIG/)
+
+  write('slug.yml', 'nav: [/, /posts/]\n')
+  await expect(compilePublication(config())).rejects.toThrow(/must not end with "\/"/)
+})
+
+it('fails fast on invalid nav targets before contacting GitHub', async () => {
+  write('slug.yml', 'nav: [/, /missing]\n')
+  write('posts/hello.md', dated + '# Hello')
+  const graphql = vi.fn()
+  await expect(
+    compilePublication(
+      {...config(), profileFixturePath: undefined},
+      {octokit: {graphql} as unknown as OctokitLike},
+    ),
+  ).rejects.toThrow(/INVALID_NAV_TARGET/)
+  expect(graphql).not.toHaveBeenCalled()
+})
+
+it('enforces stem, section-key, alias-shadowing, custom-section alias, and decoded-% alias rules', async () => {
+  write('slug.yml', 'sections:\n  " notes ": {kind: posts}\n')
+  write(' notes /a.md', dated + '# A')
+  await expect(compilePublication(config())).rejects.toThrow(/INVALID_SITE_CONFIG/)
+
+  write('slug.yml', 'sections:\n  blog: {kind: posts}\n')
+  write('blog/a.md', dated + '# A')
+  for (const badSlug of ['foo.html', 'foo.txt', '.hidden']) {
+    write('blog/bad.md', `---\npublished: 2026-01-01\nmodified: 2026-01-01\nslug: "${badSlug}"\n---\n# Bad`)
+    await expect(compilePublication(config())).rejects.toThrow(/INVALID_STEM/)
+  }
+  fs.rmSync(path.join(root, 'blog/bad.md'))
+
+  // Alias-vs-alias directory shadowing rejected in both orders
+  write('blog/a.md', '---\npublished: 2026-01-01\nmodified: 2026-01-01\naliases: [/old]\n---\n# A')
+  write('blog/b.md', '---\npublished: 2026-01-01\nmodified: 2026-01-01\naliases: [/old/sub]\n---\n# B')
+  await expect(compilePublication(config())).rejects.toThrow(/DUPLICATE_ALIAS/)
+
+  write('blog/a.md', '---\npublished: 2026-01-01\nmodified: 2026-01-01\naliases: [/old/sub]\n---\n# A')
+  write('blog/b.md', '---\npublished: 2026-01-01\nmodified: 2026-01-01\naliases: [/old]\n---\n# B')
+  await expect(compilePublication(config())).rejects.toThrow(/DUPLICATE_ALIAS/)
+
+  // Trailing-slash directory alias coexists with child alias; custom section dotted slug and decoded % work
+  write(
+    'blog/a.md',
+    '---\npublished: 2026-01-01\nmodified: 2026-01-01\naliases: [/old/, /blog/v1.0, "/old 100%", "/posts/%41"]\n---\n# A',
+  )
+  write('blog/b.md', '---\npublished: 2026-01-01\nmodified: 2026-01-01\naliases: [/old/sub, /posts/A]\n---\n# B')
+  const ok = await compilePublication(config())
+  expect(ok.model.articles.find(a => a.stem === 'a')?.aliases).toContain('/old 100%')
+
+  // .startsWith("posts") bypass is closed and .txt in sections is rejected
+  for (const badAlias of ['/posts-old/foo.txt', '/blog/foo.txt', '/CNAME']) {
+    write('blog/a.md', `---\npublished: 2026-01-01\nmodified: 2026-01-01\naliases: ["${badAlias}"]\n---\n# A`)
+    await expect(compilePublication(config())).rejects.toThrow(/INVALID_ALIAS/)
+  }
+})
+
+it('rebases root-relative Markdown links, omits unpublished sections from pagePaths, warns on unpublished .md links, and computes per-section sitemap lastmod', async () => {
+  write(
+    'slug.yml',
+    `sections:
+  notes: {kind: posts}
+  empty: {kind: posts}
+pages: [about.md, uses.md, orphan.md]
+nav: [/, /posts, /notes, /about]
+`,
+  )
+  write('posts/p.md', '---\npublished: 2026-01-01\nmodified: 2026-01-10T00:00:00Z\n---\n# P')
+  write('notes/n.md', '---\npublished: 2026-02-01\nmodified: 2026-02-20T00:00:00Z\n---\n# N')
+  write('empty/d.md', '---\ndraft: true\npublished: 2026-03-01\nmodified: 2026-03-01\n---\n# D')
+  write(
+    'about.md',
+    '# About\n\n[Home](/), [Notes](/notes), [NotesIdx](notes/index.md), [Uses](/uses), [Empty](/empty), [Other](/other-repo), [Missing](secret.md)',
+  )
+  write('uses.md', '# Uses')
+  write('orphan.md', '# Orphan\n\n[Self](orphan.md)')
+
+  const prod = await compilePublication(config())
+  const aboutHtml = prod.model.pages.find(p => p.stem === 'about')!.html
+  expect(aboutHtml).toContain('href="/journal/" data-slug-page="true"')
+  expect(aboutHtml).toContain('href="/journal/notes" data-slug-page="true"')
+  expect(aboutHtml).toContain('href="/journal/notes/" data-slug-page="true"')
+  expect(aboutHtml).toContain('href="/journal/uses" data-slug-page="true"')
+  expect(aboutHtml).not.toContain('href="/journal/empty"')
+  expect(aboutHtml).toContain('href="/other-repo"')
+  expect(aboutHtml).not.toContain('href="/journal/other-repo"')
+  expect(prod.warnings.some(w => w.includes('secret.md'))).toBe(true)
+  expect(prod.warnings.some(w => w.includes('/orphan'))).toBe(true)
+  expect(prod.warnings.some(w => w.includes('/uses'))).toBe(false)
+
+  // Per-section sitemap lastmod
+  expect(prod.sitemapXml).toContain('<loc>https://octo.github.io/journal/posts/</loc><lastmod>2026-01-10T00:00:00.000Z</lastmod>')
+  expect(prod.sitemapXml).toContain('<loc>https://octo.github.io/journal/notes/</loc><lastmod>2026-02-20T00:00:00.000Z</lastmod>')
+
+  // Dev runtimeBasePath: '' must not cause false-positive orphan warnings for /uses
+  const dev = await compilePublication(config(), {runtimeBasePath: ''})
+  expect(dev.warnings.some(w => w.includes('/uses'))).toBe(false)
+})
+
+it('reports clean diagnostics for non-regular section index and broken symlinks, and avoids noisy comments warning on standalone pages', async () => {
+  write('slug.yml', 'pages: [about.md]\nnav: [/, /posts, /about]\n')
+  write('posts/a.md', dated + '# A')
+  write('about.md', '# About')
+  const withComments = await compilePublication({
+    ...config(),
+    comments: true,
+    commentsOrigin: 'https://comments.example.org',
+  })
+  expect(withComments.warnings.some(w => w.includes('Comments are only available'))).toBe(false)
+
+  // Broken symlink in pages should emit BROKEN_SYMLINK without redundant MISSING_PAGE
+  write('slug.yml', 'pages: [broken.md]\n')
+  fs.symlinkSync(path.join(root, 'nonexistent.md'), path.join(root, 'broken.md'))
+  let caught: unknown
+  try {
+    await compilePublication(config())
+  } catch (err) {
+    caught = err
+  }
+  expect(caught).toBeInstanceOf(BuildDiagnosticsError)
+  const pageCodes = (caught as BuildDiagnosticsError).diagnostics.map(d => d.code)
+  expect(pageCodes).toContain('BROKEN_SYMLINK')
+  expect(pageCodes).not.toContain('MISSING_PAGE')
+
+  // Broken symlink for declared section emits BROKEN_SYMLINK (not MISSING_SECTION)
+  fs.rmSync(path.join(root, 'broken.md'))
+  write('slug.yml', 'sections:\n  broken-sec: {kind: posts}\n')
+  fs.symlinkSync(path.join(root, 'no-such-dir'), path.join(root, 'broken-sec'))
+  try {
+    await compilePublication(config())
+  } catch (err) {
+    caught = err
+  }
+  const secCodes = (caught as BuildDiagnosticsError).diagnostics.map(d => d.code)
+  expect(secCodes).toContain('BROKEN_SYMLINK')
+  expect(secCodes).not.toContain('MISSING_SECTION')
+
+  // Non-regular projects/index.md directory fails cleanly with INVALID_SECTION_INDEX
+  fs.rmSync(path.join(root, 'broken-sec'))
+  write('slug.yml', 'sections:\n  projects: {kind: projects}\n')
+  fs.mkdirSync(path.join(root, 'projects', 'index.md'), {recursive: true})
+  write('projects/tool.md', '# Tool')
+  await expect(compilePublication(config())).rejects.toThrow(/INVALID_SECTION_INDEX/)
+})
+
+it('exports non-ASCII section archive with h1, metadata, and SSR active nav state', async () => {
+  write('slug.yml', 'sections:\n  笔记: {kind: posts}\nnav: [/, /笔记]\n')
+  write('笔记/first.md', dated + '# First Note')
+  await buildStaticSite(config())
+  const html = fs.readFileSync(path.join(root, 'out', '笔记', 'index.html'), 'utf8')
+  expect(html).toContain('<h1')
+  expect(html).toContain('笔记')
+  expect(html).toContain('og:title')
+  expect(html).toContain('aria-current="page"')
+}, 120000)
+
+it('supports section shorthands, extensionless pages, nav: auto, and specific nav/section hints', async () => {
+  write(
+    'slug.yml',
+    `sections:
+  notes:
+    feed: false
+  journal:
+  projects: projects
+pages: [about, uses]
+nav: auto
+`,
+  )
+  write('posts/hello.md', dated + '# Hello')
+  write('notes/n1.md', dated + '# Note 1')
+  write('journal/j1.md', dated + '# Journal 1')
+  write('projects/p1.md', '# Project 1')
+  write('about.md', '# About')
+  write('uses.md', '# Uses')
+  const {model, warnings} = await compilePublication(config())
+  expect(warnings).toEqual([])
+  expect(model.nav.map(n => [n.path, n.label])).toEqual([
+    ['/', 'Home'],
+    ['/posts', 'Posts'],
+    ['/notes', 'Notes'],
+    ['/journal', 'Journal'],
+    ['/projects', 'Projects'],
+    ['/about', 'About'],
+    ['/uses', 'Uses'],
+  ])
+
+  // Draft nav hint vs unlisted root Markdown file nav hint
+  write('draft-page.md', '---\ndraft: true\n---\n# WIP')
+  write('unlisted.md', '# Unlisted')
+  write('slug.yml', 'pages: [draft-page]\nnav: [/, /draft-page, /unlisted]\n')
+  await expect(compilePublication(config())).rejects.toThrow(/draft: true[\s\S]*add "unlisted\.md" to "pages"/)
+})
+
+// 1x1 valid PNG binary for testing co-located image dimension inference
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+it('copies local srcset candidates, preserving descriptors, URL suffixes, and external URLs', async () => {
+  write(
+    'posts/photo/index.md',
+    dated +
+      '# Photo\n\n' +
+      '<picture><source srcset="dark.png 1x, dark%202.png?v=1#pic 2x">' +
+      '<img src="day.png" srcset="/assets/small.png 320w, https://cdn.example.org/a,b.png 640w"></picture>',
+  )
+  for (const file of ['posts/photo/day.png', 'posts/photo/dark.png', 'posts/photo/dark 2.png', 'assets/small.png']) {
+    write(file, file)
+  }
+  const {model} = await buildStaticSite(config())
+  const html = model.articles[0]!.html
+  expect(html).toContain(
+    'srcset="/journal/__slug_assets/posts/photo/dark.png 1x, /journal/__slug_assets/posts/photo/dark%202.png?v=1#pic 2x"',
+  )
+  expect(html).toContain('srcset="/journal/assets/small.png 320w, https://cdn.example.org/a,b.png 640w"')
+  for (const name of ['dark.png', 'dark 2.png']) {
+    expect(fs.readFileSync(path.join(root, 'out/__slug_assets/posts/photo', name), 'utf8')).toBe('posts/photo/' + name)
+  }
+  expect(fs.readFileSync(path.join(root, 'out/assets/small.png'), 'utf8')).toBe('assets/small.png')
+  const dev = await compilePublication(config(), {runtimeBasePath: ''})
+  expect(dev.model.articles[0]?.html).toContain('srcset="/__slug_assets/posts/photo/dark.png 1x')
+  expect(dev.model.articles[0]?.html).toContain('srcset="/assets/small.png 320w')
+}, 120000)
+
+it.each([
+  ['missing.png', 'MISSING_ASSET'],
+  ['../outside.png', 'ASSET_ESCAPE'],
+  ['bad%ZZ.png', 'INVALID_ASSET_URL'],
+])('checks every local srcset candidate including %s', async (candidate, code) => {
+  write('posts/photo/index.md', dated + '<picture><source srcset="ok.png 1x, ' + candidate + ' 2x"></picture>')
+  write('posts/photo/ok.png', 'ok')
+  await expect(compilePublication(config())).rejects.toThrow(code)
+})
+
+it('supports page bundles with co-located assets, bundle links, project bundles, and containment guards', async () => {
+  write('posts/hello/index.md', dated + '# Hello Bundle\n\n![Cover](./cover.png)\n\n[Data](data.csv) and [Flat](../flat.md)')
+  fs.writeFileSync(path.join(root, 'posts', 'hello', 'cover.png'), TINY_PNG)
+  write('posts/hello/data.csv', 'k,v\n1,2')
+  write('posts/flat.md', dated + '# Flat Post\n\n[Bundle File](hello/index.md) and [Bundle Dir](hello/)')
+  write('projects/reader/index.md', '---\nrepo: octocat/Hello-World\n---\n# Reader Bundle\n\n![Shot](./shot.png)')
+  fs.writeFileSync(path.join(root, 'projects', 'reader', 'shot.png'), TINY_PNG)
+  write('projects/index.md', '---\nprojects:\n  - page: reader\n---\n# Projects')
+
+  const {model} = await buildStaticSite(config())
+  const read = (name: string) => fs.readFileSync(path.join(root, 'out', name), 'utf8')
+  const bundle = model.articles.find(a => a.stem === 'hello')!
+  expect(bundle.sourcePath).toBe('posts/hello/index.md')
+  expect(bundle.encodedPath).toBe('/journal/posts/hello')
+  expect(bundle.assets).toEqual(['posts/hello/cover.png', 'posts/hello/data.csv'])
+  expect(bundle.html).toContain('src="/journal/__slug_assets/posts/hello/cover.png"')
+  expect(bundle.html).toContain('width="1"')
+  expect(bundle.html).toContain('height="1"')
+  expect(bundle.html).toContain('href="/journal/__slug_assets/posts/hello/data.csv"')
+  expect(bundle.html).toContain('href="/journal/posts/flat"')
+
+  const flat = model.articles.find(a => a.stem === 'flat')!
+  expect(flat.html).toContain('href="/journal/posts/hello"')
+
+  // Slashless article HTML must NOT be shadowed by a posts/hello/ directory
+  expect(fs.existsSync(path.join(root, 'out', 'posts', 'hello.html'))).toBe(true)
+  expect(fs.existsSync(path.join(root, 'out', 'posts', 'hello'))).toBe(false)
+  expect(fs.existsSync(path.join(root, 'out', '__slug_assets', 'posts', 'hello', 'cover.png'))).toBe(true)
+  expect(read('__slug_assets/posts/hello/data.csv')).toBe('k,v\n1,2')
+  expect(read('projects/reader.html')).toContain('src="/journal/__slug_assets/projects/reader/shot.png"')
+
+  // Dev runtimeBasePath rewrites bundle asset URLs locally
+  const dev = await compilePublication(config(), {runtimeBasePath: ''})
+  expect(dev.model.articles.find(a => a.stem === 'hello')?.html).toContain('src="/__slug_assets/posts/hello/cover.png"')
+
+  // Flat-vs-bundle collision fails loudly
+  write('posts/hello.md', dated + '# Duplicate')
+  await expect(compilePublication(config())).rejects.toThrow('DUPLICATE_OUTPUT_PATH')
+  fs.rmSync(path.join(root, 'posts', 'hello.md'))
+
+  // Extra Markdown inside bundle fails loudly
+  write('posts/hello/extra.md', dated + '# Extra')
+  await expect(compilePublication(config())).rejects.toThrow('NESTED_MARKDOWN')
+  fs.rmSync(path.join(root, 'posts', 'hello', 'extra.md'))
+
+  // Escaping image outside bundle dir or dotfile inside bundle fails ASSET_ESCAPE
+  write('posts/secret.png', 'secret')
+  write('posts/hello/.env', 'SECRET=1')
+  write('posts/hello/index.md', dated + '# Escape\n\n![Escape](../secret.png)')
+  await expect(compilePublication(config())).rejects.toThrow('ASSET_ESCAPE')
+  write('posts/hello/index.md', dated + '# Dot\n\n![Dot](./.env)')
+  await expect(compilePublication(config())).rejects.toThrow('ASSET_ESCAPE')
+}, 120000)
+
+it('discovers conventional root sections/pages in default order without slug.yml, supports nav order, and localizes single-language UI chrome', async () => {
+  write('posts/first.md', dated + '# First Post')
+  write('notes/note.md', dated + '# Quick Note')
+  write('projects/tool.md', '# Tool')
+  write('about.md', '# About')
+  write('uses.md', '# Uses')
+  write('README.md', '# Repo docs stay private by default')
+
+  const zeroConfig = await compilePublication(config())
+  expect(zeroConfig.warnings).toEqual([])
+  expect(zeroConfig.model.nav.map(n => [n.path, n.label])).toEqual([
+    ['/', 'Home'],
+    ['/posts', 'Posts'],
+    ['/notes', 'Notes'],
+    ['/projects', 'Projects'],
+    ['/about', 'About'],
+    ['/uses', 'Uses'],
+  ])
+  expect(zeroConfig.model.pages.some(p => /readme/i.test(p.sourcePath))).toBe(false)
+
+  // Frontmatter order reorders auto nav without requiring slug.yml nav
+  write('about.md', '---\norder: 1\n---\n# About')
+  write('notes/index.md', '---\norder: 2\n---\n# Field Notes')
+  const reordered = await compilePublication(config())
+  expect(reordered.model.nav.map(n => [n.path, n.label])).toEqual([
+    ['/', 'Home'],
+    ['/about', 'About'],
+    ['/notes', 'Field Notes'],
+    ['/posts', 'Posts'],
+    ['/projects', 'Projects'],
+    ['/uses', 'Uses'],
+  ])
+
+  // Single-language zh-CN localizes default nav labels and rendered UI chrome
+  fs.rmSync(path.join(root, 'notes', 'index.md'))
+  write('about.md', '# 关于我')
+  write('slug.yml', 'lang: zh-CN\n')
+  const zhBuild = await buildStaticSite(config())
+  expect(zhBuild.model.nav.map(n => [n.path, n.label])).toEqual([
+    ['/', '首页'],
+    ['/posts', '文章'],
+    ['/notes', '随笔'],
+    ['/projects', '项目'],
+    ['/about', '关于我'],
+    ['/uses', 'Uses'],
+  ])
+  const postsHtml = fs.readFileSync(path.join(root, 'out', 'posts', 'index.html'), 'utf8')
+  expect(postsHtml).toContain('发布于')
+  expect(postsHtml).toContain('阅读时间：')
+  const homeHtml = fs.readFileSync(path.join(root, 'out', 'index.html'), 'utf8')
+  expect(homeHtml).toContain('归档')
+}, 120000)
+
+it('uses a neutral offline default profile locally without leaking sample Octo data while keeping CI fail-closed', async () => {
+  write('slug.yml', 'title: Local Notes\n')
+  write('posts/hello.md', dated + '# Hello Offline\n\nPlain local folder.')
+
+  const cliConfig = resolveCliBuildConfig({SLUG_CONTENT_DIR: root}, [])
+  expect(cliConfig.allowOfflineProfile).toBe(true)
+  expect(cliConfig.profileFixturePath).toBeUndefined()
+
+  // CI mode still requires explicit GitHub repository context
+  expect(() => resolveCliBuildConfig({SLUG_CONTENT_DIR: root, GITHUB_ACTIONS: 'true'}, [])).toThrow(
+    /GITHUB_REPOSITORY/,
+  )
+
+  const built = await buildStaticSite({
+    ...cliConfig,
+    outputDir: path.join(root, 'out'),
+  })
+  expect(built.model.site.profile.login).toBe('')
+  expect(built.model.site.profile.avatarUrl).toBe('')
+  expect(built.model.site.profile.name).toBe('Local Notes')
+  expect(built.model.repositories).toEqual([])
+  expect(built.model.showcase.mode).toBe('empty')
+  expect(built.atomXml).toContain('<name>Local Notes</name>')
+
+  const homeHtml = fs.readFileSync(path.join(root, 'out', 'index.html'), 'utf8')
+  expect(homeHtml).toContain('data-avatar-fallback="true"')
+  expect(homeHtml).not.toContain('@octo')
+
+  // prepareDevPublication also uses neutral offline profile for explicit SLUG_CONTENT_DIR
+  const devResult = await prepareDevPublication({SLUG_CONTENT_DIR: root})
+  expect(devResult.contentDir).toBe(path.resolve(root))
+}, 120000)

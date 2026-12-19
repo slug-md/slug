@@ -1,0 +1,18 @@
+{
+  "name": "slug-comments",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{"pattern": "comments.slug.md", "custom_domain": true}],
+  "main": "index.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {"directory": "../dist/client", "binding": "ASSETS", "run_worker_first": true},
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "slug-comments",
+      "database_id": "0ab24912-cd14-4b21-9608-bce796a6dbd9",
+      "migrations_dir": "../migrations",
+    },
+  ],
+}

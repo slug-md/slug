@@ -1,0 +1,112 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  padding-block: var(--base-size-24);
+  border-block-end: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.title {
+  margin: 0 0 var(--base-size-4);
+  font-size: var(--text-title-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+  line-height: var(--base-text-lineHeight-tight);
+}
+
+.titleLink {
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  margin: 0 0 var(--base-size-8);
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-medium);
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 768px) {
+  .summary {
+    max-inline-size: 70%;
+  }
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-4);
+  margin: var(--base-size-4) 0;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-16);
+  margin-block-start: var(--base-size-8);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.metaItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-4);
+}
+
+.emptyPanel {
+  padding: var(--base-size-24);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  background-color: var(--bgColor-muted);
+  color: var(--fgColor-muted);
+}
+
+.intro {
+  padding-block: var(--base-size-16) var(--base-size-24);
+  border-block-end: var(--borderWidth-thin) solid var(--borderColor-muted);
+  overflow-wrap: anywhere;
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--text-title-size-large);
+  line-height: var(--base-text-lineHeight-tight);
+}
+
+.intro + .emptyPanel {
+  margin-block-start: var(--base-size-16);
+}
+
+.projectMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--base-size-16);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-16);
+  margin-block-end: var(--base-size-8);
+  font-size: var(--text-body-size-small);
+}
+
+.projectMeta .actions {
+  margin-block: var(--base-size-8) 0;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-4);
+}

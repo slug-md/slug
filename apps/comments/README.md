@@ -1,0 +1,68 @@
+# Slug comments
+
+The Cloudflare Worker serves a Vinext-built thread page at `/thread/` and the same page inside a blog iframe. GitHub Discussions holds every comment, reply and reaction. D1 holds the article-to-discussion mapping, short-lived OAuth state and encrypted session credentials.
+
+## Enable comments on a blog
+
+1. Enable Discussions in the **public repository that publishes the blog**. Keep the default **General** category or choose an existing category that the app can post to.
+2. Install the service operator's GitHub App on that repository.
+3. In the Pages build, set `comments-origin` (or `SLUG_COMMENTS_ORIGIN`) to the service's HTTPS origin. Optionally set `discussion-category` (`SLUG_DISCUSSION_CATEGORY`) to a category slug such as `blog-comments`.
+4. Build and publish the Pages artifact. Set `comments: false` in a post’s YAML front matter to omit the iframe and link. The site-wide switch takes precedence.
+
+### How thread creation works
+
+A comments-enabled build publishes `comments.json` at the Pages base path. This public file contains version 1, the category slug (default `general`) and a map of enabled decoded article paths to their titles and descriptions. The paths include the project base path. The build and Worker enforce a 4 MiB limit. Disabling comments site-wide omits the file.
+
+The Worker verifies the public repository and Pages URL. Before reserving a new thread, it fetches the manifest from that site and requires both the exact article path and the configured category. A missing file or unlisted article blocks creation. A temporary fetch or parsing failure can be retried. The Worker does not cache the file across requests. Pages cache propagation can delay changes.
+
+A signed-in reader's first comment, positive thread reaction or upvote can open the Discussion. The app creates it with the decoded path as title and a canonical link with escaped labels from the published manifest. The reader's account performs the requested action. An ordinary read of an empty thread creates nothing.
+
+Setting `comments: false` hides the embed and prevents a new thread for that post. Existing D1 mappings remain readable and writable from direct thread links, even after changing categories or disabling comments. GitHub Discussions remain public.
+
+**Upgrading** — Rebuild and publish each blog with the new generator before deploying the updated Worker. Verify that the manifest is available at the Pages base. Earlier manifest filenames and category files cannot authorize new threads. Existing D1 mappings need no migration.
+
+The Worker reuses Octokit's installation token cache and caches public repository, category and Pages settings for ten minutes per warm isolate. Restart local development to pick up changed settings immediately.
+
+## GitHub requests in Workers
+
+The Worker uses `@octokit/core` and `@octokit/app`. The full SDK's throttling plugin shares queues across invocations, which can stall concurrent requests in workerd. Keep the full SDK in the Node.js blog build.
+
+The Worker retries GET requests and explicit GraphQL queries once on HTTP 502, 503 or 504 unless GitHub asks it to wait. The retry hook skips mutations. GitHub rate limits return HTTP 429 with `Retry-After` and preserve the installation and repository caches. When GitHub sends HTTP 503 with `Retry-After`, the Worker returns HTTP 503 with the delay.
+
+Run `pnpm exec vitest run apps/comments/test` from the workspace root to check the service against local D1 and exercise the real Octokit clients in workerd with simulated GitHub responses.
+
+## Recovering a missing mapping
+
+The Worker uses the repository ID and decoded path to look up a Discussion node ID in D1. A missing mapping triggers a paginated scan across all categories. The Worker checks the installed app's bot identity and the canonical link in the first line of the opening post. A path title must agree with that link. A unique match restores the D1 mapping on the first read, even after a category change or a rename to a non-path title. This requires no new manifest permission. Unrelated authors are ignored. Conflicting candidates return HTTP 409 for manual review.
+
+Completed scans are reused for up to one minute per warm Worker. A first write without a mapping and a pending reservation both check GitHub again before creation. Keep D1 backups for session data, in-flight operations and mappings that cannot be inferred after editing links or moving a site.
+
+## Embedded sign-in
+
+The comments iframe opens a new tab on the reader’s click. The browser may choose a window. The tab reuses a valid first-party session or starts GitHub OAuth. After sign-in, the tab sends a ready signal to the comments iframe. The iframe verifies the origin and tab, reads a single-use code from the same-origin completion page and exchanges it with a private verifier within 60 seconds. The blog receives neither value.
+
+The Worker sets a partitioned, HttpOnly cookie that references the same D1 session. Signing out revokes that session and its linked cookies across sites. If the browser separates the tab from its opener, sign-in continues on the hosted thread. If the embedded cookie is blocked, use **Use my signed-in session** or **Continue on the thread page**.
+
+Existing deployments need [migration 0003](migrations/0003_embed_sessions.sql) before running the updated Worker.
+
+## Host the service
+
+Run the following commands from `apps/comments` after installing workspace dependencies.
+
+- Register a GitHub App with repository **Discussions · read and write**, **Pages · read**, and **Metadata · read** permissions. Allow installation by other accounts if hosting for multiple blogs. Enable expiring user tokens, disable webhooks, and set the user authorization callback to `https://YOUR-COMMENTS-HOST/auth/callback`. [GitHub App permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps)
+- Create the database with `pnpm exec wrangler d1 create slug-comments`. Put its ID in the `DB` binding in [the Worker configuration](worker/wrangler.jsonc). Choose the Worker name and hostname for this installation.
+- Set `GITHUB_APP_ID`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_PRIVATE_KEY` and `SESSION_KEY` with `pnpm exec wrangler secret put NAME -c worker/wrangler.jsonc`. Use the App's PEM private key and a base64-encoded, random 32-byte AES key. Keep the session key stable across deployments. The blog build only needs the public service origin.
+- Apply the schema and deploy.
+
+```sh
+pnpm exec wrangler d1 migrations apply DB --remote -c worker/wrangler.jsonc
+pnpm run deploy
+```
+
+For local development, put development credentials in the ignored `worker/.dev.vars`, register the development callback, apply migrations with `--local`, then run `pnpm dev`. The Worker serves the built UI and API together. For a local embed, open the blog at `http://localhost:5173` and run the Worker at `http://localhost:8787`. Use the same hostname for both. The preview sends its origin as a referrer. Keep `SLUG_BASE_URL` set to the published Pages URL for article verification. Restart the Worker after changing `worker/.dev.vars` or rebuilding the UI. Local browser and integration tests use fixtures and can run without GitHub credentials.
+
+## Verify a deployment
+
+Publish an article with comments enabled to a test repository. Read it while signed out, authorize the GitHub App, preview Markdown, and submit the first comment. Check GitHub for **one** discussion titled with the decoded article path, with the comment attributed to the reader. Reply and toggle a reaction from the widget, then check the hosted thread. With third-party cookies blocked, follow **Continue on the thread page** and confirm the same login works there. Sign out and confirm the composer requires login again.
+
+If setup fails, check the installation, category slug, public Pages URL and published manifest entry for the exact decoded path. For a recovery conflict, check for duplicate app-authored Discussions or a mismatch between the path title and opening link.

@@ -1,0 +1,345 @@
+/* stylelint-disable primer/spacing, primer/colors */
+.root {
+  display: block;
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+  box-sizing: border-box;
+  padding-inline-end: 26px;
+  pointer-events: none;
+
+  --theme-art-gray: #d1d5da;
+  --theme-art-red: #d73a49;
+  --theme-art-orange: #ffab70;
+  --theme-art-purple: #6f42c1;
+  --theme-art-green: #85e89d;
+  --theme-art-blue: #2188ff;
+  --theme-art-gray-dark: #586069;
+}
+
+.root[data-visual-mode='dark'],
+.root[data-visual-mode='auto-dark'] {
+  --theme-art-gray: #30363d;
+  --theme-art-red: #da3633;
+  --theme-art-orange: #f0883e;
+  --theme-art-purple: #8957e5;
+  --theme-art-green: #3fb950;
+  --theme-art-blue: #388bfd;
+  --theme-art-gray-dark: #30363d;
+}
+
+.root[data-compact='true'] {
+  padding-inline-end: 0;
+}
+
+.artwork {
+  display: none;
+  inline-size: 106px;
+  block-size: 60px;
+  max-inline-size: 100%;
+  overflow: visible;
+}
+
+@media (min-width: 768px) {
+  .artwork {
+    display: block;
+    position: relative;
+    inset-inline-start: -4px;
+  }
+
+  .root[data-compact='true'] .artwork {
+    display: none;
+  }
+}
+
+.artworkGroup {
+  stroke: var(--theme-art-gray);
+  fill: none;
+}
+
+.artworkFrame {
+  opacity: 0;
+}
+
+.root[data-visual-mode='light'] .artworkFrame:nth-child(8),
+.root[data-visual-mode='auto-light'] .artworkFrame:nth-child(8) {
+  animation:
+    theme-artwork-light-show 0s forwards,
+    theme-artwork-light-hide 0s 0.3s forwards;
+}
+
+.root[data-visual-mode='light'] .artworkFrame:nth-child(9),
+.root[data-visual-mode='auto-light'] .artworkFrame:nth-child(9) {
+  animation:
+    theme-artwork-light-show 0s 0.3s forwards,
+    theme-artwork-light-hide 0s 0.36s forwards;
+}
+
+.root[data-visual-mode='light'] .artworkFrame:nth-child(10),
+.root[data-visual-mode='auto-light'] .artworkFrame:nth-child(10) {
+  animation: theme-artwork-light-show 0s 0.36s forwards;
+}
+
+.root[data-visual-mode='dark'] .artworkGroup,
+.root[data-visual-mode='auto-dark'] .artworkGroup {
+  animation: theme-artwork-stroke 0.2s cubic-bezier(0.72, 0.08, 1, 0.68) backwards;
+}
+
+.root[data-visual-mode='dark'] .artworkRed,
+.root[data-visual-mode='auto-dark'] .artworkRed {
+  stroke: var(--theme-art-red);
+  animation-delay: 0.4s;
+  animation-duration: 0.1s;
+}
+
+.root[data-visual-mode='dark'] .artworkOrange,
+.root[data-visual-mode='auto-dark'] .artworkOrange {
+  stroke: var(--theme-art-orange);
+  animation-delay: 0.5s;
+  animation-duration: 0.1s;
+}
+
+.root[data-visual-mode='dark'] .artworkPurple,
+.root[data-visual-mode='auto-dark'] .artworkPurple {
+  stroke: var(--theme-art-purple);
+  animation-delay: 0.6s;
+  animation-duration: 0.1s;
+}
+
+.root[data-visual-mode='dark'] .artworkGreen,
+.root[data-visual-mode='auto-dark'] .artworkGreen {
+  stroke: var(--theme-art-green);
+  animation-delay: 0.8s;
+  animation-duration: 0.2s;
+  animation-timing-function: cubic-bezier(0.47, 2.92, 0.84, -1.5);
+}
+
+.root[data-visual-mode='dark'] .artworkBlue,
+.root[data-visual-mode='auto-dark'] .artworkBlue {
+  stroke: var(--theme-art-blue);
+  animation-delay: 0.7s;
+  animation-duration: 0.1s;
+}
+
+.root[data-visual-mode='dark'] .artworkFrame,
+.root[data-visual-mode='auto-dark'] .artworkFrame {
+  animation:
+    theme-artwork-dark-show 0s forwards,
+    theme-artwork-dark-hide 0s forwards;
+}
+
+.root[data-visual-mode='dark'] .artworkFrame:first-child,
+.root[data-visual-mode='auto-dark'] .artworkFrame:first-child {
+  opacity: 1;
+  animation: theme-artwork-dark-hide 0s forwards;
+  animation-delay: 1.8s;
+}
+
+.root[data-visual-mode='dark'] .artworkFrame:nth-child(8),
+.root[data-visual-mode='auto-dark'] .artworkFrame:nth-child(8) {
+  animation: theme-artwork-dark-show 0s forwards;
+  animation-delay: 3.56s;
+}
+
+.root[data-visual-mode='dark'] .artworkFrame:nth-child(2),
+.root[data-visual-mode='auto-dark'] .artworkFrame:nth-child(2) {
+  animation-delay: 1.8s, 2.58s;
+}
+
+.root[data-visual-mode='dark'] .artworkFrame:nth-child(3),
+.root[data-visual-mode='auto-dark'] .artworkFrame:nth-child(3) {
+  animation-delay: 2.58s, 2.66s;
+}
+
+.root[data-visual-mode='dark'] .artworkFrame:nth-child(4),
+.root[data-visual-mode='auto-dark'] .artworkFrame:nth-child(4) {
+  animation-delay: 2.66s, 2.78s;
+}
+
+.root[data-visual-mode='dark'] .artworkFrame:nth-child(5),
+.root[data-visual-mode='auto-dark'] .artworkFrame:nth-child(5) {
+  animation-delay: 2.78s, 2.84s;
+}
+
+.root[data-visual-mode='dark'] .artworkFrame:nth-child(6),
+.root[data-visual-mode='auto-dark'] .artworkFrame:nth-child(6) {
+  animation-delay: 2.84s, 3.44s;
+}
+
+.root[data-visual-mode='dark'] .artworkFrame:nth-child(7),
+.root[data-visual-mode='auto-dark'] .artworkFrame:nth-child(7) {
+  animation-delay: 3.44s, 3.56s;
+}
+
+.root[data-visual-mode='dark'] .artworkFrame:nth-child(9),
+.root[data-visual-mode='dark'] .artworkFrame:nth-child(10),
+.root[data-visual-mode='auto-dark'] .artworkFrame:nth-child(9),
+.root[data-visual-mode='auto-dark'] .artworkFrame:nth-child(10) {
+  animation: none;
+}
+
+.button {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 0;
+  inline-size: 36px;
+  block-size: 36px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--theme-art-gray);
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 180ms ease;
+}
+
+@media (min-width: 768px) {
+  .button {
+    inset-block-start: 0;
+    transform: none;
+  }
+
+  .root[data-compact='true'] .button {
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+  }
+}
+
+.button:focus-visible {
+  outline: var(--borderWidth-thick) solid var(--focus-outlineColor);
+  outline-offset: 2px;
+  border-radius: var(--borderRadius-medium);
+}
+
+.root[data-visual-mode='dark'] .button,
+.root[data-visual-mode='auto-dark'] .button {
+  color: var(--fgColor-attention);
+}
+
+.iconBox {
+  position: relative;
+  display: block;
+  inline-size: 36px;
+  block-size: 36px;
+}
+
+.iconLayer {
+  position: relative;
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.icon {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 180ms ease;
+}
+
+.root[data-visual-mode='light'] .iconLight,
+.root[data-visual-mode='dark'] .iconDark,
+.root[data-visual-mode='auto-light'] .iconAutoLight,
+.root[data-visual-mode='auto-dark'] .iconAutoDark {
+  opacity: 1;
+}
+
+.root[data-visual-mode='light'] .iconLight {
+  fill: currentColor;
+  stroke: currentColor;
+}
+
+.root[data-visual-mode='dark'] .iconDark {
+  fill: currentColor;
+  stroke: none;
+}
+
+.root[data-visual-mode='auto-light'] .iconAutoLight,
+.root[data-visual-mode='auto-dark'] .iconAutoDark {
+  fill: none;
+  stroke: currentColor;
+}
+
+@keyframes theme-artwork-light-show {
+  0% {
+    opacity: 0;
+    animation-timing-function: ease-out;
+  }
+
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes theme-artwork-light-hide {
+  0% {
+    opacity: 1;
+    animation-timing-function: ease-in;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes theme-artwork-dark-show {
+  0% {
+    opacity: 0;
+    animation-timing-function: ease-out;
+  }
+
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes theme-artwork-dark-hide {
+  0% {
+    opacity: 1;
+    animation-timing-function: ease-in;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes theme-artwork-stroke {
+  0% {
+    stroke: var(--theme-art-gray-dark);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root[data-visual-mode] .artworkGroup,
+  .root[data-visual-mode] .artworkFrame:nth-child(n) {
+    animation: none;
+  }
+
+  .root[data-visual-mode='dark'] .artworkFrame:first-child,
+  .root[data-visual-mode='auto-dark'] .artworkFrame:first-child {
+    opacity: 0;
+  }
+
+  .root[data-visual-mode='light'] .artworkFrame:nth-child(10),
+  .root[data-visual-mode='auto-light'] .artworkFrame:nth-child(10),
+  .root[data-visual-mode='dark'] .artworkFrame:nth-child(8),
+  .root[data-visual-mode='auto-dark'] .artworkFrame:nth-child(8) {
+    opacity: 1;
+  }
+
+  .button,
+  .iconBox,
+  .iconLayer,
+  .icon {
+    transition: none;
+  }
+}

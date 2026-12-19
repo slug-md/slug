@@ -1,0 +1,11 @@
+import vinext from 'vinext'
+import {defineConfig} from 'vite'
+
+const concurrency = process.env.SLUG_PRERENDER_CONCURRENCY ? Number(process.env.SLUG_PRERENDER_CONCURRENCY) : 1
+
+export default defineConfig({
+  define: {
+    PACKAGE_VERSION: JSON.stringify('3.2.1'),
+  },
+  plugins: [vinext({prerender: {routes: '*', concurrency}})],
+})

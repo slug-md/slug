@@ -1,0 +1,850 @@
+import {MANIFEST_MAX_BYTES, serializeCommentsManifest} from '@slug/contract'
+import {validate} from '@octokit/graphql-schema'
+import {afterEach, beforeAll, afterAll, beforeEach, it, expect, vi} from 'vitest'
+import {getPlatformProxy} from 'wrangler'
+import {readFileSync} from 'node:fs'
+import {resetAppCache} from '../worker/github'
+import {WorkerOctokit} from '../worker/octokit'
+import worker from '../worker'
+import type {Env} from '../worker/runtime'
+
+const github = vi.hoisted(() => ({
+  graphql: vi.fn(),
+  render: vi.fn(),
+  userGraph: vi.fn(),
+  appOptions: [] as unknown[],
+}))
+vi.mock('@octokit/core', () => ({
+  Octokit: class {
+    static plugin() {
+      return this
+    }
+    static defaults() {
+      return this
+    }
+    graphql = github.userGraph
+    async request(route: string, params: unknown) {
+      if (route === 'POST /markdown') return github.render(params)
+      expect(route).toBe('GET /user')
+      return {data: {login: 'reader'}}
+    }
+  },
+}))
+vi.mock('@octokit/app', () => ({
+  App: class {
+    constructor(options: unknown) {
+      github.appOptions.push(options)
+    }
+    octokit = {
+      request: async (route: string) => {
+        expect(route).toBe('GET /repos/{owner}/{repo}/installation')
+        return {data: {id: 1, app_slug: 'slug'}}
+      },
+    }
+    async getInstallationOctokit() {
+      return {
+        graphql: github.graphql,
+        request: async (route: string) => {
+          expect(route).toBe('GET /repos/{owner}/{repo}/pages')
+          return {data: {html_url: 'https://blog.example/journal'}}
+        },
+      }
+    }
+  },
+}))
+let env: Env
+let dispose: () => Promise<void>
+const article = 'https://blog.example/journal/posts/%2541'
+const origin = 'https://comments.example'
+const params = new URLSearchParams({owner: 'octo', repo: 'journal', article})
+const manifest = (category = 'general') => ({
+  version: 1,
+  category,
+  articles: {'/journal/posts/%41': {title: 'A [link]', description: '@user\n# title'}},
+})
+const endpoint = origin + '/api/thread?' + params
+let cookie = ''
+let remoteId: string | null
+let creates: number
+
+let oauthCalls: number
+const post = (data: Record<string, unknown>, url = endpoint) =>
+  worker.fetch(
+    new Request(url, {
+      method: 'POST',
+      headers: {origin, cookie, 'content-type': 'application/json'},
+      body: JSON.stringify(data),
+    }),
+    env,
+  )
+beforeAll(async () => {
+  const proxy = await getPlatformProxy<Env>({
+    configPath: new URL('../worker/wrangler.jsonc', import.meta.url).pathname,
+    persist: false,
+  })
+  dispose = proxy.dispose
+  env = {
+    ...proxy.env,
+    DB: proxy.env.DB,
+    GITHUB_APP_ID: '1',
+    GITHUB_CLIENT_ID: 'client',
+    GITHUB_CLIENT_SECRET: 'secret',
+    GITHUB_PRIVATE_KEY: 'key',
+    SESSION_KEY: Buffer.alloc(32, 1).toString('base64'),
+  }
+  const sql = ['0001_comments.sql', '0002_creation_lease.sql', '0003_embed_sessions.sql']
+    .map(file => readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
+    .join('\n')
+  await env.DB.batch(
+    sql
+      .split(';')
+      .map(s => s.trim())
+      .filter(Boolean)
+      .map(s => env.DB.prepare(s)),
+  )
+})
+afterAll(async () => {
+  vi.unstubAllGlobals()
+  await dispose?.()
+})
+beforeEach(async () => {
+  await env.DB.batch(['threads', 'sessions', 'oauth_states'].map(table => env.DB.prepare('DELETE FROM ' + table)))
+  remoteId = null
+  creates = 0
+  resetAppCache()
+  oauthCalls = 0
+  cookie = ''
+  github.graphql.mockReset()
+  github.userGraph.mockReset()
+  github.graphql.mockImplementation(async (q: string) => {
+    if (q.includes('discussionCategories('))
+      return {
+        repository: {
+          id: 'repo',
+          databaseId: 3,
+          isPrivate: false,
+          hasDiscussionsEnabled: true,
+          discussionCategories: {
+            nodes: [
+              {slug: 'general', id: 'category'},
+              {slug: 'custom', id: 'special'},
+            ],
+          },
+        },
+      }
+    if (q.includes('discussions(first:100'))
+      return {
+        repository: {
+          discussions: {
+            nodes: remoteId
+              ? [
+                  {
+                    id: remoteId,
+                    title: '/journal/posts/%41',
+                    author: {__typename: 'Bot', login: 'slug[bot]'},
+                    body: '<' + article + '>',
+                  },
+                ]
+              : [],
+            pageInfo: {hasNextPage: false},
+          },
+        },
+      }
+    if (q.includes('createDiscussion(')) {
+      creates++
+      remoteId = 'thread'
+      return {createDiscussion: {discussion: {id: remoteId}}}
+    }
+    return {
+      node: {
+        id: 'thread',
+        category: {id: 'category'},
+        repository: {id: 'repo'},
+        comments: {nodes: [], pageInfo: {hasNextPage: false}},
+      },
+    }
+  })
+  github.userGraph.mockImplementation(async (q: string, args) => {
+    if (q.includes('update:')) return {update: {subject: {id: args.input.subjectId}}}
+    if (q.includes('replyTo{id}')) {
+      const thread = {id: args.id === 'foreign' ? 'other' : 'thread', repository: {id: 'repo'}}
+      return {node: args.id === 'thread' ? thread : {discussion: thread}}
+    }
+    return github.graphql(q, args)
+  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url === 'https://github.com/login/oauth/access_token') {
+        oauthCalls++
+        return Response.json({
+          access_token: 'secret-access',
+          refresh_token: 'secret-refresh',
+          expires_in: oauthCalls === 1 ? 1 : 3600,
+        })
+      }
+      expect(url).toBe('https://blog.example/journal/comments.json')
+      return Response.json(manifest())
+    }),
+  )
+})
+async function login() {
+  const start = await worker.fetch(new Request(origin + '/auth/login?' + params), env)
+  const state = new URL(start.headers.get('location')!).searchParams.get('state')
+  const callback = new Request(origin + '/auth/callback?code=ok&state=' + state, {
+    headers: {cookie: start.headers.get('set-cookie')!.split(';')[0]!},
+  })
+  const signed = await worker.fetch(callback, env)
+  expect(signed.status).toBe(303)
+  cookie = signed.headers
+    .getSetCookie()
+    .find(s => s.startsWith('__Host-slug='))!
+    .split(';')[0]!
+  return callback
+}
+it('caches repository configuration but validates every article URL without fetching opt-in records', async () => {
+  const res = await worker.fetch(new Request(endpoint), env)
+  expect(await res.json()).toMatchObject({login: null, thread: null})
+  expect((await worker.fetch(new Request(endpoint.replace('blog.example', 'other.example')), env)).status).toBe(403)
+  expect(creates).toBe(0)
+  expect(github.graphql).toHaveBeenCalledTimes(2)
+  expect(fetch).not.toHaveBeenCalled()
+})
+it('previews using only the authenticated reader', async () => {
+  expect((await post({action: 'preview', body: 'hi'})).status).toBe(401)
+  await login()
+  github.render.mockResolvedValue({data: '<p>hi</p>'})
+  expect(await (await post({action: 'preview', body: 'hi'})).json()).toEqual({html: '<p>hi</p>'})
+  expect(github.graphql).not.toHaveBeenCalled()
+  expect(github.render).toHaveBeenCalledWith({mode: 'gfm', context: 'octo/journal', text: 'hi'})
+})
+it('rejects an unapproved app destination before reserving a thread', async () => {
+  await login()
+  await worker.fetch(new Request(endpoint, {headers: {cookie}}), env)
+  expect((await post({action: 'comment', body: 'hi'}, endpoint + '&category=custom')).status).toBe(403)
+  expect(creates).toBe(0)
+  expect(await env.DB.prepare('SELECT * FROM threads').first()).toBeNull()
+})
+it.each([
+  ['missing manifest', () => new Response(null, {status: 404}), 403],
+  ['disabled article', () => Response.json({...manifest(), articles: {}}), 403],
+  ['different literal path', () => Response.json({...manifest(), articles: {'/journal/posts/A': {}}}), 403],
+  ['custom category with General requested', () => Response.json(manifest('custom')), 403],
+  ['unsupported version', () => Response.json({...manifest(), version: 2}), 403],
+  ['oversized manifest', () => new Response(JSON.stringify(manifest()) + ' '.repeat(MANIFEST_MAX_BYTES)), 503],
+  ['invalid JSON', () => new Response('{'), 503],
+  ['redirect', () => new Response(null, {status: 302}), 503],
+  ['upstream failure', () => new Response(null, {status: 500}), 503],
+])('blocks first writes with %s', async (_, response, status) => {
+  await login()
+  await worker.fetch(new Request(endpoint, {headers: {cookie}}), env)
+  for (const action of ['comment', 'reaction', 'upvote']) {
+    vi.mocked(fetch).mockResolvedValueOnce(response())
+    expect((await post({action, body: 'hi', add: true, content: 'HEART'})).status).toBe(status)
+  }
+  expect(creates).toBe(0)
+  expect(await env.DB.prepare('SELECT * FROM threads').first()).toBeNull()
+})
+
+it('uses the generated default manifest once and keeps mapped threads usable after opt-out', async () => {
+  await login()
+  const json = serializeCommentsManifest([
+    {decodedPath: '/journal/posts/%41', comments: true, title: '猫 100%', description: 'Published'},
+  ])
+  await worker.fetch(new Request(endpoint, {headers: {cookie}}), env)
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(json))
+  expect((await post({action: 'comment', body: 'first'})).ok).toBe(true)
+  const input = github.graphql.mock.calls.find(([q]) => q.includes('createDiscussion('))![1].input
+  expect(input.body).toContain('猫 100')
+  vi.mocked(fetch)
+    .mockClear()
+    .mockResolvedValue(new Response(null, {status: 404}))
+  expect((await worker.fetch(new Request(endpoint), env)).ok).toBe(true)
+  expect((await post({action: 'comment', body: 'second'})).ok).toBe(true)
+  expect(fetch).not.toHaveBeenCalled()
+  expect(creates).toBe(1)
+})
+
+it('creates the topic as the app in the published category and comments as the reader', async () => {
+  await login()
+  const data = {
+    action: 'comment',
+    body: 'hello',
+    metadata: {title: 'Untrusted title', description: 'Untrusted description'},
+  }
+  expect((await post(data, endpoint + '&category=unknown')).status).toBe(422)
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(manifest('custom')))
+  expect((await post(data, endpoint + '&category=custom')).status).toBe(200)
+  const input = github.graphql.mock.calls.find(([q]) => q.includes('createDiscussion('))![1].input
+  expect(input).toEqual({
+    categoryId: 'special',
+    repositoryId: 'repo',
+    title: '/journal/posts/%41',
+    body: '[A \\[link\\]](<' + article + '>)\n\n\\@user \\# title',
+  })
+  expect(github.userGraph.mock.calls.some(([q]) => q.includes('createDiscussion('))).toBe(false)
+  expect(github.userGraph.mock.calls.some(([q]) => q.includes('addDiscussionComment('))).toBe(true)
+  expect((await worker.fetch(new Request(endpoint), env)).status).toBe(200)
+  expect(creates).toBe(1)
+})
+it('binds a one-use callback, encrypts credentials, refreshes, expires and signs out', async () => {
+  const callback = await login()
+  expect((await worker.fetch(callback, env)).status).toBe(400)
+  const row = await env.DB.prepare('SELECT credentials FROM sessions').first<{credentials: string}>()
+  expect(row?.credentials).not.toContain('secret-access')
+  expect(await (await worker.fetch(new Request(endpoint, {headers: {cookie}}), env)).json()).toMatchObject({
+    login: 'reader',
+  })
+  expect(oauthCalls).toBe(2)
+  await env.DB.prepare('UPDATE sessions SET expires=0').run()
+  expect((await post({action: 'comment', body: 'hi'})).status).toBe(401)
+  await login()
+  expect((await post({}, origin + '/auth/logout')).status).toBe(200)
+  expect((await post({action: 'comment', body: 'hi'})).status).toBe(401)
+})
+it('serializes first writes and verifies target ownership for replies and reactions', async () => {
+  await login()
+  await worker.fetch(new Request(endpoint, {headers: {cookie}}), env)
+  const results = await Promise.all([post({action: 'comment', body: 'one'}), post({action: 'comment', body: 'two'})])
+  expect(results.some(r => r.ok)).toBe(true)
+  expect(creates).toBe(1)
+  expect((await post({action: 'reply', body: 'hello', target: 'foreign'})).status).toBe(403)
+  expect((await post({action: 'reply', body: 'hello', target: 'thread'})).status).toBe(400)
+  expect((await post({action: 'reaction', target: 'foreign', add: true, content: 'HEART'})).status).toBe(403)
+  expect((await post({action: 'upvote', target: 'foreign', add: true})).status).toBe(403)
+  expect((await post({action: 'reply', body: 'hello', target: 'ours'})).status).toBe(200)
+  expect((await post({action: 'reaction', target: 'ours', add: true, content: 'HEART'})).status).toBe(200)
+  expect((await post({action: 'reaction', target: 'thread', add: true, content: 'EYES'})).status).toBe(200)
+  expect((await post({action: 'upvote', target: 'ours', add: true})).status).toBe(200)
+  expect((await post({action: 'upvote', target: 'thread', add: false})).status).toBe(200)
+  expect(github.userGraph.mock.calls.some(([q]) => q.includes('addDiscussionComment(input'))).toBe(true)
+  expect(github.userGraph.mock.calls.some(([q]) => q.includes('addUpvote(input'))).toBe(true)
+  expect(github.userGraph.mock.calls.some(([q]) => q.includes('removeUpvote(input'))).toBe(true)
+})
+it('recovers an unmapped thread on first read even after a category change', async () => {
+  remoteId = 'thread'
+  const response = await worker.fetch(new Request(endpoint + '&category=removed'), env)
+  expect(await response.json()).toMatchObject({thread: {id: 'thread'}})
+  expect(await env.DB.prepare('SELECT discussion FROM threads').first('discussion')).toBe('thread')
+  expect(fetch).not.toHaveBeenCalled()
+  expect(creates).toBe(0)
+})
+
+it('reuses a completed negative scan for reads but checks again before creating', async () => {
+  await login()
+  await worker.fetch(new Request(endpoint), env)
+  await worker.fetch(new Request(endpoint), env)
+  expect(github.graphql.mock.calls.filter(([q]) => q.includes('discussions(first:'))).toHaveLength(1)
+  remoteId = 'thread'
+  expect((await post({action: 'comment', body: 'hello'})).ok).toBe(true)
+  expect(creates).toBe(0)
+})
+
+it('ignores unrelated authors and recovers an app backlink on a later page after a title edit', async () => {
+  const original = github.graphql.getMockImplementation()!
+  github.graphql.mockImplementation(async (query: string, args) => {
+    if (!query.includes('discussions(first:')) return original(query, args)
+    const second = args.after === 'next'
+    return {
+      repository: {
+        discussions: {
+          nodes: [
+            {
+              id: second ? 'thread' : 'foreign',
+              title: second ? 'Renamed' : '/journal/posts/%41',
+              body: '[Title](<' + article + '>)\n\nDescription',
+              author: {__typename: second ? 'Bot' : 'User', login: 'slug'},
+            },
+          ],
+          pageInfo: {hasNextPage: !second, endCursor: second ? null : 'next'},
+        },
+      },
+    }
+  })
+  expect((await worker.fetch(new Request(endpoint), env)).ok).toBe(true)
+  expect(await env.DB.prepare('SELECT discussion FROM threads').first('discussion')).toBe('thread')
+})
+
+it('does not bind or create when two app discussions claim the same article', async () => {
+  await login()
+  const original = github.graphql.getMockImplementation()!
+  github.graphql.mockImplementation(async (query: string, args) => {
+    if (!query.includes('discussions(first:')) return original(query, args)
+    return {
+      repository: {
+        discussions: {
+          nodes: ['a', 'b'].map(id => ({
+            id,
+            title: '/journal/posts/%41',
+            body: '<' + article + '>',
+            author: {__typename: 'Bot', login: 'slug[bot]'},
+          })),
+          pageInfo: {hasNextPage: false},
+        },
+      },
+    }
+  })
+  expect((await worker.fetch(new Request(endpoint), env)).status).toBe(409)
+  expect((await post({action: 'comment', body: 'hi'})).status).toBe(409)
+  expect(await env.DB.prepare('SELECT * FROM threads').first()).toBeNull()
+  expect(creates).toBe(0)
+})
+
+it('reconciles an interrupted create using app ownership and the literal path', async () => {
+  await env.DB.prepare('INSERT INTO threads(repo_id,path) VALUES (?,?)').bind(3, '/journal/posts/%41').run()
+  remoteId = 'thread'
+  expect((await worker.fetch(new Request(endpoint), env)).ok).toBe(true)
+  expect(await env.DB.prepare('SELECT discussion FROM threads').first('discussion')).toBe(remoteId)
+  expect(creates).toBe(0)
+})
+
+it('recovers a stale first-write reservation after checking GitHub', async () => {
+  await login()
+  await env.DB.prepare('INSERT INTO threads(repo_id,path,lease_until) VALUES (?,?,?)')
+    .bind(3, '/journal/posts/%41', Date.now() - 1)
+    .run()
+  expect((await post({action: 'comment', body: 'retry'})).status).toBe(200)
+  expect(creates).toBe(1)
+})
+it('passes cursors for comments and replies and reports upstream failures separately from empty threads', async () => {
+  await env.DB.prepare('INSERT INTO threads(repo_id,path,discussion) VALUES (?,?,?)')
+    .bind(3, '/journal/posts/%41', 'thread')
+    .run()
+  github.graphql.mockImplementation(async (q: string, args) => {
+    if (q.includes('discussionCategories('))
+      return {
+        repository: {
+          id: 'repo',
+          databaseId: 3,
+          isPrivate: false,
+          hasDiscussionsEnabled: true,
+          discussionCategories: {
+            nodes: [
+              {slug: 'general', id: 'category'},
+              {slug: 'custom', id: 'special'},
+            ],
+          },
+        },
+      }
+    if (q.includes('replyTo{id}')) return {node: {discussion: {id: 'thread'}}}
+    if (q.includes('replies(first:20'))
+      return {
+        node: {
+          discussion: {id: 'thread', repository: {id: 'repo'}},
+          replies: {nodes: [{id: 'reply'}], pageInfo: {hasNextPage: false}},
+        },
+      }
+    expect(args.after).toBe('cursor')
+    return {
+      node: {
+        id: 'thread',
+        repository: {id: 'repo'},
+        category: {id: 'category'},
+        locked: true,
+        comments: {nodes: [], pageInfo: {hasNextPage: false}},
+      },
+    }
+  })
+  expect(
+    await (await worker.fetch(new Request(endpoint + '&after=cursor&parent=ours&replyAfter=next'), env)).json(),
+  ).toMatchObject({nodes: [{id: 'reply'}]})
+  expect(github.graphql.mock.calls.some(([, args]) => args.after === 'next')).toBe(true)
+  github.graphql.mockRejectedValueOnce(new Error('upstream failed'))
+  expect((await worker.fetch(new Request(endpoint), env)).status).toBe(502)
+})
+
+it('creates a discussion on the first thread reaction or upvote and returns created comments', async () => {
+  await login()
+  github.userGraph.mockImplementation(async (q: string, args) => {
+    if (q.includes('update:')) {
+      return {
+        update: {
+          subject: {
+            id: args.input.subjectId,
+            reactionGroups: [{content: 'HEART', viewerHasReacted: true, reactors: {totalCount: 1}}],
+            upvoteCount: 1,
+            viewerHasUpvoted: true,
+          },
+        },
+      }
+    }
+    if (q.includes('addDiscussionComment(')) {
+      return {
+        addDiscussionComment: {
+          comment: {
+            id: 'c-new',
+            url: 'https://github.com/octo/journal/discussions/1#discussioncomment-1',
+            createdAt: '2026-04-01T12:00:00Z',
+            lastEditedAt: null,
+            deletedAt: null,
+            isMinimized: false,
+            authorAssociation: 'NONE',
+            viewerDidAuthor: true,
+            upvoteCount: 0,
+            viewerHasUpvoted: false,
+            viewerCanUpvote: true,
+            author: {
+              login: 'reader',
+              avatarUrl: 'https://avatars.githubusercontent.com/u/2?v=4',
+              url: 'https://github.com/reader',
+            },
+            bodyHTML: '<p>new</p>',
+            reactionGroups: [],
+            replies: {totalCount: 0, pageInfo: {hasNextPage: false, endCursor: null}, nodes: []},
+          },
+        },
+      }
+    }
+    if (q.includes('replyTo{id}')) {
+      const thread = {id: 'thread', repository: {id: 'repo'}}
+      return {node: args.id === 'thread' ? thread : {discussion: thread}}
+    }
+    return github.graphql(q, args)
+  })
+
+  const reactRes = await post({
+    action: 'reaction',
+    content: 'HEART',
+    add: true,
+    metadata: {title: 'First Post', description: 'Intro'},
+  })
+  expect(reactRes.status).toBe(200)
+  expect(creates).toBe(1)
+  expect(await reactRes.json()).toMatchObject({ok: true, subject: {id: 'thread'}})
+
+  const commentRes = await post({action: 'comment', body: 'new'})
+  expect(commentRes.status).toBe(200)
+  expect(await commentRes.json()).toMatchObject({ok: true, comment: {id: 'c-new'}})
+})
+
+it('loads 16-30 comments forward without overlap, loads tailComments past 30, and forwards bounded limit/before cursors', async () => {
+  await env.DB.prepare('INSERT INTO threads(repo_id,path,discussion) VALUES (?,?,?)')
+    .bind(3, '/journal/posts/%41', 'thread')
+    .run()
+
+  // 1) 16-30 comments (totalCount: 22): fetches first 15, then remaining 7 via after=$endCursor (no last:15)
+  const makeNodes = (start: number, count: number) => Array.from({length: count}, (_, i) => ({id: `c-${start + i}`}))
+
+  github.graphql.mockImplementation(async (q: string, args) => {
+    if (q.includes('discussionCategories('))
+      return {
+        repository: {
+          id: 'repo',
+          databaseId: 3,
+          isPrivate: false,
+          hasDiscussionsEnabled: true,
+          discussionCategories: {nodes: [{slug: 'general', id: 'category'}]},
+        },
+      }
+    if (q.includes('comments(last:$limit)')) {
+      throw new Error('Should not fetch tail via last:$limit when totalCount <= 30')
+    }
+    if (args.after === 'c-15') {
+      expect(args.limit).toBe(15)
+      return {
+        node: {
+          comments: {
+            totalCount: 22,
+            nodes: makeNodes(16, 7),
+            pageInfo: {hasNextPage: false, hasPreviousPage: true, startCursor: 'c-16', endCursor: 'c-22'},
+          },
+        },
+      }
+    }
+    expect(args.limit).toBe(15)
+    return {
+      node: {
+        id: 'thread',
+        repository: {id: 'repo'},
+        comments: {
+          totalCount: 22,
+          nodes: makeNodes(1, 15),
+          pageInfo: {hasNextPage: true, hasPreviousPage: false, startCursor: 'c-1', endCursor: 'c-15'},
+        },
+      },
+    }
+  })
+
+  const midThread = (await (await worker.fetch(new Request(endpoint), env)).json()) as {
+    thread: {comments: {nodes: {id: string}[]; pageInfo: {hasNextPage: boolean}}; tailComments?: unknown}
+  }
+  expect(midThread.thread.comments.nodes).toHaveLength(22)
+  expect(midThread.thread.comments.pageInfo.hasNextPage).toBe(false)
+  expect(midThread.thread.tailComments).toBeUndefined()
+
+  // 2) > 30 comments (totalCount: 45): fetches 15 oldest + 15 newest, plus bounded before/limit and replyBefore
+  github.graphql.mockImplementation(async (q: string, args) => {
+    if (q.includes('discussionCategories('))
+      return {
+        repository: {
+          id: 'repo',
+          databaseId: 3,
+          isPrivate: false,
+          hasDiscussionsEnabled: true,
+          discussionCategories: {nodes: [{slug: 'general', id: 'category'}]},
+        },
+      }
+    if (q.includes('replies(last:20,before:$before)')) {
+      expect(args.before).toBe('r-start')
+      return {
+        node: {
+          discussion: {id: 'thread', repository: {id: 'repo'}},
+          replies: {
+            totalCount: 6,
+            nodes: [{id: 'r-old'}],
+            pageInfo: {hasNextPage: true, hasPreviousPage: false, startCursor: null, endCursor: 'r-old'},
+          },
+        },
+      }
+    }
+    if (q.includes('comments(last:$limit,before:$before)')) {
+      return {
+        node: {
+          id: 'thread',
+          repository: {id: 'repo'},
+          comments: {
+            totalCount: 45,
+            nodes: [{id: `c-mid-${args.limit}`}],
+            pageInfo: {hasNextPage: true, hasPreviousPage: false, startCursor: null, endCursor: 'c-mid'},
+          },
+        },
+      }
+    }
+    if (q.includes('comments(last:$limit)')) {
+      expect(args.limit).toBe(15)
+      return {
+        node: {
+          comments: {
+            totalCount: 45,
+            nodes: makeNodes(31, 15),
+            pageInfo: {hasNextPage: false, hasPreviousPage: true, startCursor: 'c-tail-start', endCursor: 'c-45'},
+          },
+        },
+      }
+    }
+    expect(args.limit).toBe(15)
+    return {
+      node: {
+        id: 'thread',
+        repository: {id: 'repo'},
+        comments: {
+          totalCount: 45,
+          nodes: makeNodes(1, 15),
+          pageInfo: {hasNextPage: true, hasPreviousPage: false, startCursor: 'c-1', endCursor: 'c-15'},
+        },
+      },
+    }
+  })
+
+  const initial = (await (await worker.fetch(new Request(endpoint), env)).json()) as {
+    thread: {comments: {nodes: {id: string}[]}; tailComments: {nodes: {id: string}[]}}
+  }
+  expect(initial.thread.comments.nodes).toHaveLength(15)
+  expect(initial.thread.tailComments.nodes).toHaveLength(15)
+
+  const prevBounded = (await (
+    await worker.fetch(new Request(endpoint + '&before=c-tail-start&limit=5'), env)
+  ).json()) as {thread: {comments: {nodes: {id: string}[]}}}
+  expect(prevBounded.thread.comments.nodes.map(n => n.id)).toEqual(['c-mid-5'])
+
+  const prevClamped = (await (
+    await worker.fetch(new Request(endpoint + '&before=c-tail-start&limit=99'), env)
+  ).json()) as {thread: {comments: {nodes: {id: string}[]}}}
+  expect(prevClamped.thread.comments.nodes.map(n => n.id)).toEqual(['c-mid-15'])
+
+  const prevReplies = (await (
+    await worker.fetch(new Request(endpoint + '&parent=ours&replyBefore=r-start'), env)
+  ).json()) as {nodes: {id: string}[]}
+  expect(prevReplies.nodes.map(n => n.id)).toEqual(['r-old'])
+})
+
+afterEach(() => {
+  const queries = new Set([...github.graphql.mock.calls, ...github.userGraph.mock.calls].map(([query]) => query))
+  for (const query of queries) expect(validate(query).map(error => error.message)).toEqual([])
+})
+
+it('checks the session key before redirecting the browser to GitHub', async () => {
+  const response = await worker.fetch(new Request(origin + '/auth/login?' + params), {...env, SESSION_KEY: 'invalid'})
+  expect(response.status).toBe(503)
+  expect(await response.text()).toContain('SESSION_KEY')
+  expect(oauthCalls).toBe(0)
+})
+
+it.each([
+  ['http://localhost:8787', 'http://localhost:5173/', 'http://localhost:5173'],
+  ['http://localhost:8787', 'http://localhost:51730/', 'https://blog.example'],
+  ['http://localhost:8787', 'https://blog.example/', 'https://blog.example'],
+  [origin, 'http://localhost:5173/', 'https://blog.example'],
+])('restricts iframe parents for %s with referrer %s', async (host, referrer, expected) => {
+  const request = new Request(host + '/thread/?' + params + '&embed=1', {headers: {Referer: referrer}})
+  const response = await worker.fetch(request, {
+    ...env,
+    ASSETS: {fetch: async () => new Response('', {headers: {'Content-Type': 'text/html'}})},
+  })
+  expect(response.headers.get('Content-Security-Policy')?.split('frame-ancestors ')[1]).toBe(expected)
+})
+
+it.each(['http://localhost:8787', 'http://127.0.0.1:8787'])(
+  'uses unprefixed non-Secure Lax cookies on loopback HTTP (%s)',
+  async localOrigin => {
+    const start = await worker.fetch(new Request(localOrigin + '/auth/login?' + params), env)
+    expect(start.status).toBe(302)
+    const startCookie = start.headers.get('set-cookie') ?? ''
+    expect(startCookie).toMatch(/^slug-oauth=[^;]+; Path=\/; HttpOnly; Max-Age=600; SameSite=Lax$/)
+
+    const state = new URL(start.headers.get('location')!).searchParams.get('state')
+    const cb = await worker.fetch(
+      new Request(localOrigin + '/auth/callback?code=ok&state=' + state, {
+        headers: {cookie: startCookie.split(';')[0]!},
+      }),
+      env,
+    )
+    expect(cb.status).toBe(303)
+    const setCookies = cb.headers.getSetCookie()
+    expect(setCookies).toContain('slug-oauth=; Path=/; HttpOnly; Max-Age=0; SameSite=Lax')
+    const sessionHeader = setCookies.find(c => c.startsWith('slug='))
+    expect(sessionHeader).toMatch(/^slug=[^;]+; Path=\/; HttpOnly; Max-Age=2592000; SameSite=Lax$/)
+
+    const sessionCookie = sessionHeader!.split(';')[0]!
+    const authed = await worker.fetch(
+      new Request(localOrigin + '/api/thread?' + params, {headers: {cookie: sessionCookie}}),
+      env,
+    )
+    expect(await authed.json()).toMatchObject({login: 'reader'})
+
+    const loggedOut = await worker.fetch(
+      new Request(localOrigin + '/auth/logout', {
+        method: 'POST',
+        headers: {origin: localOrigin, cookie: sessionCookie},
+      }),
+      env,
+    )
+    expect(loggedOut.status).toBe(200)
+    expect(loggedOut.headers.get('set-cookie')).toBe('slug=; Path=/; HttpOnly; Max-Age=0; SameSite=Lax')
+
+    const afterLogout = await worker.fetch(
+      new Request(localOrigin + '/api/thread?' + params, {headers: {cookie: sessionCookie}}),
+      env,
+    )
+    expect(await afterLogout.json()).toMatchObject({login: null})
+  },
+)
+
+it.each(['https://comments.example', 'https://localhost:8787', 'http://comments.example'])(
+  'requires __Host- Secure SameSite=None session cookies on %s and ignores unprefixed cookies',
+  async hostOrigin => {
+    const start = await worker.fetch(new Request(hostOrigin + '/auth/login?' + params), env)
+    expect(start.status).toBe(302)
+    const startCookie = start.headers.get('set-cookie') ?? ''
+    expect(startCookie).toMatch(/^__Host-slug-oauth=[^;]+; Path=\/; Secure; HttpOnly; Max-Age=600; SameSite=Lax$/)
+
+    const state = new URL(start.headers.get('location')!).searchParams.get('state')
+    const stateValue = startCookie.split(';')[0]!.split('=')[1]
+    const unprefixedCb = await worker.fetch(
+      new Request(hostOrigin + '/auth/callback?code=ok&state=' + state, {
+        headers: {cookie: 'slug-oauth=' + stateValue},
+      }),
+      env,
+    )
+    expect(unprefixedCb.status).toBe(400)
+
+    const cb = await worker.fetch(
+      new Request(hostOrigin + '/auth/callback?code=ok&state=' + state, {
+        headers: {cookie: startCookie.split(';')[0]!},
+      }),
+      env,
+    )
+    expect(cb.status).toBe(303)
+    const setCookies = cb.headers.getSetCookie()
+    expect(setCookies).toContain('__Host-slug-oauth=; Path=/; Secure; HttpOnly; Max-Age=0; SameSite=Lax')
+    const sessionHeader = setCookies.find(c => c.startsWith('__Host-slug='))
+    expect(sessionHeader).toMatch(/^__Host-slug=[^;]+; Path=\/; Secure; HttpOnly; Max-Age=2592000; SameSite=None$/)
+
+    const sessionValue = sessionHeader!.split(';')[0]!.split('=')[1]
+    const unprefixedThread = await worker.fetch(
+      new Request(hostOrigin + '/api/thread?' + params, {
+        headers: {cookie: 'slug=' + sessionValue},
+      }),
+      env,
+    )
+    expect(await unprefixedThread.json()).toMatchObject({login: null})
+  },
+)
+
+it('passes WorkerOctokit to App', async () => {
+  github.appOptions.length = 0
+  await worker.fetch(new Request(endpoint), env)
+  expect(github.appOptions).toContainEqual(expect.objectContaining({Octokit: WorkerOctokit}))
+})
+
+it('binds embedded login to the initiating verifier, reuses first-party login and revokes both on logout', async () => {
+  const verifier = 'v'.repeat(43)
+  const challenge = (await import('node:crypto')).createHash('sha256').update(verifier).digest('base64url')
+  const url = origin + '/auth/login?' + params + '&challenge=' + challenge
+  const start = await worker.fetch(new Request(url), env)
+  const state = new URL(start.headers.get('location')!).searchParams.get('state')
+  const done = await worker.fetch(
+    new Request(origin + '/auth/callback?code=ok&state=' + state, {
+      headers: {cookie: start.headers.get('set-cookie')!.split(';')[0]!},
+    }),
+    env,
+  )
+  expect(done.status).toBe(200)
+  const first = done.headers
+    .getSetCookie()
+    .find(c => c.startsWith('__Host-slug='))!
+    .split(';')[0]!
+  const html = await done.text()
+  const code = html.match(/dataset.exchange = '([\w-]+)'/)![1]!
+  expect(html).not.toContain(first.split('=')[1])
+  const exchange = origin + '/auth/exchange'
+  expect((await post({code, verifier: 'x'.repeat(43)}, exchange)).status).toBe(401)
+  const issued = await post({code, verifier}, exchange)
+  expect(issued.status).toBe(200)
+  expect((await post({code, verifier}, exchange)).status).toBe(401)
+  const header = issued.headers.get('set-cookie')!
+  expect(header).toMatch(/^__Host-slug-embed=.*Secure; HttpOnly;.*SameSite=None; Partitioned/)
+  cookie = header.split(';')[0]!
+  const viewer = async (value: string) =>
+    (await worker.fetch(new Request(endpoint, {headers: {cookie: value}}), env)).json()
+  expect(await viewer(cookie)).toMatchObject({login: 'reader'})
+  const callsAfterRefresh = oauthCalls
+  const reused = await worker.fetch(new Request(url, {headers: {cookie: first}}), env)
+  expect(reused.status).toBe(200)
+  expect(await reused.text()).toContain('auth-ready')
+  expect(oauthCalls).toBe(callsAfterRefresh)
+  expect((await post({}, origin + '/auth/logout')).status).toBe(200)
+  expect(await viewer(first)).toMatchObject({login: null})
+  expect(await viewer(cookie)).toMatchObject({login: null})
+})
+
+it.each([
+  [{status: 403, response: {headers: {'retry-after': '13'}}}, 429, '13'],
+  [{status: 429}, 429, '60'],
+  [{status: 403, message: 'You have exceeded a secondary rate limit.'}, 429, '60'],
+  [{errors: [{type: 'RATE_LIMITED'}], headers: {'retry-after': '45'}}, 429, '45'],
+  [{status: 503, response: {headers: {'retry-after': '30'}}}, 503, '30'],
+] as const)('preserves repository settings when GitHub requests backoff %j', async (error, status, delay) => {
+  remoteId = 'thread'
+  expect((await worker.fetch(new Request(endpoint), env)).status).toBe(200)
+  github.graphql.mockRejectedValueOnce(error)
+  const response = await worker.fetch(new Request(endpoint), env)
+  expect(response.status).toBe(status)
+  expect(response.headers.get('Retry-After')).toBe(delay)
+  expect((await worker.fetch(new Request(endpoint), env)).status).toBe(200)
+  expect(github.graphql.mock.calls.filter(([q]) => q.includes('discussionCategories('))).toHaveLength(1)
+})
+it('honors the primary limit reset without conflating permission errors', async () => {
+  const reset = Math.floor(Date.now() / 1000) + 120
+  github.graphql.mockRejectedValueOnce({
+    status: 403,
+    response: {headers: {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset)}},
+  })
+  const limited = await worker.fetch(new Request(endpoint), env)
+  expect(limited.status).toBe(429)
+  expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(119)
+  github.graphql.mockRejectedValueOnce({status: 403})
+  const denied = await worker.fetch(new Request(endpoint), env)
+  expect(denied.status).toBe(502)
+  expect(denied.headers.has('Retry-After')).toBe(false)
+})

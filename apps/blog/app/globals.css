@@ -1,0 +1,522 @@
+@import '@primer/primitives/dist/css/primitives.css';
+@import '@primer/primitives/dist/css/functional/themes/light.css';
+@import '@primer/primitives/dist/css/functional/themes/dark.css';
+@import 'github-markdown-css/github-markdown.css';
+
+/* Base root color-scheme MUST stay "light dark" so JS-disabled browsers follow OS preference */
+:root {
+  color-scheme: light dark;
+}
+
+/* stylelint-disable selector-max-type, selector-no-qualifying-type */
+:root[data-color-mode='light'],
+:root:has(> head > meta[name='color-scheme'][content='light']) {
+  color-scheme: light;
+}
+
+:root[data-color-mode='dark'],
+:root:has(> head > meta[name='color-scheme'][content='dark']) {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background-color: var(--bgColor-default);
+  color: var(--fgColor-default);
+  scrollbar-gutter: stable;
+  scroll-padding-top: 55px;
+  overflow-x: clip;
+}
+
+body {
+  margin: 0;
+  min-block-size: 100dvh;
+  background-color: var(--bgColor-default);
+  color: var(--fgColor-default);
+  font-family: var(--fontStack-system);
+  font-size: var(--text-body-size-medium);
+  line-height: var(--base-text-lineHeight-normal);
+  overflow-x: clip;
+}
+
+:where(a) {
+  color: var(--fgColor-accent);
+  text-decoration: none;
+}
+
+:where(a):hover {
+  text-decoration: underline;
+}
+/* stylelint-enable selector-max-type, selector-no-qualifying-type */
+
+:focus-visible {
+  outline: 2px solid var(--focus-outlineColor);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* GitHub Markdown inherits Primer theme tokens from :root; avoid cyclic self-references */
+.markdown-body {
+  background-color: transparent;
+  color: var(--fgColor-default);
+  font-family: var(--fontStack-system);
+  overflow-wrap: break-word;
+}
+
+/* Explicit light/dark overrides for github-markdown-css media-query defaults */
+/* stylelint-disable selector-max-type, primer/colors, color-hex-length, custom-property-empty-line-before */
+:root[data-color-mode='dark'] .markdown-body {
+  color-scheme: dark;
+  --fgColor-accent: #4493f8;
+  --bgColor-attention-muted: #bb800926;
+  --bgColor-default: #0d1117;
+  --bgColor-muted: #151b23;
+  --bgColor-neutral-muted: #656c7633;
+  --borderColor-accent-emphasis: #1f6feb;
+  --borderColor-attention-emphasis: #9e6a03;
+  --borderColor-danger-emphasis: #da3633;
+  --borderColor-default: #3d444d;
+  --borderColor-done-emphasis: #8957e5;
+  --borderColor-success-emphasis: #238636;
+  --color-prettylights-syntax-brackethighlighter-angle: #9198a1;
+  --color-prettylights-syntax-brackethighlighter-unmatched: #f85149;
+  --color-prettylights-syntax-carriage-return-bg: #b62324;
+  --color-prettylights-syntax-carriage-return-text: #f0f6fc;
+  --color-prettylights-syntax-comment: #9198a1;
+  --color-prettylights-syntax-constant: #79c0ff;
+  --color-prettylights-syntax-constant-other-reference-link: #a5d6ff;
+  --color-prettylights-syntax-entity: #d2a8ff;
+  --color-prettylights-syntax-entity-tag: #7ee787;
+  --color-prettylights-syntax-keyword: #ff7b72;
+  --color-prettylights-syntax-markup-bold: #f0f6fc;
+  --color-prettylights-syntax-markup-changed-bg: #5a1e02;
+  --color-prettylights-syntax-markup-changed-text: #ffdfb6;
+  --color-prettylights-syntax-markup-deleted-bg: #67060c;
+  --color-prettylights-syntax-markup-deleted-text: #ffdcd7;
+  --color-prettylights-syntax-markup-heading: #1f6feb;
+  --color-prettylights-syntax-markup-ignored-bg: #1158c7;
+  --color-prettylights-syntax-markup-ignored-text: #f0f6fc;
+  --color-prettylights-syntax-markup-inserted-bg: #033a16;
+  --color-prettylights-syntax-markup-inserted-text: #aff5b4;
+  --color-prettylights-syntax-markup-italic: #f0f6fc;
+  --color-prettylights-syntax-markup-list: #f2cc60;
+  --color-prettylights-syntax-meta-diff-range: #d2a8ff;
+  --color-prettylights-syntax-storage-modifier-import: #f0f6fc;
+  --color-prettylights-syntax-string: #a5d6ff;
+  --color-prettylights-syntax-string-regexp: #7ee787;
+  --color-prettylights-syntax-sublimelinter-gutter-mark: #3d444d;
+  --color-prettylights-syntax-variable: #ffa657;
+  --fgColor-attention: #d29922;
+  --fgColor-danger: #f85149;
+  --fgColor-default: #f0f6fc;
+  --fgColor-done: #ab7df8;
+  --fgColor-muted: #9198a1;
+  --fgColor-success: #3fb950;
+  --borderColor-muted: #3d444db3;
+  --color-prettylights-syntax-invalid-illegal-bg: var(--bgColor-danger-muted);
+  --color-prettylights-syntax-invalid-illegal-text: var(--fgColor-danger);
+  --focus-outlineColor: var(--borderColor-accent-emphasis);
+  --borderColor-neutral-muted: var(--borderColor-muted);
+}
+
+:root[data-color-mode='light'] .markdown-body {
+  color-scheme: light;
+  --fgColor-danger: #d1242f;
+  --bgColor-attention-muted: #fff8c5;
+  --bgColor-muted: #f6f8fa;
+  --bgColor-neutral-muted: #818b981f;
+  --borderColor-accent-emphasis: #0969da;
+  --borderColor-attention-emphasis: #9a6700;
+  --borderColor-danger-emphasis: #cf222e;
+  --borderColor-default: #d1d9e0;
+  --borderColor-done-emphasis: #8250df;
+  --borderColor-success-emphasis: #1a7f37;
+  --color-prettylights-syntax-brackethighlighter-angle: #59636e;
+  --color-prettylights-syntax-brackethighlighter-unmatched: #82071e;
+  --color-prettylights-syntax-carriage-return-bg: #cf222e;
+  --color-prettylights-syntax-carriage-return-text: #f6f8fa;
+  --color-prettylights-syntax-comment: #59636e;
+  --color-prettylights-syntax-constant: #0550ae;
+  --color-prettylights-syntax-constant-other-reference-link: #0a3069;
+  --color-prettylights-syntax-entity: #6639ba;
+  --color-prettylights-syntax-entity-tag: #0550ae;
+  --color-prettylights-syntax-invalid-illegal-text: var(--fgColor-danger);
+  --color-prettylights-syntax-keyword: #cf222e;
+  --color-prettylights-syntax-markup-changed-bg: #ffd8b5;
+  --color-prettylights-syntax-markup-changed-text: #953800;
+  --color-prettylights-syntax-markup-deleted-bg: #ffebe9;
+  --color-prettylights-syntax-markup-deleted-text: #82071e;
+  --color-prettylights-syntax-markup-heading: #0550ae;
+  --color-prettylights-syntax-markup-ignored-bg: #0550ae;
+  --color-prettylights-syntax-markup-ignored-text: #d1d9e0;
+  --color-prettylights-syntax-markup-inserted-bg: #dafbe1;
+  --color-prettylights-syntax-markup-inserted-text: #116329;
+  --color-prettylights-syntax-markup-list: #3b2300;
+  --color-prettylights-syntax-meta-diff-range: #8250df;
+  --color-prettylights-syntax-string: #0a3069;
+  --color-prettylights-syntax-string-regexp: #116329;
+  --color-prettylights-syntax-sublimelinter-gutter-mark: #818b98;
+  --color-prettylights-syntax-variable: #953800;
+  --fgColor-accent: #0969da;
+  --fgColor-attention: #9a6700;
+  --fgColor-done: #8250df;
+  --fgColor-muted: #59636e;
+  --fgColor-success: #1a7f37;
+  --bgColor-default: #ffffff;
+  --borderColor-muted: #d1d9e0b3;
+  --color-prettylights-syntax-invalid-illegal-bg: var(--bgColor-danger-muted);
+  --color-prettylights-syntax-markup-bold: #1f2328;
+  --color-prettylights-syntax-markup-italic: #1f2328;
+  --color-prettylights-syntax-storage-modifier-import: #1f2328;
+  --fgColor-default: #1f2328;
+  --focus-outlineColor: var(--borderColor-accent-emphasis);
+  --borderColor-neutral-muted: var(--borderColor-muted);
+}
+
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4,
+.markdown-body h5,
+.markdown-body h6 {
+  color: var(--fgColor-default);
+  border-bottom-color: var(--borderColor-muted);
+}
+
+.markdown-body.listing-intro h1 {
+  margin: 0 0 var(--base-size-8);
+  padding: 0;
+  border: 0;
+  font-size: var(--text-title-size-large);
+  line-height: var(--base-text-lineHeight-tight);
+}
+
+.markdown-body .anchor:focus-visible {
+  outline: 2px solid var(--focus-outlineColor);
+  outline-offset: 2px;
+}
+
+.markdown-body .anchor:focus-visible .octicon-link {
+  visibility: visible;
+}
+
+.markdown-body pre {
+  background-color: var(--bgColor-muted);
+  border-radius: var(--borderRadius-medium);
+  overflow-x: auto;
+  max-inline-size: 100%;
+}
+
+.markdown-body code {
+  font-family: var(--fontStack-monospace);
+}
+
+.markdown-body :not(pre) > code {
+  background-color: var(--bgColor-neutral-muted);
+}
+
+/* GitHub Primer utility classes used by default rehype-github-color markup */
+.markdown-body .ml-1 {
+  margin-inline-start: var(--base-size-4);
+}
+
+.markdown-body .d-inline-block {
+  display: inline-block;
+}
+
+.markdown-body .border {
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.markdown-body .circle {
+  border-radius: var(--borderRadius-full);
+}
+
+.markdown-body .color-border-subtle {
+  border-color: var(--borderColor-muted);
+}
+
+.markdown-body blockquote {
+  color: var(--fgColor-muted);
+  border-left-color: var(--borderColor-default);
+}
+
+.markdown-body table {
+  display: block;
+  inline-size: max-content;
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.markdown-body table tr {
+  background-color: var(--bgColor-default);
+  border-top-color: var(--borderColor-muted);
+}
+
+.markdown-body table tr:nth-child(2n) {
+  background-color: var(--bgColor-muted);
+}
+
+.markdown-body table th,
+.markdown-body table td {
+  border-color: var(--borderColor-default);
+}
+
+.markdown-body img {
+  max-inline-size: 100%;
+  block-size: auto;
+  background-color: transparent;
+}
+
+/* Starry Night syntax tokens mapped to Primer semantic prettylights tokens */
+.markdown-body .pl-c {
+  color: var(--prettylights-syntax-comment);
+}
+
+.markdown-body .pl-c1,
+.markdown-body .pl-s .pl-v {
+  color: var(--prettylights-syntax-constant);
+}
+
+.markdown-body .pl-e,
+.markdown-body .pl-en {
+  color: var(--prettylights-syntax-entity);
+}
+
+.markdown-body .pl-ent {
+  color: var(--prettylights-syntax-entityTag);
+}
+
+.markdown-body .pl-k {
+  color: var(--prettylights-syntax-keyword);
+}
+
+.markdown-body .pl-s,
+.markdown-body .pl-pds,
+.markdown-body .pl-sr {
+  color: var(--prettylights-syntax-string);
+}
+
+.markdown-body .pl-v,
+.markdown-body .pl-smw {
+  color: var(--prettylights-syntax-variable);
+}
+
+.markdown-body .pl-mi1 {
+  color: var(--prettylights-syntax-markup-inserted-text);
+  background-color: var(--prettylights-syntax-markup-inserted-bg);
+}
+
+.markdown-body .pl-md {
+  color: var(--prettylights-syntax-markup-deleted-text);
+  background-color: var(--prettylights-syntax-markup-deleted-bg);
+}
+
+.markdown-body .pl-mh {
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--prettylights-syntax-markup-heading);
+}
+
+/* MathJax SVG sizing & color inheritance */
+.markdown-body mjx-container {
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-inline-size: 100%;
+}
+
+.markdown-body mjx-container svg {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+/* Build-time dual light/dark Mermaid diagrams (works with JS disabled via prefers-color-scheme too) */
+.markdown-body .mermaid-diagram {
+  position: relative;
+  margin: var(--base-size-16) 0;
+  padding: var(--base-size-16) 0;
+  border: 0;
+  background-color: transparent;
+  overflow-x: auto;
+  max-inline-size: 100%;
+  text-align: center;
+}
+
+.markdown-body .mermaid-diagram svg {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+.markdown-body .mermaid-diagram[data-mermaid-interactive='true'] {
+  padding: 0;
+  overflow: hidden;
+}
+
+.markdown-body .mermaid-diagram-controls {
+  position: absolute;
+  inset-block-end: var(--base-size-8);
+  inset-inline-end: var(--base-size-8);
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, var(--control-small-size));
+  grid-template-rows: repeat(3, var(--control-small-size));
+  grid-template-areas:
+    '. up zoom-in'
+    'left reset right'
+    '. down zoom-out';
+  gap: var(--control-small-gap);
+  pointer-events: none;
+}
+
+.markdown-body .mermaid-diagram-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--control-small-size);
+  block-size: var(--control-small-size);
+  padding: 0;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  background-color: var(--bgColor-default);
+  color: var(--fgColor-default);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.markdown-body .mermaid-diagram-btn svg {
+  flex: none;
+  pointer-events: none;
+}
+
+.markdown-body .mermaid-diagram-btn[data-mermaid-action='pan-up'] {
+  grid-area: up;
+}
+
+.markdown-body .mermaid-diagram-btn[data-mermaid-action='zoom-in'] {
+  grid-area: zoom-in;
+}
+
+.markdown-body .mermaid-diagram-btn[data-mermaid-action='pan-left'] {
+  grid-area: left;
+}
+
+.markdown-body .mermaid-diagram-btn[data-mermaid-action='reset'] {
+  grid-area: reset;
+}
+
+.markdown-body .mermaid-diagram-btn[data-mermaid-action='pan-right'] {
+  grid-area: right;
+}
+
+.markdown-body .mermaid-diagram-btn[data-mermaid-action='pan-down'] {
+  grid-area: down;
+}
+
+.markdown-body .mermaid-diagram-btn[data-mermaid-action='zoom-out'] {
+  grid-area: zoom-out;
+}
+
+.markdown-body .mermaid-diagram-btn:hover:not(:disabled) {
+  background-color: var(--button-default-bgColor-hover);
+}
+
+.markdown-body .mermaid-diagram-btn:active:not(:disabled) {
+  background-color: var(--button-default-bgColor-active);
+}
+
+.markdown-body .mermaid-diagram-btn:disabled {
+  color: var(--fgColor-disabled);
+  cursor: default;
+}
+
+.markdown-body .mermaid-diagram-viewport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: calc(var(--control-small-size) * 3 + var(--control-small-gap) * 2 + var(--base-size-16));
+  padding: var(--base-size-16);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.markdown-body .mermaid-diagram-viewport[data-grabbing='true'] {
+  cursor: grabbing;
+}
+
+.markdown-body .mermaid-diagram-viewport[data-zoomed='true'] {
+  touch-action: none;
+}
+
+.markdown-body .mermaid-diagram-stage {
+  inline-size: 100%;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .markdown-body .mermaid-diagram-stage[data-dragging='false'] {
+    transition: transform 150ms ease-out;
+  }
+}
+
+/* GitHub theme-context image hash fragments (#gh-dark-mode-only / #gh-light-mode-only) */
+:root[data-color-mode='light'] .markdown-body [src$='#gh-dark-mode-only'],
+:root[data-color-mode='dark'] .markdown-body [src$='#gh-light-mode-only'] {
+  display: none;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-color-mode='auto'] .markdown-body [src$='#gh-dark-mode-only'] {
+    display: none;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-color-mode='auto'] .markdown-body [src$='#gh-light-mode-only'] {
+    display: none;
+  }
+}
+/* stylelint-enable selector-max-type, primer/colors, color-hex-length, custom-property-empty-line-before */
+
+.markdown-body .mermaid-diagram-dark {
+  display: none;
+}
+
+.markdown-body .mermaid-diagram-light {
+  display: block;
+}
+
+:root[data-color-mode='dark'] .markdown-body .mermaid-diagram-light {
+  display: none;
+}
+
+:root[data-color-mode='dark'] .markdown-body .mermaid-diagram-dark {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-color-mode='auto'] .markdown-body .mermaid-diagram-light {
+    display: none;
+  }
+
+  :root[data-color-mode='auto'] .markdown-body .mermaid-diagram-dark {
+    display: block;
+  }
+}

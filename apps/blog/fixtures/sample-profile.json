@@ -1,0 +1,146 @@
+{
+  "user": {
+    "login": "octo",
+    "name": "Octo Blogger",
+    "pronouns": "they/them",
+    "avatarUrl": "https://avatars.githubusercontent.com/u/583231?v=4",
+    "bio": "I make small tools for writers and keep a notebook about the web.",
+    "url": "https://github.com/octocat",
+    "company": "@github",
+    "location": "San Francisco",
+    "websiteUrl": "https://github.blog",
+    "email": null,
+    "status": {
+      "emoji": ":rocket:",
+      "message": "Packing a reading list for the train",
+      "indicatesLimitedAvailability": false
+    },
+    "socialAccounts": {
+      "nodes": [
+        {
+          "provider": "TWITTER",
+          "displayName": "@github",
+          "url": "https://x.com/github"
+        },
+        {
+          "provider": "BLUESKY",
+          "displayName": "@github.com",
+          "url": "https://bsky.app/profile/github.com"
+        }
+      ]
+    }
+  },
+  "pinnedItems": [
+    {
+      "__typename": "Repository",
+      "id": "sample-octocat.github.io",
+      "name": "octocat.github.io",
+      "url": "https://github.com/octocat/octocat.github.io",
+      "isPrivate": false,
+      "isFork": false,
+      "description": "Experiments with layouts, typography and publishing personal sites.",
+      "primaryLanguage": {
+        "name": "CSS",
+        "color": "#663399"
+      },
+      "stargazerCount": 18,
+      "forkCount": 2,
+      "topics": ["github-pages", "css"],
+      "updatedAt": "2026-11-14T12:00:00Z"
+    },
+    {
+      "__typename": "Repository",
+      "id": "sample-Spoon-Knife",
+      "name": "Spoon-Knife",
+      "url": "https://github.com/octocat/Spoon-Knife",
+      "isPrivate": false,
+      "isFork": false,
+      "description": "A practice space for making a fork and contributing a small change.",
+      "primaryLanguage": {
+        "name": "HTML",
+        "color": "#e34c26"
+      },
+      "stargazerCount": 74,
+      "forkCount": 9,
+      "topics": ["html", "contributing"],
+      "updatedAt": "2026-11-16T12:00:00Z"
+    }
+  ],
+  "repositories": [
+    {
+      "__typename": "Repository",
+      "id": "sample-Hello-World",
+      "name": "Hello-World",
+      "url": "https://github.com/octocat/Hello-World",
+      "isPrivate": false,
+      "isFork": false,
+      "description": "A first repository for trying out branches, issues and pull requests.",
+      "primaryLanguage": null,
+      "stargazerCount": 128,
+      "forkCount": 16,
+      "topics": ["git", "tutorial"],
+      "updatedAt": "2026-11-18T12:00:00Z"
+    },
+    {
+      "__typename": "Repository",
+      "id": "sample-Spoon-Knife",
+      "name": "Spoon-Knife",
+      "url": "https://github.com/octocat/Spoon-Knife",
+      "isPrivate": false,
+      "isFork": false,
+      "description": "A practice space for making a fork and contributing a small change.",
+      "primaryLanguage": {
+        "name": "HTML",
+        "color": "#e34c26"
+      },
+      "stargazerCount": 74,
+      "forkCount": 9,
+      "topics": ["html", "contributing"],
+      "updatedAt": "2026-11-16T12:00:00Z"
+    },
+    {
+      "__typename": "Repository",
+      "id": "sample-octocat.github.io",
+      "name": "octocat.github.io",
+      "url": "https://github.com/octocat/octocat.github.io",
+      "isPrivate": false,
+      "isFork": false,
+      "description": "Experiments with layouts, typography and publishing personal sites.",
+      "primaryLanguage": {
+        "name": "CSS",
+        "color": "#663399"
+      },
+      "stargazerCount": 18,
+      "forkCount": 2,
+      "topics": ["github-pages", "css"],
+      "updatedAt": "2026-11-14T12:00:00Z"
+    },
+    {
+      "__typename": "Repository",
+      "id": "sample-test-repo1",
+      "name": "test-repo1",
+      "url": "https://github.com/octocat/test-repo1",
+      "isPrivate": false,
+      "isFork": false,
+      "description": null,
+      "primaryLanguage": null,
+      "stargazerCount": 0,
+      "forkCount": 0,
+      "topics": [],
+      "updatedAt": "2026-11-12T12:00:00Z"
+    }
+  ],
+  "repositoryLicense": {
+    "name": "CC BY-NC-SA 4.0 (unless otherwise stated)",
+    "spdxId": "CC-BY-NC-SA-4.0",
+    "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+  },
+  "profileReadme": {
+    "repo": "octo",
+    "isPrivate": false,
+    "defaultBranch": "main",
+    "filename": "README.md",
+    "url": "https://github.com/octocat/octocat/blob/main/README.md",
+    "markdown": "### Hi, I’m Octo :wave:\n\nI’m trying to make my reading list short enough to finish. My latest experiment fits into a 25-minute train ride.\n\nI write longer walkthroughs on the blog and save quick discoveries in Notes. You can download the sample queue from Projects.\n"
+  }
+}

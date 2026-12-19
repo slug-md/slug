@@ -1,0 +1,19 @@
+.root {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: var(--base-size-12);
+  block-size: 24px;
+  border-radius: var(--borderRadius-full);
+  border: var(--borderWidth-thin) solid transparent;
+  background-color: var(--bgColor-accent-muted);
+  color: var(--fgColor-accent);
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-medium);
+  line-height: var(--text-body-lineHeight-small);
+}
+
+.root:hover {
+  cursor: pointer;
+  color: var(--fgColor-onEmphasis);
+  background-color: var(--bgColor-accent-emphasis);
+}

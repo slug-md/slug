@@ -1,0 +1,19 @@
+# Keep Notes separate from the main feed.
+sections:
+  notes:
+    kind: posts
+    feed: false
+
+# Publish only these standalone pages.
+pages:
+  - projects.md
+  - about.md
+  - uses.md
+
+nav:
+  - /
+  - /posts
+  - /notes
+  - /projects
+  - /about
+  - /uses

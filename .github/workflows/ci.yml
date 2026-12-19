@@ -1,0 +1,28 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm --filter comments build
+      - name: Build and verify the sample publication
+        uses: ./
+        env:
+          SLUG_PROFILE_FIXTURE: ${{ github.workspace }}/apps/blog/fixtures/sample-profile.json
+        with:
+          content-dir: apps/blog/fixtures/sample-content
+          upload: 'false'

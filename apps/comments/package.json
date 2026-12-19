@@ -1,0 +1,40 @@
+{
+  "name": "comments",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "pnpm build && wrangler dev -c worker/wrangler.jsonc",
+    "typecheck": "tsc --noEmit",
+    "deploy": "pnpm build && wrangler deploy -c worker/wrangler.jsonc"
+  },
+  "dependencies": {
+    "@slug/contract": "workspace:*",
+    "@octokit/app": "^16.1.4",
+    "@octokit/core": "^7.0.8",
+    "@primer/octicons-react": "^19.43.0",
+    "@primer/primitives": "^11.10.0",
+    "@primer/react": "^38.48.0",
+    "clsx": "^2.1.1",
+    "dompurify": "^3.3.0",
+    "github-markdown-css": "^5.9.0",
+    "mathjax-full": "^3.2.1",
+    "mermaid": "13.0.0-beta.6",
+    "react": "latest",
+    "react-dom": "latest",
+    "react-server-dom-webpack": "^19.3.1",
+    "vinext": "^1.4.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4",
+    "@octokit/graphql-schema": "^16.0.0",
+    "@types/node": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-rsc": "^0.5.41",
+    "typescript": "latest",
+    "vite": "^8.4.1",
+    "wrangler": "^4"
+  }
+}

@@ -1,0 +1,183 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+
+const {parseCounter} = vi.hoisted(() => ({
+  parseCounter: {count: 0},
+}))
+
+vi.mock('remark-parse', async importOriginal => {
+  const actual = await importOriginal<typeof import('remark-parse')>()
+  const realRemarkParse = actual.default
+  function countedRemarkParse(this: unknown, ...args: unknown[]) {
+    const result = (realRemarkParse as (...a: unknown[]) => unknown).apply(this, args)
+    const self = this as {parser?: (...p: unknown[]) => unknown}
+    if (typeof self.parser === 'function') {
+      const originalParser = self.parser
+      self.parser = function countedParser(this: unknown, ...parserArgs: unknown[]) {
+        parseCounter.count += 1
+        return originalParser.apply(this, parserArgs)
+      }
+    }
+    return result
+  }
+  return {
+    ...actual,
+    default: countedRemarkParse,
+  }
+})
+
+import {compilePublication} from '../src/build/compile-publication'
+import {extractAndValidateFrontMatter} from '../src/build/front-matter'
+import type {RawGitHubProfilePayload} from '../src/build/github-profile'
+import {BuildDiagnosticsError} from '../src/build/types'
+import {createMarkdownVFile} from '../src/build/vfile'
+
+const tempDirs: string[] = []
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+  tempDirs.push(dir)
+  return dir
+}
+
+const MINIMAL_PROFILE: RawGitHubProfilePayload = {
+  user: {
+    login: 'octo',
+    name: 'Octo Cat',
+    avatarUrl: 'https://avatars.githubusercontent.com/u/1?v=4',
+    url: 'https://github.com/octo',
+  },
+  pinnedItems: [],
+  repositories: [],
+  repositoryLicense: null,
+}
+
+beforeEach(() => {
+  parseCounter.count = 0
+})
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, {recursive: true, force: true})
+  }
+})
+
+describe('Single-parse regression guarantees', () => {
+  it('never invokes remark-parse during frontmatter extraction', () => {
+    const samples = [
+      '---\ntitle: Hello\npublished: 2024-05-01\n---\n# Hello\n',
+      '# No frontmatter\n\nBody.\n',
+      '---\n---\n# Empty\n',
+      '---\ntitle: [malformed\n---\n# Malformed\n',
+      '---\ntitle: Unterminated\n# Body\n',
+    ]
+
+    for (const [i, sample] of samples.entries()) {
+      const file = createMarkdownVFile(`posts/sample-${i}.md`, sample)
+      extractAndValidateFrontMatter(file)
+    }
+
+    expect(parseCounter.count).toBe(0)
+  })
+
+  it('parses each admitted document and README exactly once, and never parses drafts', async () => {
+    const dir = makeTempDir('slug-single-parse-')
+    fs.mkdirSync(path.join(dir, 'posts'), {recursive: true})
+
+    fs.writeFileSync(
+      path.join(dir, 'posts', 'post-one.md'),
+      '---\ntitle: One\npublished: 2024-05-01\nmodified: 2024-05-01\n---\n# One\n\nBody 1.\n',
+    )
+    fs.writeFileSync(
+      path.join(dir, 'posts', 'post-two.md'),
+      '---\ntitle: Two\npublished: 2024-05-02\nmodified: 2024-05-02\n---\n# Two\n\nBody 2.\n',
+    )
+    fs.writeFileSync(
+      path.join(dir, 'posts', 'draft-post.md'),
+      '---\ndraft: true\ntitle: Draft\n---\n# Draft\n\nShould never be parsed.\n',
+    )
+    fs.writeFileSync(path.join(dir, 'slug.yml'), 'pages: [README.md]')
+    fs.writeFileSync(path.join(dir, 'README.md'), '---\ntitle: Root\n---\n# Root README\n')
+
+    const result = await compilePublication(
+      {
+        contentDir: dir,
+        outputDir: path.join(dir, 'out'),
+        baseUrl: 'https://octo.github.io',
+        owner: 'octo',
+        repo: 'octo.github.io',
+        repoId: 1,
+        sha: 'HEAD',
+        timezone: 'UTC',
+        comments: false,
+      },
+      {rawProfileFixture: MINIMAL_PROFILE},
+    )
+
+    expect(result.model.articles).toHaveLength(2)
+    expect(result.model.pages[0]?.sourcePath).toBe('README.md')
+    expect(result.model.profileReadme).toBeNull()
+    // Exactly 2 admitted posts + 1 README = 3 full Markdown parses; 0 parses for the draft
+    expect(parseCounter.count).toBe(3)
+
+    // When a GitHub profile README is present, it is parsed exactly once too
+    parseCounter.count = 0
+    const withProfileReadme = await compilePublication(
+      {
+        contentDir: dir,
+        outputDir: path.join(dir, 'out-2'),
+        baseUrl: 'https://octo.github.io',
+        owner: 'octo',
+        repo: 'octo.github.io',
+        repoId: 1,
+        sha: 'HEAD',
+        timezone: 'UTC',
+        comments: false,
+      },
+      {
+        rawProfileFixture: {
+          ...MINIMAL_PROFILE,
+          profileReadme: {
+            repo: 'octo',
+            defaultBranch: 'main',
+            filename: 'README.md',
+            markdown: '### Hello from profile README\n',
+          },
+        },
+      },
+    )
+    expect(withProfileReadme.model.profileReadme).not.toBeNull()
+    // 2 admitted posts + 1 repo README + 1 profile README = 4 full Markdown parses
+    expect(parseCounter.count).toBe(4)
+  })
+
+  it('fails fast on frontmatter validation errors with zero Markdown parses', async () => {
+    const dir = makeTempDir('slug-failfast-parse-')
+    fs.mkdirSync(path.join(dir, 'posts'), {recursive: true})
+    fs.writeFileSync(
+      path.join(dir, 'posts', 'bad.md'),
+      '---\npublished: not-a-valid-date\nmodified: 2024-05-01\n---\n# Bad\n',
+    )
+
+    await expect(
+      compilePublication(
+        {
+          contentDir: dir,
+          outputDir: path.join(dir, 'out'),
+          baseUrl: 'https://octo.github.io',
+          owner: 'octo',
+          repo: 'octo.github.io',
+          repoId: 1,
+          sha: 'HEAD',
+          timezone: 'UTC',
+          comments: false,
+        },
+        {rawProfileFixture: MINIMAL_PROFILE},
+      ),
+    ).rejects.toThrow(BuildDiagnosticsError)
+
+    expect(parseCounter.count).toBe(0)
+  })
+})

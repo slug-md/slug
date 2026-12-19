@@ -1,0 +1,254 @@
+# Slug
+
+Publish a Markdown blog on GitHub Pages. Slug builds your posts, profile, project pages and Atom feed into a static site. Your writing stays in your repository.
+
+## Publish your first post
+
+1. [Create a blog from the template](https://github.com/new?template_owner=slug-md&template_name=template). Choose a public repository named `username.github.io`, replacing `username` with your GitHub login. A project repository also works.
+2. In **Settings → Pages**, choose **GitHub Actions** as the source.
+3. Edit `posts/hello-world.md` and commit to `main`. Open **Actions → Publish blog** for the deployment link.
+
+Already have a repository? [Add the publishing workflow](#publish-an-existing-repository) and a Markdown file under `posts/`. Keep the full Git history so Slug can read publication dates.
+
+[Comments](https://github.com/slug-md/template#enable-comments) are optional. Publishing works without installing a GitHub App.
+
+## Try the generator
+
+From the workspace root, use pnpm 12.26.0 and run the following commands.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Open the URL printed by Vite. On a fresh checkout, local development uses the [starter site](apps/blog/fixtures/sample-content) and a [profile fixture](apps/blog/fixtures/sample-profile.json) when no GitHub token is set. Pointing `SLUG_CONTENT_DIR` at your own local folder without `GITHUB_TOKEN` or `SLUG_PROFILE_FIXTURE` uses a neutral offline profile by default instead of the sample profile. To generate the sample as a deployable site, run the following command from the same directory.
+
+```sh
+pnpm --filter blog build:pages
+```
+
+To preview the assembled site locally, run `pnpm --filter blog start` after `build:pages` or its alias `build:site`. The preview serves the last successful CLI build at its configured Pages prefix. Use `pnpm --filter blog start --port 4173` to choose a port. Both the HTML files and the adjacent `.txt` navigation payloads belong in the deployment. During `pnpm dev`, Vite watches the content directory and automatically reloads edits to Markdown, front matter, `slug.yml`, and referenced `assets/`. Run `pnpm check` (or `pnpm check -- --drafts`) for fast validation without a full static export.
+
+The default artifact directory is `apps/blog/dist/pages/`. It contains the homepage, section archives, articles, configured pages, full-content Atom feed at `/feed.xml`, `/sitemap.xml`, and assets. The root `pnpm build` runs the Vite build step alone. The Pages command also compiles the publication, assembles the output and verifies it.
+
+Use a dedicated artifact directory if you set `SLUG_OUTPUT_DIR`. Each successful Pages build replaces that directory in full. The generator rejects symlink destinations, the content and app roots, and their ancestors. Inside either root, choose a new directory, an empty directory, or a previous Pages build. The verifier checks the HTML and the adjacent navigation payloads before replacing the previous site.
+
+## Start from the sample
+
+Copy the contents of [sample-content](apps/blog/fixtures/sample-content) into your content repository. Keep [sample-profile.json](apps/blog/fixtures/sample-profile.json) in the generator. Its example activity and counts are for local previews. Your published profile comes from GitHub.
+
+The starter uses **Home · Posts · Notes · Projects · About · Uses**. Its [slug.yml](apps/blog/fixtures/sample-content/slug.yml) controls the menu. Without `slug.yml`, Slug automatically discovers conventional root content (`posts/`, `notes/`, `projects/` or `projects.md`, `about.md`, and `uses.md`) in that order while keeping `README.md` unpublished by default.
+
+| Source | Purpose |
+| --- | --- |
+| `posts/` | Longer articles shown under Posts and in Atom |
+| `notes/` | Short entries with their own archive, excluded from Atom in this sample |
+| `projects.md` | Selected work with context and a link to the complete repository list |
+| `about.md`, `uses.md` | Author introduction and a secondary page reached from About |
+| `assets/` | Local downloads and images |
+| `README.md` | Repository instructions, unpublished by default |
+
+For a smaller starter, keep Home, Posts and About. Remove unused entries from `sections`, `pages` and `nav`, replace the sample writing and update links before publishing.
+
+## Curate a project portfolio
+
+For one page, register `pages: [projects.md]` in `slug.yml` and add `/projects` to your menu. An ordered `projects` array works on any registered standalone page. The optional Markdown body appears above the rows. For example, with the sample posts installed, use this in `projects.md`.
+
+```markdown
+---
+title: Projects
+projects:
+  - repo: octocat/Spoon-Knife
+  - repo: octocat/octocat.github.io
+    page: posts/markdown-showcase.md
+    title: My website
+    demo: https://octocat.github.io/
+  - page: posts/reading-list.md
+  - title: Workshop
+    url: https://example.org/workshop
+---
+
+A few things I keep coming back to.
+```
+
+The heading links to the local `page`, external `url` or GitHub repository. Choose only one of `page` and `url`. Both can accompany `repo`, which then supplies a Source link and repository metadata. Use `demo` for a separate live preview. External destinations must use HTTPS. A URL-only entry needs a title. Entry `title` and `description` override the linked document's values, which take precedence over repository metadata.
+
+Use Markdown source paths relative to the listing file or root-relative paths starting with `/` (such as `/posts/markdown-showcase.md`, which survive moving `projects.md` into `projects/index.md`). The `.md` extension on `page` is optional. You can also write shorthand string entries (`- octocat/Spoon-Knife`, `- https://github.com/octocat/Spoon-Knife`, or `- reader.md`), and `repo` accepts full `https://github.com/owner/name` URLs as well as `owner/name` or bare repository names. The generator resolves final slugs and deployment prefixes. Drafts, missing pages, repeated destinations and duplicate repositories fail validation. A bare repo name uses the GitHub profile owner. The build reuses public repository and pin data and looks up other public repositories in batches. Fixture builds use only the supplied data. If a lookup fails, a usable local or external link remains with a build warning. A repository-only entry must resolve. The complete repository directory and pinned showcase remain independent.
+
+### Publish longer case studies
+
+Remove `projects.md` from `pages` and declare a project section instead. Keep `/projects` in the menu.
+
+```yaml
+sections:
+  projects:
+    kind: projects
+```
+
+Write a file such as `projects/reader.md`.
+
+```markdown
+---
+title: Weekend reader
+order: 10
+repo: octocat/Hello-World
+demo: https://example.org/reader
+---
+
+The first prototype was a spreadsheet I could open on the train.
+```
+
+Slug generates `/projects/` and `/projects/reader`. Direct child Markdown files are undated pages, excluded from Atom and chronological archives. Add an optional `projects/index.md` for introductory Markdown. By default the index lists published children by ascending integer `order`, then unnumbered children, with filenames breaking ties. A `projects` array on the index replaces that selection and order. For example, `projects: [{page: reader.md}]` inherits the detail page's title, description, repository and demo. An explicit empty array lists nothing. Unlisted pages remain public. Use `draft: true` on individual pages to withhold them.
+
+When moving an existing listing to the folder, update relative links (root-relative `page: /posts/...` paths need no change). Only one source can own the route. A project index cannot override its slug or be a draft while its children are published.
+
+## Local blog settings
+
+`pnpm dev`, `pnpm check`, and `pnpm --filter blog build:pages` all read `.env.local` in the workspace root. Shell environment variables take precedence. Restart `pnpm dev` after editing `.env.local`. For a local comments Worker, use the following settings.
+
+```dotenv
+SLUG_COMMENTS_ORIGIN=http://localhost:8787
+# Optional. Defaults to general.
+SLUG_DISCUSSION_CATEGORY=blog-comments
+```
+
+Start the Worker separately with `pnpm --filter comments dev`. Its credentials belong in `apps/comments/worker/.dev.vars`. Pages builds require a public HTTPS comments origin. The Worker verifies the repository and its published Pages URL. Set `comments: false` in a post’s YAML front matter to omit its widget and thread link. The Pages build also leaves that post out of `comments.json`, preventing new thread creation through Slug. Existing mapped discussions remain accessible. See the [comments guide](apps/comments/README.md) for category setup and direct thread access. For fully local iframe testing, run `pnpm exec playwright test -c apps/comments/playwright.config.ts --ui` with the provided fixtures.
+
+### Moving an existing blog to Slug
+
+Rename the root configuration file to `slug.yml`, `slug.yaml` or `slug.json`, keeping its contents. Action inputs and post front matter stay the same. For local builds, replace the old environment prefix with `SLUG_` for generator options such as `SLUG_CONTENT_DIR` and `SLUG_BASE_URL`.
+
+Use GitHub's own variables for repository identity. GitHub Actions provides them automatically. For local development, the following example sets both the owner and repository name.
+
+```dotenv
+GITHUB_REPOSITORY=octo/journal
+```
+
+An explicit `GITHUB_REPOSITORY_OWNER` takes precedence over the owner in `GITHUB_REPOSITORY`. Use `GITHUB_SHA` to select the source revision for links. Keep `GITHUB_TOKEN` for authenticated profile reads. The composite action passes the URL input as `INPUT_BASE_URL` and the Pages result as `PAGES_BASE_URL`.
+
+If you use comments, publish the new `comments.json` before updating the Worker. Keep the existing Worker hostname, GitHub App and D1 binding. The renamed cookies require a fresh sign-in, and the browser theme preference resets.
+
+## Write and publish a blog
+
+Keep the content checkout separate from the generator workspace. By default the generator reads Markdown files directly under `posts/` (either flat `posts/first-post.md` or page bundles `posts/first-post/index.md` with co-located images/files) and referenced local assets under `assets/`. Both `posts/first-post.md` and `posts/first-post/index.md` get the permalink `/posts/first-post`. Editing its title preserves that URL. The display title comes from nonblank frontmatter `title`, the first nonempty top-level Markdown H1, or the filename with any leading date removed and hyphens and underscores replaced by spaces.
+
+Use optional frontmatter `slug: "猫 100%"` to override the filename for the permalink. Supply a single decoded segment. Slug preserves case, dates, spaces and punctuation, normalizes Unicode to NFC and encodes links once. A literal `%41` and `A` are different slugs. Duplicate routes and case collisions fail the build. Local Markdown links can still point to the source file.
+
+To rename a file without moving its thread, set `slug` to the previous filename stem. Changing the public path changes the thread key. An alias redirects readers but does not migrate comments.
+
+```markdown
+---
+title: First post
+published: 2026-12-01
+modified: 2026-12-02
+tags: [notes]
+---
+
+Here is what I learned this week.
+```
+
+Set `draft: true` to leave a post out of the publication (pass `drafts: true` or `SLUG_DRAFTS=true` to compile drafts during preview validation). Set `toc: false` in front matter to keep the profile sidebar instead of the table of contents, `lang` to override a post's BCP 47 language tag, or `aliases: [/old-path]` (or a single string `aliases: /old-path`, likewise `tags: notes`) to emit static HTML redirect pages. `date` is accepted as an alias for `published`, `updated` is accepted as an alias for `modified`, and unknown front matter keys emit build warnings with typo suggestions. Dates omitted from front matter come from the file's Git history; for an uncommitted post, supply both dates. By default, the build reads the author's UTC timezone offset from Git history (falling back to `UTC`), and `SLUG_TIMEZONE` / `timezone` accepts either a fixed offset (`+08:00`) or an IANA zone (`America/New_York`). You can also store site settings (`title`, `lang`, `timezone`, `license`, `comments`, `baseUrl`, `drafts`) in an optional root `slug.yml`, `slug.yaml` or `slug.json` in the content repository, backed by [slug.schema.json](slug.schema.json) (`$schema` in JSON or `# yaml-language-server: $schema=...` in YAML) for editor autocomplete and validation. Setting `lang` also localizes built-in UI labels and dates for single-language sites. Under `comments:`, you can configure `{ enabled, origin, category, inputPosition, defaultCommentOrder }` (`inputPosition`: `top` or `bottom`; `defaultCommentOrder`: `oldest` or `newest`).
+
+### Introduce a collection
+
+Add an optional `index.md` to `posts/`, another chronological folder such as `notes/`, or a project section. The title and Markdown body appear above the list. For example, [posts/index.md](apps/blog/fixtures/sample-content/posts/index.md) can contain the following.
+
+```markdown
+---
+title: Essays
+---
+
+Experiments with small tools and publishing on the web.
+```
+
+The index owns the section URL, such as `/posts/`. Link to it with `[Essays](posts/index.md)` from a root page. Relative links in the introduction start from its folder. The title supplies the default tab label unless `nav` provides one. Indexes need no dates and stay out of counts, feeds, homepage activity and comments. Omit `index.md` to keep the automatic list. Avoid a slug override or a draft index with published children.
+
+Both kinds share the same layout. Chronological sections order articles by publication date. Project sections allow curated entries, repository metadata and undated case studies.
+
+### Additional archives, standalone pages and navigation
+
+Use `slug.yml` in the content repository to publish extra folders and selected root Markdown files. For example, a site with `blog/launch.md`, `notes/idea.md` and `uses.md` can use these settings.
+
+```yaml
+sections:
+  blog:
+    kind: posts
+    title: Writing
+  notes:
+    kind: posts
+    feed: false
+pages:
+  - uses.md
+nav:
+  - /
+  - /blog
+  - /notes
+  - path: /uses
+    label: Tools
+```
+
+- Each section names an existing top-level folder. `kind` defaults to `posts` when omitted (so `notes: { feed: false }` or `projects: projects` works as shorthand). Direct Markdown children and page bundles (`<slug>/index.md` with co-located assets) are supported; deeper nested Markdown fails validation.
+- Each archive lists its own published entries, most recent first. Home combines all chronological sections. Atom does too unless you set `feed: false` on a section. The existing `posts/` directory remains optional unless explicitly declared. When `sections` is omitted from `slug.yml`, Slug also auto-discovers `notes/` and `projects/` if present. Extra sections with neither published entries nor an introduction have no archive route.
+- List root filenames under `pages` (with or without `.md`, such as `uses.md` or `uses`). When `pages` is omitted, Slug auto-discovers conventional root pages (`projects.md`, `about.md`, `uses.md`) if present. A standalone page gets `/uses` and needs no dates. It stays out of archives and Atom. To publish the repository README, add `README.md` to `pages`. Set `slug: readme` in its frontmatter for a lowercase URL. The GitHub profile README on Home comes from the author’s profile repository. Reserve `index.md` for directory indexes.
+- Omit `nav` or set `nav: auto` to include Home, active sections, and standalone root pages automatically (optionally sorted by integer `order` frontmatter on section `index.md` or root pages), or supply an array to set the complete tab order. Use decoded site paths without the deployment prefix or a trailing slash, except for `/`. A label changes only the tab text. Duplicate or unpublished targets fail the build. Removing a tab leaves its URL public.
+- Link to source files in Markdown. For example, `[Tools](../uses.md)` in `blog/launch.md` follows the page's final slug and the Pages base path. Use `draft: true` to exclude a document from public builds.
+- Comments are currently limited to `/posts/{stem}`. Rename the tab with `{path: /posts, label: Blog}` to preserve existing URLs and threads. Moving a post into another section changes its URL. An alias can redirect links but cannot move a thread.
+
+## Publish an existing repository
+
+In the content repository, open **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**, and add `.github/workflows/pages.yml` calling the [composite action](action.yml).
+
+```yaml
+name: Deploy blog to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: slug-md/slug@v0.1.0
+        # Optional inputs (or configure in slug.yml):
+        # with:
+        #   lang: zh-CN
+        #   comments-origin: https://comments.example.com
+        #   discussion-category: blog-comments
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+```
+
+When `upload` is enabled (the default), the action resolves the site's base URL from `actions/configure-pages`—covering `<owner>.github.io`, project paths, and custom domains automatically—and stages the verified output via `actions/upload-pages-artifact`. Pass `upload: false` (and optionally `drafts: true`, or `comments-origin: false` to suppress comments configured in `slug.yml`) in pull request workflows to validate content and artifact invariants without deploying. Creative Commons and OSI licenses are detected automatically from GitHub or a root `LICENSE` file, and custom domains in a root `CNAME` file are picked up during local and dry-run builds. For a local CLI build of your own checkout, set `SLUG_CONTENT_DIR`, `GITHUB_REPOSITORY=owner/repo`, and either `GITHUB_TOKEN` or an absolute `SLUG_PROFILE_FIXTURE` path; see [build-site.ts](apps/blog/scripts/build-site.ts) and [action.yml](action.yml) for all supported options.
+
+## Roadmap
+
+1. **Static generator — nearly complete.** Finish and validate the publishing flow from a user's Markdown repository through GitHub Actions to Pages.
+2. **Optional comments — implemented.** Enable the hosted widget to read GitHub Discussions, post Markdown comments and replies, or react from an article. Readers can use the same server-side login on the hosted thread if their browser blocks the iframe session. See the [blog setup, Worker deployment and smoke test](apps/comments/README.md).
+3. **Blog aggregation — planned.** Authors can opt into submitting articles to the backend during Pages deployment. Visitors will be able to browse submitted articles, read their comments and comment from the aggregate site.
+4. **Forum — planned.** Forum posts and comments will share the hosted login and use the same article and comment presentation as the blogs.
+
+The implementation includes [the generator](apps/blog), [the comments service](apps/comments) and [the shared article and embed contract](packages/contract). See [AGENTS.md](AGENTS.md) for contributor guidance and checks.
