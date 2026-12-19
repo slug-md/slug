@@ -362,6 +362,24 @@ test.describe('U4 · Theme persistence, zero first-paint flash, OS Auto tracking
     await expect(page.locator('[data-profile-readme="true"] img[alt="Dark theme emblem"]')).toBeHidden()
   })
 
+  for (const mode of ['dark', 'auto'] as const) {
+    test(`shows the ${mode} moon and dark artwork before hydration`, async ({page}) => {
+      await page.emulateMedia({colorScheme: mode === 'auto' ? 'dark' : 'light', reducedMotion: 'reduce'})
+      if (mode === 'dark') {
+        await page.addInitScript(() => localStorage.setItem('slug.theme.mode', 'dark'))
+      }
+      // Leave the inline theme initializer running, but prevent React from hydrating.
+      await page.route('**/*', route =>
+        route.request().resourceType() === 'script' ? route.abort() : route.continue(),
+      )
+      await page.goto(`${BASE}/`)
+      const icons = page.locator('[data-theme-toggle] svg')
+      const opacities = await icons.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).opacity))
+      expect(opacities).toEqual(mode === 'dark' ? ['0', '1', '0', '0'] : ['0', '0', '0', '1'])
+      await expect(page.locator('[data-theme-artwork] > svg > g:last-child > g:nth-child(8)')).toHaveCSS('opacity', '1')
+    })
+  }
+
   test('renders a usable site and supports in-memory theme cycling when localStorage throws SecurityError', async ({
     page,
   }) => {
@@ -400,7 +418,7 @@ test.describe('U4 · Theme persistence, zero first-paint flash, OS Auto tracking
 
     // Capture the theme artwork SVG DOM node before entering a post
     const captured = await page.evaluate(() => {
-      const root = document.querySelector('[data-visual-mode]')
+      const root = document.querySelector('[data-theme-artwork]')
       const svg = root?.querySelector(':scope > svg')
       if (!svg) return false
       ;(window as unknown as {__initialThemeArtwork?: Element}).__initialThemeArtwork = svg
@@ -415,7 +433,7 @@ test.describe('U4 · Theme persistence, zero first-paint flash, OS Auto tracking
 
     const sameOnEnter = await page.evaluate(() => {
       const initial = (window as unknown as {__initialThemeArtwork?: Element}).__initialThemeArtwork
-      const current = document.querySelector('[data-visual-mode] > svg')
+      const current = document.querySelector('[data-theme-artwork] > svg')
       return Boolean(initial && current && initial === current && current.isConnected)
     })
     expect(sameOnEnter).toBe(true)
@@ -427,7 +445,7 @@ test.describe('U4 · Theme persistence, zero first-paint flash, OS Auto tracking
 
     const sameOnExit = await page.evaluate(() => {
       const initial = (window as unknown as {__initialThemeArtwork?: Element}).__initialThemeArtwork
-      const current = document.querySelector('[data-visual-mode] > svg')
+      const current = document.querySelector('[data-theme-artwork] > svg')
       return Boolean(initial && current && initial === current && current.isConnected)
     })
     expect(sameOnExit).toBe(true)

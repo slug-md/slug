@@ -7,7 +7,18 @@ export const THEME_STORAGE_KEY = 'slug.theme.mode'
  * in <head>. Applies any stored override before first paint and degrades silently when
  * localStorage is denied (e.g. SecurityError in strict privacy modes).
  */
-export const THEME_INIT_SCRIPT = `(function(){try{var v=localStorage.getItem('${THEME_STORAGE_KEY}');var m=(v==='light'||v==='dark')?v:'auto';var d=document.documentElement;d.dataset.colorMode=m;d.dataset.lightTheme='light';d.dataset.darkTheme='dark';var meta=document.querySelector('meta[name="color-scheme"]');if(meta){meta.setAttribute('content',m==='auto'?'light dark':m);}}catch(e){}})();`
+export const THEME_INIT_SCRIPT = `(function(){
+  var m='auto';
+  try {
+    var v=localStorage.getItem('${THEME_STORAGE_KEY}');
+    if(v==='light'||v==='dark') m=v;
+  } catch(e){}
+  var d=document.documentElement;
+  d.dataset.colorMode=m;
+  d.dataset.visualMode=m==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'auto-dark':'auto-light'):m;
+  var meta=document.querySelector('meta[name="color-scheme"]');
+  if(meta) meta.setAttribute('content',m==='auto'?'light dark':m);
+})();`
 
 export function nextThemePreference(current: ThemePreference): ThemePreference {
   if (current === 'auto') return 'light'
@@ -40,6 +51,8 @@ export function writeStoredThemePreference(mode: ThemePreference): void {
 export function applyThemeToDocument(mode: ThemePreference): void {
   const root = document.documentElement
   root.dataset.colorMode = mode
+  root.dataset.visualMode =
+    mode === 'auto' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'auto-dark' : 'auto-light') : mode
   root.dataset.lightTheme = 'light'
   root.dataset.darkTheme = 'dark'
   const meta = document.querySelector('meta[name="color-scheme"]')

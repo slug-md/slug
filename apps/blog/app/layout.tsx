@@ -41,6 +41,7 @@ export default function RootLayout({children}: Readonly<{children: ReactNode}>) 
       data-color-mode="auto"
       data-dark-theme="dark"
       data-light-theme="light"
+      data-visual-mode="auto-light"
       lang={siteLang}
       suppressHydrationWarning
     >

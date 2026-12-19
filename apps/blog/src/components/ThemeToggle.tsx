@@ -16,8 +16,6 @@ interface ThemeToggleProps {
   compact?: boolean
 }
 
-type VisualColorMode = 'light' | 'dark' | 'auto-light' | 'auto-dark'
-
 const themeListeners = new Set<() => void>()
 let currentInMemoryTheme: ThemePreference | null = null
 
@@ -76,13 +74,6 @@ function getEffectiveScheme(mode: ThemePreference, osDark: boolean): 'light' | '
   return osDark ? 'dark' : 'light'
 }
 
-function toVisualMode(mode: ThemePreference, effective: 'light' | 'dark'): VisualColorMode {
-  if (mode === 'auto') {
-    return effective === 'dark' ? 'auto-dark' : 'auto-light'
-  }
-  return mode
-}
-
 function describeMode(mode: ThemePreference, effective: 'light' | 'dark'): string {
   if (mode === 'auto') return `Auto (${effective})`
   return mode === 'light' ? 'Light' : 'Dark'
@@ -98,11 +89,11 @@ export function ThemeToggle({compact = false}: ThemeToggleProps) {
   const osDark = useSyncExternalStore(subscribeOsDark, getOsDarkSnapshot, getOsDarkServerSnapshot)
 
   useEffect(() => {
-    applyThemeToDocument(mode)
-  }, [mode])
+    // Hydration starts with the server defaults. Keep the pre-paint theme intact.
+    applyThemeToDocument(getThemeSnapshot())
+  }, [mode, osDark])
 
   const effective = getEffectiveScheme(mode, osDark)
-  const visualMode = toVisualMode(mode, effective)
   const next = nextThemePreference(mode)
   const label = `Theme: ${describeMode(mode, effective)}. Switch to ${describeNextMode(next)} theme`
 
@@ -111,12 +102,7 @@ export function ThemeToggle({compact = false}: ThemeToggleProps) {
   }
 
   return (
-    <div
-      className={styles.root}
-      data-compact={compact ? 'true' : 'false'}
-      data-mode={mode}
-      data-visual-mode={visualMode}
-    >
+    <div className={styles.root} data-compact={compact ? 'true' : 'false'} data-mode={mode} data-theme-artwork="true">
       <svg
         aria-hidden="true"
         className={styles.artwork}
