@@ -216,12 +216,13 @@ nav:
   - /notes
   - path: /uses
     label: Tools
+    icon: tools
 ```
 
 - Each section names an existing top-level folder. `kind` defaults to `posts` when omitted (so `notes: { feed: false }` or `projects: projects` works as shorthand). Direct Markdown children and page bundles (`<slug>/index.md` with co-located assets) are supported; deeper nested Markdown fails validation.
 - Each archive lists its own published entries, most recent first. Home combines all chronological sections. Atom does too unless you set `feed: false` on a section. The existing `posts/` directory remains optional unless explicitly declared. When `sections` is omitted from `slug.yml`, Slug also auto-discovers `notes/` and `projects/` if present. Extra sections with neither published entries nor an introduction have no archive route.
 - List root filenames under `pages` (with or without `.md`, such as `uses.md` or `uses`). When `pages` is omitted, Slug auto-discovers conventional root pages (`projects.md`, `about.md`, `uses.md`) if present. A standalone page gets `/uses` and needs no dates. It stays out of archives and Atom. To publish the repository README, add `README.md` to `pages`. Set `slug: readme` in its frontmatter for a lowercase URL. The GitHub profile README on Home comes from the author’s profile repository. Reserve `index.md` for directory indexes.
-- Omit `nav` or set `nav: auto` to include Home, active sections, and standalone root pages automatically (optionally sorted by integer `order` frontmatter on section `index.md` or root pages), or supply an array to set the complete tab order. Use decoded site paths without the deployment prefix or a trailing slash, except for `/`. A label changes only the tab text. Duplicate or unpublished targets fail the build. Removing a tab leaves its URL public.
+- Omit `nav` or set `nav: auto` to include Home, active sections, and standalone root pages automatically (optionally sorted by integer `order` frontmatter on section `index.md` or root pages), or supply an array to set the complete tab order. Use decoded site paths without the deployment prefix or a trailing slash, except for `/`. A label changes only the tab text. Set `icon` to an [Octicon](https://primer.style/octicons/) name such as `tools` or `arrow-right`. Home defaults to `book` and other tabs to `log`. Unknown icon names fail the build. Duplicate or unpublished targets fail the build. Removing a tab leaves its URL public.
 - Link to source files in Markdown. For example, `[Tools](../uses.md)` in `blog/launch.md` follows the page's final slug and the Pages base path. Use `draft: true` to exclude a document from public builds.
 - Comments are currently limited to `/posts/{stem}`. Rename the tab with `{path: /posts, label: Blog}` to preserve existing URLs and threads. Moving a post into another section changes its URL. An alias can redirect links but cannot move a thread.
 

@@ -157,7 +157,7 @@
       }
     },
     "nav": {
-      "description": "Navigation tab order: omit or set 'auto' to include Home, active sections, and standalone root pages automatically (optionally sorted by frontmatter 'order'), or supply an ordered list of site paths / { path, label } items.",
+      "description": "Navigation tab order: omit or set 'auto' to include Home, active sections, and standalone root pages automatically (optionally sorted by frontmatter 'order'), or supply an ordered list of site paths / { path, label, icon } items.",
       "oneOf": [
         {
           "type": "string",
@@ -186,6 +186,11 @@
                     "type": "string",
                     "minLength": 1,
                     "description": "Custom navigation tab label."
+                  },
+                  "icon": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                    "description": "Octicon name, e.g. arrow-right. Defaults to book for Home and log elsewhere."
                   }
                 }
               }

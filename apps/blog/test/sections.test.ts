@@ -40,7 +40,7 @@ it('exports separate archives, an undated page, links, aliases and an ordered me
   blog: {kind: posts, title: Writing}
   notes: {kind: posts, feed: false}
 pages: [uses.md, hidden.md]
-nav: [/, /blog, {path: /uses, label: Tools}, /notes]
+nav: [/, /blog, {path: /uses, label: Tools, icon: arrow-right}, /notes]
 `,
   )
   write(
@@ -63,6 +63,11 @@ nav: [/, /blog, {path: /uses, label: Tools}, /notes]
   expect(model.nav.map(n => n.label)).toEqual(['Home', 'Writing', 'Tools', 'Notes'])
   expect(model.pages.filter(p => !p.sectionIndex).map(p => p.stem)).toEqual(['uses'])
   expect(model.nav[1]?.count).toBe(1)
+  expect(model.nav[2]?.iconSvg).toContain('octicon-arrow-right')
+  const home = read('index.html')
+  expect(home).toContain('octicon-book"')
+  expect(home).toContain('octicon-log"')
+  expect(home).toContain('octicon-arrow-right"')
   expect(read('index.txt')).toContain('home')
   expect(read('posts/index.html')).toContain('Archive introduction.')
   expect(read('blog/index.html')).toContain('href="/journal/posts/"')
@@ -104,6 +109,8 @@ it.each([
   ['sections: {blog: {kind: tree}}', 'INVALID_SITE_CONFIG'],
   ['sections: {blog: {kind: posts}}\npages: [Blog.md]', 'DUPLICATE_OUTPUT_PATH'],
   ['pages: [uses.md]\nnav: [/uses, /uses]', 'INVALID_NAV_TARGET'],
+  ['nav: [{path: /, icon: missing-icon}]', 'INVALID_SITE_CONFIG'],
+  ['nav: [{path: /, icon: true}]', 'INVALID_SITE_CONFIG'],
   ['nav: [/missing]', 'INVALID_NAV_TARGET'],
   ['pages: [draft.md]\nnav: [/draft]', 'INVALID_NAV_TARGET'],
   ['pages: [uses.md, alias.md]', 'DUPLICATE_ALIAS'],
