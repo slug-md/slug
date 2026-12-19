@@ -44,7 +44,10 @@ describe('B5 · Octokit profile & paginated repository adapter', () => {
 
     const mockOctokit: OctokitLike = {
       graphql: async <T = unknown>(_query: string, vars?: Record<string, unknown>): Promise<T> => {
+        expect(_query).toContain('repositoryOwner(login: $login)')
         if (!vars?.cursor) {
+          expect(_query).toContain('... on Organization')
+          expect(_query).toContain('... on User')
           return {
             user: {
               login: 'octo',

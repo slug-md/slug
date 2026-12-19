@@ -630,40 +630,50 @@ const REPO_FIELDS_FRAGMENT = `
 
 const PROFILE_FIRST_PAGE_WITH_PINS_QUERY = `
   query ProfileWithPins($login: String!, $owner: String!, $repo: String!) {
-    user(login: $login) {
+    user: repositoryOwner(login: $login) {
       login
-      name
-      pronouns
       avatarUrl
-      bio
       url
-      company
-      location
-      websiteUrl
-      email
-      twitterUsername
-      status {
-        emoji
-        emojiHTML
-        message
-        indicatesLimitedAvailability
-        expiresAt
-        organization {
-          id
+      ... on Organization {
+        name
+        bio: description
+        location
+        websiteUrl
+      }
+      ... on User {
+        name
+        pronouns
+        bio
+        company
+        location
+        websiteUrl
+        email
+        twitterUsername
+        status {
+          emoji
+          emojiHTML
+          message
+          indicatesLimitedAvailability
+          expiresAt
+          organization {
+            id
+          }
+        }
+        socialAccounts(first: 10) {
+          nodes {
+            provider
+            displayName
+            url
+          }
         }
       }
-      socialAccounts(first: 10) {
-        nodes {
-          provider
-          displayName
-          url
-        }
-      }
-      pinnedItems(first: 6) {
-        nodes {
-          __typename
-          ... on Repository {
-            ${REPO_FIELDS_FRAGMENT}
+      ... on ProfileOwner {
+        pinnedItems(first: 6) {
+          nodes {
+            __typename
+            ... on Repository {
+              ${REPO_FIELDS_FRAGMENT}
+            }
           }
         }
       }
@@ -689,7 +699,7 @@ const PROFILE_FIRST_PAGE_WITH_PINS_QUERY = `
 
 const PROFILE_REPOS_NEXT_PAGE_QUERY = `
   query ReposPage($login: String!, $cursor: String!) {
-    user(login: $login) {
+    user: repositoryOwner(login: $login) {
       repositories(first: 100, after: $cursor, ownerAffiliations: OWNER, privacy: PUBLIC, orderBy: { field: STARGAZERS, direction: DESC }) {
         pageInfo {
           hasNextPage
@@ -1068,7 +1078,7 @@ export async function fetchGitHubProfileAndProjects(params: {
     }
 
     if (!firstData.user) {
-      throw new Error(`GitHub user "${params.owner}" was not found`)
+      throw new Error(`GitHub repository owner "${params.owner}" was not found`)
     }
 
     const repositories: Array<RawGitHubRepoNode | null> = [...(firstData.user.repositories?.nodes ?? [])]

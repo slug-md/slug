@@ -224,7 +224,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: slug-md/slug@v0.1.0
+      - uses: slug-md/slug@v0.1.1
         # Optional inputs (or configure in slug.yml):
         # with:
         #   lang: zh-CN
