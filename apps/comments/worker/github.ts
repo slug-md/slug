@@ -3,6 +3,8 @@ import {App} from '@octokit/app'
 import type {Octokit} from '@octokit/core'
 import {WorkerOctokit} from './octokit'
 import {
+  DEFAULT_CATEGORY,
+  validCategory,
   ARTICLE_ROUTE_SEGMENT,
   COMMENTS_MANIFEST,
   MANIFEST_MAX_BYTES,
@@ -58,6 +60,22 @@ async function loadRepository(app: App, owner: string, repo: string) {
   const recovery: Recovery = {slug: slug.toLowerCase()}
   return {client, repository, pagesUrl: pages.html_url, expires: Date.now() + 600_000, recovery}
 }
+// Report only readiness for a public Pages site. Never return installation or repository metadata.
+export async function commentsStatus(url: URL, env: Env) {
+  const match = /^\/api\/status\/([a-z0-9-]{1,39})\/([a-z0-9_.-]{1,100})$/i.exec(url.pathname)
+  const category = url.searchParams.get('category') ?? DEFAULT_CATEGORY
+  if (!match || !validCategory(category)) throw new HttpError(400, 'Invalid repository or category.')
+  try {
+    const {repository} = await loadRepository(application(env), match[1], match[2])
+    const enabled = repository.discussionCategories.nodes.some(item => item.slug === category)
+    return Response.json(enabled ? {enabled} : {enabled, reason: 'category'})
+  } catch (error) {
+    const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined
+    if (status === 404 || status === 422) return Response.json({enabled: false})
+    throw error
+  }
+}
+
 export async function verifyArticle(url: URL, env: Env) {
   const {owner, repo, article, category} = threadParams(url)
   const app = application(env)

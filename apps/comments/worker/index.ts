@@ -1,7 +1,7 @@
 import {embedOrigin} from '../src/embedOrigin'
 import {authorize, callback, exchangeEmbed, getViewer, logout} from './session'
 import {githubBackoff} from './octokit'
-import {resetAppCache, discussionId, verifyArticle, readThread, replies, mutate} from './github'
+import {commentsStatus, resetAppCache, discussionId, verifyArticle, readThread, replies, mutate} from './github'
 import {HttpError, requireSameOrigin, threadParams, type Env} from './runtime'
 
 async function api(request: Request, env: Env, url: URL) {
@@ -73,6 +73,7 @@ async function api(request: Request, env: Env, url: URL) {
 }
 async function route(request: Request, env: Env) {
   const url = new URL(request.url)
+  if (url.pathname.startsWith('/api/status/') && request.method === 'GET') return commentsStatus(url, env)
   if (url.pathname === '/api/thread') return api(request, env, url)
   if (url.pathname === '/auth/exchange' && request.method === 'POST') {
     requireSameOrigin(request)

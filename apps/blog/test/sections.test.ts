@@ -1,3 +1,4 @@
+import {loadRepositorySiteConfig} from '../src/build/site-config'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -590,3 +591,20 @@ it('uses a neutral offline default profile locally without leaking sample Octo d
   const devResult = await prepareDevPublication({SLUG_CONTENT_DIR: root})
   expect(devResult.contentDir).toBe(path.resolve(root))
 }, 120000)
+
+it('merges inline site settings and warns about unpublished root Markdown', async () => {
+  write('slug.yml', 'title: File\nlang: fr\ncomments: false\n')
+  write('posts/post.md', dated + '# Post')
+  write('extra.md', '# Extra')
+  write('README.md', 'Help')
+  write('Example GFM.md', '# Lost')
+  const inlineConfig = 'title: Inline\npages: [extra.md]\nnav: [/, /extra]\ncomments: true'
+  const siteSettings = loadRepositorySiteConfig(root, inlineConfig)
+  const {model, diagnosticWarnings} = await compilePublication({...config(), siteSettings})
+  expect(model.site).toMatchObject({title: 'Inline', lang: 'fr', commentsOrigin: 'https://comments.slug.md'})
+  expect(model.nav).toHaveLength(2)
+  expect(diagnosticWarnings.filter(d => d.code === 'UNPUBLISHED_MARKDOWN').map(d => d.file)).toEqual(['Example GFM.md'])
+  const override = await compilePublication({...config(), siteSettings, title: 'Input', comments: false})
+  expect(override.model.site).toMatchObject({title: 'Input', comments: false})
+  await expect(compilePublication({...config(), siteSettings: loadRepositorySiteConfig(root, 'titel: typo')})).rejects.toThrow('Action config')
+})

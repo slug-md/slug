@@ -4,10 +4,12 @@ The Cloudflare Worker serves a Vinext-built thread page at `/thread/` and the sa
 
 ## Enable comments on a blog
 
-1. Enable Discussions in the **public repository that publishes the blog**. Keep the default **General** category or choose an existing category that the app can post to.
-2. Install the service operator's GitHub App on that repository.
-3. In the Pages build, set `comments-origin` (or `SLUG_COMMENTS_ORIGIN`) to the service's HTTPS origin. Optionally set `discussion-category` (`SLUG_DISCUSSION_CATEGORY`) to a category slug such as `blog-comments`.
-4. Build and publish the Pages artifact. Set `comments: false` in a post’s YAML front matter to omit the iframe and link. The site-wide switch takes precedence.
+1. In your public blog repository, enable **Settings → General → Features → Discussions**.
+2. [Install Slug.md](https://github.com/apps/slug-md/installations/new) on that repository.
+
+The next Pages build checks `GET https://comments.slug.md/api/status/{owner}/{repo}?category=general`. To publish immediately, run **Actions → Publish blog → Run workflow**. Changes to the App installation do not trigger a deployment.
+
+Use `comments: false` in a post's front matter to omit its widget. For a self-hosted service, set `comments-origin` to its HTTPS origin and install its GitHub App. Override the default discussion category with `discussion-category`.
 
 ### How thread creation works
 

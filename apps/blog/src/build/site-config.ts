@@ -20,7 +20,7 @@ export interface RepoSiteConfig extends ContentSettings {
   baseUrl?: string
   license?: string
   licenseUrl?: string
-  comments?: boolean
+  comments?: boolean | 'auto'
   commentsOrigin?: string
   discussionCategory?: string
   commentsInputPosition?: CommentInputPosition
@@ -232,12 +232,26 @@ function parseConfigText(filename: string, rawText: string): unknown {
   return wrapped.data.matter ?? {}
 }
 
-export function loadRepositorySiteConfig(contentDir: string): {
+export interface SiteSettings {
   config: RepoSiteConfig
   diagnostics: BuildDiagnostic[]
   file?: string
   locate?: FieldLocator
-} {
+}
+
+export function loadRepositorySiteConfig(contentDir: string, inline?: string): SiteSettings {
+  const file = loadFileSettings(contentDir)
+  if (!inline?.trim()) return file
+  const input = parseSettings('Action config', () => inline)
+  const overrides = Object.fromEntries(Object.entries(input.config).filter(([, value]) => value !== undefined))
+  return {
+    ...input,
+    config: {...file.config, ...overrides},
+    diagnostics: [...file.diagnostics, ...input.diagnostics],
+  }
+}
+
+function loadFileSettings(contentDir: string): SiteSettings {
   const diagnostics: BuildDiagnostic[] = []
   if (!fs.existsSync(contentDir)) {
     return {config: {}, diagnostics}
@@ -297,10 +311,15 @@ export function loadRepositorySiteConfig(contentDir: string): {
     return {config: {}, diagnostics, file: filename}
   }
 
+  return parseSettings(filename, () => fs.readFileSync(realPath, 'utf-8'))
+}
+
+function parseSettings(filename: string, read: () => string): SiteSettings {
+  const diagnostics: BuildDiagnostic[] = []
   let rawText = ''
   let parsed: unknown
   try {
-    rawText = fs.readFileSync(realPath, 'utf-8')
+    rawText = read()
     parsed = parseConfigText(filename, rawText)
   } catch (err) {
     const loc = extractParseErrorLocation(err, rawText, filename.toLowerCase().endsWith('.json'))
@@ -459,7 +478,8 @@ export function loadRepositorySiteConfig(contentDir: string): {
       config.comments = obj.comments
     } else if (typeof obj.comments === 'string') {
       const trimmed = obj.comments.trim()
-      if (trimmed) {
+      if (trimmed === 'auto') config.comments = 'auto'
+      else if (trimmed) {
         config.comments = true
         config.commentsOrigin = config.commentsOrigin ?? trimmed
       }
@@ -480,13 +500,13 @@ export function loadRepositorySiteConfig(contentDir: string): {
           })
         }
       }
-      if (cObj.enabled !== undefined && typeof cObj.enabled !== 'boolean') {
+      if (cObj.enabled !== undefined && cObj.enabled !== 'auto' && typeof cObj.enabled !== 'boolean') {
         diagnostics.push({
           file: filename,
           ...locate('comments.enabled'),
           field: 'comments.enabled',
           code: 'INVALID_SITE_CONFIG',
-          message: '"comments.enabled" must be a boolean',
+          message: '"comments.enabled" must be a boolean or "auto"',
         })
       }
       if (cObj.origin !== undefined && cObj.origin !== null && typeof cObj.origin !== 'string') {
@@ -537,7 +557,8 @@ export function loadRepositorySiteConfig(contentDir: string): {
       const category = typeof cObj.category === 'string' ? cObj.category.trim() || undefined : undefined
       if (origin) config.commentsOrigin = config.commentsOrigin ?? origin
       if (category) config.discussionCategory = config.discussionCategory ?? category
-      config.comments = typeof cObj.enabled === 'boolean' ? cObj.enabled : Boolean(config.commentsOrigin)
+      if (typeof cObj.enabled === 'boolean' || cObj.enabled === 'auto') config.comments = cObj.enabled
+      else if (config.commentsOrigin) config.comments = true
     } else {
       diagnostics.push({
         file: filename,

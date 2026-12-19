@@ -1,3 +1,4 @@
+import {detectComments} from './detect-comments'
 import {githubContext} from './github-context'
 import {execFileSync} from 'node:child_process'
 import fs from 'node:fs'
@@ -61,7 +62,7 @@ export function resolveActionBuildConfig(env: Record<string, string | undefined>
 
   const resolvedContentDir = path.resolve(contentDir)
   const repo = repoName || path.basename(resolvedContentDir)
-  const repoSite = loadRepositorySiteConfig(resolvedContentDir)
+  const repoSite = loadRepositorySiteConfig(resolvedContentDir, env.SLUG_INLINE_CONFIG)
 
   const baseUrl =
     env.INPUT_BASE_URL?.trim() ||
@@ -75,6 +76,7 @@ export function resolveActionBuildConfig(env: Record<string, string | undefined>
   const hasExplicitDrafts = env.SLUG_DRAFTS !== undefined && env.SLUG_DRAFTS.trim() !== ''
 
   return {
+    siteSettings: repoSite,
     contentDir: resolvedContentDir,
     outputDir: path.resolve(outputDir),
     baseUrl,
@@ -100,7 +102,32 @@ export async function runActionBuild(
   options: BuildStaticSiteOptions = {},
 ): Promise<RunActionBuildResult> {
   const config = resolveActionBuildConfig(env)
+  const settings = config.siteSettings
+  if (settings && !settings.diagnostics.length) {
+    const decision = await detectComments(config, settings.config, env.SLUG_PUBLIC_BUILD === 'true')
+    config.comments = decision.enabled
+    if (decision.warning) console.warn('::warning title=Comments::' + decision.warning)
+  }
   const build = await buildStaticSite(config, options)
+  if (env.GITHUB_STEP_SUMMARY) {
+    const comments = build.model.site.comments ? 'Enabled' : 'Off'
+    const url = build.model.site.baseUrl.replaceAll(')', '%29')
+    fs.appendFileSync(
+      env.GITHUB_STEP_SUMMARY,
+      [
+        '## Slug build',
+        '',
+        '| Site | Posts | Comments |',
+        '| --- | --- | --- |',
+        `| [Open site](${url}) | ${build.summary.totalPosts} | ${comments} |`,
+        '',
+        env.SLUG_UPLOAD === 'false'
+          ? 'Build only. No deployment requested.'
+          : 'The site updates after the deployment job succeeds.',
+        '',
+      ].join('\n'),
+    )
+  }
   const outputs: ActionBuildOutputs = {
     path: build.summary.outputDir,
     base_url: build.model.site.baseUrl,

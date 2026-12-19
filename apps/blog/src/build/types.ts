@@ -1,3 +1,4 @@
+import type {SiteSettings} from './site-config'
 import type {ProjectEntry} from './projects'
 import type {Section, NavigationItem} from './sections'
 import type {CommentInputPosition, CommentSortOrder} from '@slug/contract'
@@ -208,6 +209,7 @@ export interface PublicationModel {
 }
 
 export interface BuildConfig {
+  siteSettings?: SiteSettings
   /** Accepted for compatibility with older build scripts. */
   repoId?: number
   contentDir: string

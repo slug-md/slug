@@ -848,3 +848,17 @@ it('honors the primary limit reset without conflating permission errors', async 
   expect(denied.status).toBe(502)
   expect(denied.headers.has('Retry-After')).toBe(false)
 })
+
+it('reports public readiness without creating a discussion or revealing private settings', async () => {
+  const read = (suffix = '') => worker.fetch(new Request(origin + '/api/status/octo/blog' + suffix), env)
+  expect(await (await read()).json()).toEqual({enabled: true})
+  expect(await (await read('?category=absent')).json()).toEqual({enabled: false, reason: 'category'})
+  expect((await read('?category=bad%20category')).status).toBe(400)
+  for (const flags of [{isPrivate: true}, {hasDiscussionsEnabled: false}]) {
+    github.graphql.mockResolvedValueOnce({repository: {databaseId: 1, hasDiscussionsEnabled: true, ...flags}})
+    expect(await (await read()).json()).toEqual({enabled: false})
+  }
+  github.graphql.mockRejectedValueOnce({status: 404})
+  expect(await (await read()).json()).toEqual({enabled: false})
+  expect(creates).toBe(0)
+})

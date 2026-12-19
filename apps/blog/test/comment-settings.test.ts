@@ -14,7 +14,6 @@ it('accepts a category without a numeric repository ID', () => {
   expect(commentSettings()).toMatchObject({discussionCategory: 'blog-comments', comments: true})
 })
 it.each([
-  [undefined, 'SLUG_COMMENTS_ORIGIN'],
   ['http://comments.example', 'SLUG_COMMENTS_ORIGIN'],
   ['https://comments.example/path', 'SLUG_COMMENTS_ORIGIN'],
 ])('rejects unusable comments configuration before compiling', async (commentsOrigin, error) => {

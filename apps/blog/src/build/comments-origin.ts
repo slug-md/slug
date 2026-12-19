@@ -1,6 +1,8 @@
 import { parsePagesBaseUrl } from '@slug/contract'
 import { isIP } from 'node:net'
 
+export const DEFAULT_COMMENTS_ORIGIN = 'https://comments.slug.md'
+
 export function resolveCommentsOrigin(raw = '', allowLoopback = false): string {
   const {hostname} = URL.parse(raw) ?? {hostname: ''}
   const host = hostname.toLowerCase().replace(/\.$/, '')

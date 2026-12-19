@@ -8,7 +8,7 @@ import {
   type FieldLocator,
   type NavigationDiagnosticHints,
 } from './sections'
-import {resolveCommentsOrigin} from './comments-origin'
+import {DEFAULT_COMMENTS_ORIGIN, resolveCommentsOrigin} from './comments-origin'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
@@ -153,7 +153,7 @@ export async function compilePublication(
   const diagnostics: BuildDiagnostic[] = []
 
   // 0. Load optional root slug.yml / slug.yaml / slug.json configuration
-  const repoSite = loadRepositorySiteConfig(config.contentDir)
+  const repoSite = config.siteSettings ?? loadRepositorySiteConfig(config.contentDir)
   diagnostics.push(...repoSite.diagnostics)
 
   // 1. Validate language tag, resolve conventional root defaults, validate timezone & Pages base URL
@@ -204,7 +204,8 @@ export async function compilePublication(
   const originFromRepoConfig = !config.commentsOrigin?.trim() && Boolean(repoSite.config.commentsOrigin)
   const categoryFromRepoConfig = !config.discussionCategory?.trim() && Boolean(repoSite.config.discussionCategory)
   const rawCommentsOrigin = config.commentsOrigin?.trim() || repoSite.config.commentsOrigin
-  const commentsEnabled = config.comments ?? repoSite.config.comments ?? Boolean(rawCommentsOrigin)
+  const mode = config.comments ?? repoSite.config.comments
+  const commentsEnabled = mode === true || (mode === undefined && Boolean(rawCommentsOrigin))
   const discussionCategory = config.discussionCategory?.trim() || repoSite.config.discussionCategory
   const commentsInputPosition = config.commentsInputPosition ?? repoSite.config.commentsInputPosition
   const commentsDefaultOrder = config.commentsDefaultOrder ?? repoSite.config.commentsDefaultOrder
@@ -213,7 +214,7 @@ export async function compilePublication(
   let commentsOrigin: string | undefined
   if (commentsEnabled) {
     try {
-      commentsOrigin = resolveCommentsOrigin(rawCommentsOrigin, allowLoopbackComments)
+      commentsOrigin = resolveCommentsOrigin(rawCommentsOrigin ?? DEFAULT_COMMENTS_ORIGIN, allowLoopbackComments)
     } catch (err) {
       const originLoc = originFromRepoConfig
         ? (repoSite.locate?.('comments.origin').line !== undefined
@@ -521,12 +522,20 @@ export async function compilePublication(
       navOrder.set(draft.discovered.identity.decodedPath.slice(parsedBase.decodedBasePath.length), order)
     }
   }
+  const unlistedRootPages = collectUnlistedRootPages(config.contentDir, effectiveContentSettings.pages)
   const navHints: NavigationDiagnosticHints = {
     file: repoSite.file,
     locate: repoSite.locate,
     draftPaths: draftNavPaths,
-    unlistedRootPages: collectUnlistedRootPages(config.contentDir, effectiveContentSettings.pages),
+    unlistedRootPages,
     navOrder,
+  }
+  for (const file of unlistedRootPages.values()) {
+    if (/^(readme|license|licence|contributing|security|code_of_conduct|changelog|agents|support|notice)\.md$/i.test(file)) continue
+    diagnostics.push({
+      file, severity: 'warning', code: 'UNPUBLISHED_MARKDOWN',
+      message: 'This file will not be published. Move it to posts/ or list it under pages in the site configuration.',
+    })
   }
   validateNavigationTargets(validNavPaths, repoSite.config.nav, diagnostics, navHints)
 

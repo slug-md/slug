@@ -12,6 +12,37 @@ Already have a repository? [Add the publishing workflow](#publish-an-existing-re
 
 [Comments](https://github.com/slug-md/template#enable-comments) are optional. Publishing works without installing a GitHub App.
 
+## Configure your blog
+
+The template works without a settings file. Add a `config` block to the Slug step in `.github/workflows/publish.yml` to customize the site. This example assumes `about.md` and a post exist.
+
+```yaml
+- uses: slug-md/slug@v0.2.0
+  with:
+    config: |
+      lang: en
+      timezone: Asia/Shanghai
+      pages: [about.md]
+      nav: [/, /posts, /about]
+      comments: auto
+```
+
+The block accepts the same YAML as [slug.yml](slug.schema.json). Individual Action inputs override inline settings. Inline settings override matching file settings, including whole lists such as `pages` and `nav`. Local commands read the file only. Use a file when you want local previews to share your settings.
+
+### Comments
+
+Enable Discussions and [install Slug.md](https://github.com/apps/slug-md/installations/new) on your blog repository. On the next public Pages build, the Action sends the repository name and category to `comments.slug.md` to check availability. Run the workflow manually to refresh immediately. The default category is `general`.
+
+- `comments: auto` is the default. A missing installation or disabled Discussions leaves comments off.
+- `comments: true` requests hosted comments and warns about missing setup. For a custom service, specify its origin instead.
+- `comments: false` skips the check and disables the widget. Set this in post front matter to disable one post.
+
+A missing category or service outage produces a warning and the blog still publishes. Automatic checks are skipped for local development, private repositories and builds with `upload: false`. No GitHub token is sent to the comments service.
+
+### Publishing checks
+
+For deployment, grant the build job `pages: read` and choose **GitHub Actions** under **Settings → Pages → Source**. Slug stops if branch publishing could overwrite the deployment. A build summary lists the site link, post count and comments status. A warning identifies unlisted root Markdown files such as `Example GFM.md`; move them into `posts/` or register them under `pages`.
+
 ## Try the generator
 
 From the workspace root, use pnpm 12.26.0 and run the following commands.
@@ -224,7 +255,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: slug-md/slug@v0.1.1
+      - uses: slug-md/slug@v0.2.0
         # Optional inputs (or configure in slug.yml):
         # with:
         #   lang: zh-CN

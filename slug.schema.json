@@ -62,22 +62,22 @@
       "description": "Optional license URL override (prefer 'license.url' when configuring license as an object)."
     },
     "comments": {
-      "description": "Enable/disable embedded GitHub Discussions comments, set the hosted service HTTPS origin directly, or configure full widget settings.",
+      "description": "Use auto (default), true, false, a custom origin or widget settings.",
       "oneOf": [
         {
           "type": "boolean"
         },
         {
           "type": "string",
-          "description": "Public HTTPS origin of the hosted Slug comments service."
+          "description": "auto or a public HTTPS origin of the hosted Slug comments service."
         },
         {
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "enabled": {
-              "type": "boolean",
-              "description": "Explicitly enable or disable comments. Defaults to true when origin is set."
+              "enum": [true, false, "auto"],
+              "description": "Check Slug.md automatically or explicitly enable or disable comments."
             },
             "origin": {
               "type": "string",
