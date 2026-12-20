@@ -22,7 +22,7 @@ const RESERVED_EXACT_OUTPUT_PATHS = new Set([
   COMMENTS_MANIFEST.toLowerCase(),
 ])
 
-const RESERVED_TOP_SEGMENTS = new Set(['_next', 'assets'])
+const RESERVED_TOP_SEGMENTS = new Set(['_next', 'assets', '__slug_search', '__slug_assets'])
 
 export function resolveAliasTarget(
   rawAlias: string,

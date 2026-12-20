@@ -183,6 +183,10 @@ export interface ProfileReadmeRecord {
 
 export type PageRecord = {
   sectionIndex?: boolean
+  generated?: boolean
+  sitemapModifiedAt?: string
+  /** Decoded, site-relative folder containing this tree source. */
+  tree?: {directory: string; order?: number; searchText: string}
   projects?: ProjectEntry[]
   project?: ProjectEntry
   headingOnly?: boolean

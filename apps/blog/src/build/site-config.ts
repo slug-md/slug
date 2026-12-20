@@ -25,7 +25,6 @@ export interface RepoSiteConfig extends ContentSettings {
   discussionCategory?: string
   commentsInputPosition?: CommentInputPosition
   commentsDefaultOrder?: CommentSortOrder
-  drafts?: boolean
 }
 
 const BCP47_ASCII_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/
@@ -46,7 +45,6 @@ const TOP_LEVEL_ALLOWED_KEYS = [
   'comments',
   'commentsOrigin',
   'discussionCategory',
-  'drafts',
 ] as const
 
 const TOP_LEVEL_KEY_HINTS: Readonly<Record<string, string>> = {
@@ -354,6 +352,16 @@ function parseSettings(filename: string, read: () => string): SiteSettings {
 
   for (const key of Object.keys(obj)) {
     if (!allowedKeys.has(key)) {
+      if (key === 'drafts') {
+        diagnostics.push({
+          file: filename,
+          ...locate(key),
+          field: key,
+          code: 'INVALID_SITE_CONFIG',
+          message: 'Remove "drafts" from site settings. Use --drafts locally or the Action inputs drafts: true and upload: false.',
+        })
+        continue
+      }
       const suggestion = suggestClosestKey(key, TOP_LEVEL_ALLOWED_KEYS, TOP_LEVEL_KEY_HINTS)
       const hint = suggestion ? `. Did you mean "${suggestion}"?` : ''
       diagnostics.push({
@@ -404,20 +412,6 @@ function parseSettings(filename: string, read: () => string): SiteSettings {
   config.licenseUrl = readOptionalString('licenseUrl')
   config.commentsOrigin = readOptionalString('commentsOrigin')
   config.discussionCategory = readOptionalString('discussionCategory')
-
-  if (obj.drafts !== undefined && obj.drafts !== null) {
-    if (typeof obj.drafts !== 'boolean') {
-      diagnostics.push({
-        file: filename,
-        ...locate('drafts'),
-        field: 'drafts',
-        code: 'INVALID_SITE_CONFIG',
-        message: '"drafts" must be a boolean (true or false)',
-      })
-    } else {
-      config.drafts = obj.drafts
-    }
-  }
 
   if (obj.license !== undefined && obj.license !== null) {
     if (typeof obj.license === 'string') {

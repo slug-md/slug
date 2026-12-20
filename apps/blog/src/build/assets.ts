@@ -16,6 +16,7 @@ export function publicationAssetOutputPath(sourceRelPosix: string): string {
 
 export interface ResolveLocalAssetsOptions {
   articleRoutes?: ReadonlyMap<string, string>
+  pagePaths?: ReadonlySet<string>
   contentDirReal: string
   encodedBasePath: string
   runtimeBasePath?: string
@@ -266,6 +267,7 @@ export function rehypeResolveLocalAssets(options: ResolveLocalAssetsOptions) {
         const trimmedHref = href.trim()
         if (options.articleRoutes && !EXTERNAL_OR_SPECIAL_SCHEME_RE.test(trimmedHref)) {
           const {pathPart, suffix} = splitUrlSuffix(trimmedHref)
+          if (!pathPart) return
           try {
             const source = path.posix.resolve('/', path.posix.dirname(file.path), decodeURIComponent(pathPart)).slice(1)
             const route = options.articleRoutes.get(source.normalize('NFC'))
@@ -273,10 +275,20 @@ export function rehypeResolveLocalAssets(options: ResolveLocalAssetsOptions) {
               node.properties.href = route + suffix
               return
             }
+            // A clean tree URL can share the document's asset directory.
+            // Resolve published pages before checking for a physical attachment.
+            if (options.pagePaths && options.bundleDirReal) {
+              const encoded = '/' + source.normalize('NFC').split('/').map(encodePathSegment).join('/')
+              const target = options.encodedBasePath + encoded
+              if (options.pagePaths.has(target)) {
+                node.properties.href = target + (pathPart.endsWith('/') ? '/' : '') + suffix
+                return
+              }
+            }
           } catch {
             // The asset resolver below reports malformed escapes with source positions.
           }
-          if (/\.md$/i.test(pathPart) && !pathPart.startsWith('/')) {
+          if (/\.md$/i.test(pathPart)) {
             unresolvedMarkdownLinks.add(trimmedHref)
           }
         }

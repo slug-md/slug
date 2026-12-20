@@ -4,7 +4,15 @@ import {BookIcon, LogIcon} from '@primer/octicons-react'
 import {Avatar, UnderlineNav} from '@primer/react'
 import NextLink from 'next/link'
 import {usePathname} from 'next/navigation'
-import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+} from 'react'
 import {normalizeNavRoute} from '../lib/href'
 import {ThemeToggle} from './ThemeToggle'
 import styles from './NavigationBar.module.css'
@@ -16,6 +24,15 @@ export interface NavigationBarProps {
   authorName: string
   avatarUrl: string
 }
+
+/**
+ * Difference between expanded theme artwork spacer (`var(--nav-theme-offset) + 140px`)
+ * and compact theme button spacer (`var(--nav-theme-offset) + 40px`) on desktop.
+ */
+const EXPANDED_THEME_EXTRA_PX = 100
+const NAV_FIT_SAFETY_BUFFER_PX = 4
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
 function subscribeMobile(onStoreChange: () => void): () => void {
   const mq = window.matchMedia('(max-width: 767px)')
@@ -41,7 +58,67 @@ export function NavigationBar({encodedBasePath, exportAliases, items, authorName
   const isMobile = useSyncExternalStore(subscribeMobile, getMobileSnapshot, getMobileServerSnapshot)
   const [isStuck, setIsStuck] = useState(false)
   const [showCompactIdentity, setShowCompactIdentity] = useState(false)
+  const [compactForSpace, setCompactForSpace] = useState(false)
+  const [allTabsFit, setAllTabsFit] = useState(false)
+  const rootRef = useRef<HTMLDivElement | null>(null)
   const navSlotRef = useRef<HTMLDivElement | null>(null)
+
+  const evaluateCompactSpace = useCallback(() => {
+    const rootEl = rootRef.current
+    const container = navSlotRef.current
+    if (!rootEl || !container) return
+
+    const nav = container.querySelector<HTMLElement>('nav[aria-label="Primary"]')
+    const list = nav?.querySelector<HTMLElement>('ul')
+    if (!nav || !list) return
+
+    const tabItems = Array.from(list.querySelectorAll<HTMLElement>(':scope > li:not([role="presentation"])'))
+    if (tabItems.length === 0) {
+      setCompactForSpace(false)
+      setAllTabsFit(true)
+      return
+    }
+
+    const currentNavWidth = nav.getBoundingClientRect().width
+    if (currentNavWidth <= 0) return
+
+    const gap = Number.parseFloat(getComputedStyle(list).columnGap) || 0
+    const tabsNaturalWidth =
+      tabItems.reduce((sum, item) => sum + item.getBoundingClientRect().width, 0) +
+      Math.max(0, tabItems.length - 1) * gap
+    const requiredWidth = tabsNaturalWidth + NAV_FIT_SAFETY_BUFFER_PX
+
+    setAllTabsFit(prev => {
+      const fitsCurrent = requiredWidth <= currentNavWidth
+      return prev === fitsCurrent ? prev : fitsCurrent
+    })
+
+    if (getMobileSnapshot()) return
+
+    const domIsCompact = rootEl.getAttribute('data-theme-compact') === 'true'
+    const expandedNavWidth = domIsCompact ? currentNavWidth - EXPANDED_THEME_EXTRA_PX : currentNavWidth
+    const shouldCompact = requiredWidth > expandedNavWidth
+
+    setCompactForSpace(prev => (prev === shouldCompact ? prev : shouldCompact))
+  }, [])
+
+  // Collapse the decorative theme SVG into a compact button before UnderlineNav tabs overflow into "More"
+  useIsomorphicLayoutEffect(() => {
+    evaluateCompactSpace()
+
+    const container = navSlotRef.current
+    const nav = container?.querySelector<HTMLElement>('nav[aria-label="Primary"]')
+    const list = nav?.querySelector<HTMLElement>('ul')
+    if (!nav || typeof ResizeObserver === 'undefined') return
+
+    const observer = new ResizeObserver(() => {
+      evaluateCompactSpace()
+    })
+    observer.observe(nav)
+    if (list) observer.observe(list)
+
+    return () => observer.disconnect()
+  }, [evaluateCompactSpace, isMobile, items])
 
   // Track sticky threshold and large-avatar scroll visibility on desktop
   useEffect(() => {
@@ -123,10 +200,15 @@ export function NavigationBar({encodedBasePath, exportAliases, items, authorName
 
   const navStuck = isStuck && !isMobile
   const compactIdentityVisible = navStuck && showCompactIdentity
-  const compactTheme = isMobile || navStuck
+  const compactTheme = isMobile || navStuck || compactForSpace
 
   return (
-    <div className={styles.root} data-nav-stuck={navStuck ? 'true' : 'false'}>
+    <div
+      className={styles.root}
+      data-nav-stuck={navStuck ? 'true' : 'false'}
+      data-theme-compact={compactTheme ? 'true' : 'false'}
+      ref={rootRef}
+    >
       {compactIdentityVisible && (
         <NextLink className={styles.compactIdentity} data-compact-identity="true" href="/">
           {avatarUrl ? (
@@ -141,7 +223,12 @@ export function NavigationBar({encodedBasePath, exportAliases, items, authorName
       )}
 
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
-      <div className={styles.tabsHost} onKeyDown={handleNavKeyDown} ref={navSlotRef}>
+      <div
+        className={styles.tabsHost}
+        data-nav-all-fit={allTabsFit ? 'true' : 'false'}
+        onKeyDown={handleNavKeyDown}
+        ref={navSlotRef}
+      >
         <UnderlineNav aria-label="Primary" className={styles.tabs} variant="flush">
           {items.map(item => (
             <UnderlineNav.Item

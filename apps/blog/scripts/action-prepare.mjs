@@ -55,6 +55,12 @@ export function hashFileSha256(filePath) {
   return crypto.createHash('sha256').update(bytes).digest('hex')
 }
 
+export function assertDraftPolicy(drafts, upload) {
+  if (drafts && upload) {
+    throw new Error('Draft previews cannot be uploaded to Pages. Set upload: false for a preview or remove drafts: true.')
+  }
+}
+
 export function prepareActionEnvironment(env = process.env) {
   const actionRoot = path.resolve(env.GITHUB_ACTION_PATH?.trim() || DEFAULT_ACTION_ROOT)
   const workspaceDir = path.resolve(env.GITHUB_WORKSPACE?.trim() || process.cwd())
@@ -67,6 +73,8 @@ export function prepareActionEnvironment(env = process.env) {
   const hasExplicitDrafts =
     env.INPUT_DRAFTS !== undefined && env.INPUT_DRAFTS !== null && String(env.INPUT_DRAFTS).trim() !== ''
   const drafts = hasExplicitDrafts ? (parseActionBoolean(env.INPUT_DRAFTS, false, 'drafts') ? 'true' : 'false') : ''
+
+  assertDraftPolicy(drafts === 'true', upload)
 
   const rawContentDir = env.INPUT_CONTENT_DIR?.trim() || ''
   const contentDir = rawContentDir ? path.resolve(workspaceDir, rawContentDir) : workspaceDir

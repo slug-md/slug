@@ -15,6 +15,15 @@ export interface SiteMessages {
     busy: string
     avatarAlt: (authorName: string) => string
   }
+  search: {
+    label: (title: string) => string
+    count: (n: number) => string
+    loading: string
+    error: string
+    retry: string
+    more: string
+  }
+  tree: {contents: string; breadcrumbs: string; previous: string; next: string}
   toc: {
     heading: string
     ariaLabel: string
@@ -96,6 +105,15 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       busy: 'Busy',
       avatarAlt: name => `${name}'s avatar`,
     },
+    search: {
+      label: title => 'Search ' + title,
+      count: n => (n === 1 ? '1 result' : n + ' results'),
+      loading: 'Searching…',
+      error: 'Search unavailable.',
+      retry: 'Retry',
+      more: 'Show more',
+    },
+    tree: {contents: 'Contents', breadcrumbs: 'Breadcrumbs', previous: 'Previous', next: 'Next'},
     toc: {
       heading: 'On this page',
       ariaLabel: 'Table of contents',
@@ -130,8 +148,7 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
         `${count === 0 ? 'No posts' : count === 1 ? '1 post' : `${count} posts`} on ${date}`,
       earlierIn: month => `Earlier in ${month}`,
       filteredToDate: date => `Filtered archive to ${date} and earlier.`,
-      filteredToYear: (year, count) =>
-        `Filtered archive to year ${year}: ${count} ${count === 1 ? 'post' : 'posts'}.`,
+      filteredToYear: (year, count) => `Filtered archive to year ${year}: ${count} ${count === 1 ? 'post' : 'posts'}.`,
       showingAll: count => `Showing all ${count} ${count === 1 ? 'post' : 'posts'}.`,
       calendarAriaLabel: 'Publishing activity calendar',
       yearFilterAriaLabel: 'Filter archive by year',
@@ -160,6 +177,15 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       busy: '忙碌',
       avatarAlt: name => `${name} 的头像`,
     },
+    search: {
+      label: title => '搜索' + title,
+      count: n => n + ' 条结果',
+      loading: '正在搜索…',
+      error: '搜索暂时不可用。',
+      retry: '重试',
+      more: '显示更多',
+    },
+    tree: {contents: '目录', breadcrumbs: '面包屑导航', previous: '上一篇', next: '下一篇'},
     toc: {
       heading: '目录',
       ariaLabel: '文章目录',
@@ -222,6 +248,15 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       busy: '忙碌',
       avatarAlt: name => `${name} 的頭像`,
     },
+    search: {
+      label: title => '搜尋' + title,
+      count: n => n + ' 筆結果',
+      loading: '搜尋中…',
+      error: '搜尋暫時無法使用。',
+      retry: '重試',
+      more: '顯示更多',
+    },
+    tree: {contents: '目錄', breadcrumbs: '麵包屑導覽', previous: '上一篇', next: '下一篇'},
     toc: {
       heading: '目錄',
       ariaLabel: '文章目錄',
@@ -284,6 +319,15 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       busy: '取り込み中',
       avatarAlt: name => `${name} のアバター`,
     },
+    search: {
+      label: title => '検索 · ' + title,
+      count: n => n + ' 件',
+      loading: '検索中…',
+      error: '検索できません。',
+      retry: '再試行',
+      more: 'もっと見る',
+    },
+    tree: {contents: '目次', breadcrumbs: 'パンくずリスト', previous: '前へ', next: '次へ'},
     toc: {
       heading: '目次',
       ariaLabel: '目次',
@@ -346,6 +390,15 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       busy: '바쁨',
       avatarAlt: name => `${name}의 아바타`,
     },
+    search: {
+      label: title => '검색 · ' + title,
+      count: n => n + '개 결과',
+      loading: '검색 중…',
+      error: '검색할 수 없습니다.',
+      retry: '다시 시도',
+      more: '더 보기',
+    },
+    tree: {contents: '목차', breadcrumbs: '탐색 경로', previous: '이전', next: '다음'},
     toc: {
       heading: '목차',
       ariaLabel: '목차',
@@ -408,6 +461,15 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       busy: 'Occupé',
       avatarAlt: name => `Avatar de ${name}`,
     },
+    search: {
+      label: title => 'Rechercher dans ' + title,
+      count: n => (n === 1 ? '1 résultat' : n + ' résultats'),
+      loading: 'Recherche…',
+      error: 'Recherche indisponible.',
+      retry: 'Réessayer',
+      more: 'Afficher plus',
+    },
+    tree: {contents: 'Sommaire', breadcrumbs: 'Fil d’Ariane', previous: 'Précédent', next: 'Suivant'},
     toc: {
       heading: 'Sur cette page',
       ariaLabel: 'Table des matières',
@@ -472,6 +534,15 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       busy: 'Beschäftigt',
       avatarAlt: name => `Avatar von ${name}`,
     },
+    search: {
+      label: title => 'Suche in ' + title,
+      count: n => n + ' Treffer',
+      loading: 'Suche läuft…',
+      error: 'Suche nicht verfügbar.',
+      retry: 'Erneut versuchen',
+      more: 'Mehr anzeigen',
+    },
+    tree: {contents: 'Inhalt', breadcrumbs: 'Brotkrumennavigation', previous: 'Zurück', next: 'Weiter'},
     toc: {
       heading: 'Auf dieser Seite',
       ariaLabel: 'Inhaltsverzeichnis',
@@ -536,6 +607,15 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       busy: 'Ocupado',
       avatarAlt: name => `Avatar de ${name}`,
     },
+    search: {
+      label: title => 'Buscar en ' + title,
+      count: n => (n === 1 ? '1 resultado' : n + ' resultados'),
+      loading: 'Buscando…',
+      error: 'Búsqueda no disponible.',
+      retry: 'Reintentar',
+      more: 'Mostrar más',
+    },
+    tree: {contents: 'Contenido', breadcrumbs: 'Ruta de navegación', previous: 'Anterior', next: 'Siguiente'},
     toc: {
       heading: 'En esta página',
       ariaLabel: 'Tabla de contenidos',

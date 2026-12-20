@@ -57,12 +57,15 @@ export function generateSitemapXml(params: {
     entries.push({loc: article.canonicalUrl, lastmod: article.modifiedAt})
   }
 
-  for (const page of params.pages ?? []) if (!page.sectionIndex) entries.push({loc: page.canonicalUrl})
+  for (const page of params.pages ?? []) {
+    if (!page.sectionIndex) entries.push({loc: page.canonicalUrl, lastmod: page.sitemapModifiedAt})
+    else if (page.sitemapModifiedAt) latestBySection.set(page.section, page.sitemapModifiedAt)
+  }
   for (const section of params.sections ?? []) {
     if (section.name !== ARTICLE_ROUTE_SEGMENT)
       entries.push({
         loc: site.baseUrl + '/' + encodePathSegment(section.name) + '/',
-        lastmod: section.kind === 'posts' ? (latestBySection.get(section.name) ?? commitInstant) : undefined,
+        lastmod: latestBySection.get(section.name) ?? (section.kind === 'posts' ? commitInstant : undefined),
       })
   }
   const urlNodes = entries.map(entry =>

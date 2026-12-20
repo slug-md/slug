@@ -1,0 +1,113 @@
+.page,
+.menu {
+  overflow-wrap: anywhere;
+}
+
+.menu {
+  margin-block-start: var(--base-size-16);
+  max-block-size: 55dvh;
+  overflow: auto;
+}
+
+.branches,
+.children {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.branches {
+  margin-inline-start: var(--base-size-8);
+  padding-inline-start: var(--base-size-12);
+  border-inline-start: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.branchLink {
+  display: inline-block;
+  padding: var(--base-size-8);
+  border-radius: var(--borderRadius-medium);
+  color: var(--fgColor-default);
+  max-inline-size: calc(100% - var(--base-size-20));
+  vertical-align: top;
+}
+
+.summary {
+  cursor: pointer;
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.summary::marker {
+  color: var(--fgColor-muted);
+}
+
+.branchLink:hover,
+.childLink:hover {
+  background-color: var(--bgColor-muted);
+}
+
+.branchLink[aria-current='page'] {
+  color: var(--fgColor-accent);
+  background-color: var(--bgColor-accent-muted);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.mobile,
+.children {
+  margin-block-end: var(--base-size-16);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.mobile {
+  padding: var(--base-size-12) var(--base-size-16);
+  background-color: var(--bgColor-muted);
+}
+
+@media (min-width: 768px) {
+  .mobile {
+    display: none;
+  }
+}
+
+.crumbs,
+.pager {
+  display: flex;
+  gap: var(--base-size-8);
+}
+
+.crumbs {
+  flex-wrap: wrap;
+  margin-block-end: var(--base-size-16);
+  color: var(--fgColor-muted);
+}
+
+.child + .child {
+  border-block-start: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.childLink {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  padding: var(--base-size-12) var(--base-size-16);
+}
+
+.icon {
+  flex-shrink: 0;
+  color: var(--fgColor-muted);
+}
+
+.pagerLink {
+  max-inline-size: 48%;
+}
+
+.direction {
+  display: block;
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+}
+
+.pagerLink[rel='next'] {
+  margin-inline-start: auto;
+  text-align: end;
+}

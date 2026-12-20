@@ -1,3 +1,4 @@
+import {TreePage} from '../../src/components/TreePage'
 import {HomeContent} from '../../src/components/HomeContent'
 import {Listing, ProjectLinks} from '../../src/components/Listing'
 import type {ArticleRecord, PageRecord} from '../../src/build/types'
@@ -100,6 +101,8 @@ export default async function PublicationPage({params}: PageProps) {
         <HomeContent publication={publication} />
       </BlogShellBody>
     )
+  const page: PageRecord | undefined = 'section' in entry ? entry.index : entry.article
+  if (page?.tree) return <TreePage page={page} publication={publication} />
   if ('section' in entry || ('projects' in entry.article && entry.article.projects)) {
     const intro: PageRecord | undefined = 'section' in entry ? entry.index : entry.article
     const title = intro?.title ?? ('section' in entry ? entry.section.title : getMessages(siteLang).nav.projects)

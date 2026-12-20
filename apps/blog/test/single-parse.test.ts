@@ -65,6 +65,21 @@ afterEach(() => {
 })
 
 describe('Single-parse regression guarantees', () => {
+  it('collects searchable tree prose during the normal Markdown pass', async () => {
+    const dir = makeTempDir('slug-tree-parse-')
+    fs.mkdirSync(path.join(dir, 'docs'))
+    fs.writeFileSync(path.join(dir, 'slug.yml'), 'sections: {docs: tree}')
+    fs.writeFileSync(path.join(dir, 'docs/index.md'), '# Manual')
+    fs.writeFileSync(path.join(dir, 'docs/entry.md'), '# Guide\n\nSearchable prose')
+    fs.writeFileSync(path.join(dir, 'docs/hidden.md'), '---\ndraft: true\n---\nPrivate')
+    const {model} = await compilePublication({
+      contentDir: dir, outputDir: path.join(dir, 'out'), baseUrl: 'https://octo.github.io',
+      owner: 'octo', repo: 'octo.github.io', sha: 'HEAD', timezone: 'UTC',
+    }, {rawProfileFixture: MINIMAL_PROFILE})
+    expect(model.pages.find(page => page.stem === 'entry')?.tree?.searchText).toContain('Searchable prose')
+    expect(parseCounter.count).toBe(2)
+  })
+
   it('never invokes remark-parse during frontmatter extraction', () => {
     const samples = [
       '---\ntitle: Hello\npublished: 2024-05-01\n---\n# Hello\n',

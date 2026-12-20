@@ -4,7 +4,7 @@ import {Avatar} from '@primer/react'
 import Link from 'next/link'
 import type {ReactNode} from 'react'
 import type {ProfileStatusRecord, PublicationModel} from '../build/types'
-import {exportSection, exportSlug} from '../lib/export-slug'
+import {documentRoute, exportSection} from '../lib/export-slug'
 import {getMessages} from '../lib/i18n'
 import {NavigationBar} from './NavigationBar'
 import {OctofaceIcon} from './OctofaceIcon'
@@ -54,11 +54,9 @@ function buildExportAliases(publication: PublicationModel): Record<string, strin
     }
   }
   for (const doc of [...publication.articles, ...publication.pages.filter(p => !p.sectionIndex)]) {
-    const canonical = doc.encodedPath.slice(publication.site.encodedBasePath.length)
+    const canonical = doc.encodedPath.slice(publication.site.encodedBasePath.length).replace(/\/$/, '')
     if (!navPaths.has(canonical)) continue
-    const exportedLeaf = exportSlug(doc)
-    const exportedFolder = doc.section ? exportSection(doc.section) : ''
-    const exportedPath = '/' + [exportedFolder, exportedLeaf].filter(Boolean).join('/')
+    const exportedPath = '/' + documentRoute(doc, true).join('/')
     if (exportedPath !== canonical) {
       aliases[exportedPath] = canonical
     }

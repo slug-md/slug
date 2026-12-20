@@ -1,5 +1,5 @@
 import {decodePathSegmentStrict} from '@slug/contract'
-import {exportSlug, exportSection} from './export-slug'
+import {documentRoute, exportSection} from './export-slug'
 import fs from 'node:fs'
 import path from 'node:path'
 import type {PublicationModel} from '../build/types'
@@ -97,7 +97,7 @@ function buildRoutes(model: PublicationModel) {
     {route: [], home: true},
     ...model.sections.map(section => ({route: [folder(section.name)], section, index: indexes.get(section.name)})),
     ...[...model.articles, ...model.pages.filter(page => !page.sectionIndex)].map(article => ({
-      route: [folder(article.section), exporting ? exportSlug(article) : article.stem].filter(Boolean),
+      route: documentRoute(article, exporting),
       article,
     })),
   ]

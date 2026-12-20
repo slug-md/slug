@@ -41,7 +41,10 @@ afterEach(() => {
 describe('Site settings, slug.yml, CNAME, LICENSE detection, aliases, sitemap & full-HTML Atom', () => {
   it('loads slug.yml, auto-detects CNAME and Creative Commons LICENSE, compiles drafts/lang/toc:false/aliases, and emits sitemap.xml + Atom HTML', async () => {
     const contentDir = makeTempDir('slug-settings-content-')
-    const outDir = makeTempDir('slug-settings-out-')
+    const publicDir = path.join(makeTempDir('slug-settings-out-'), 'pages')
+    const outDir = publicDir + '-drafts'
+    fs.mkdirSync(publicDir)
+    fs.writeFileSync(path.join(publicDir, 'index.html'), 'Live site')
     fs.mkdirSync(path.join(contentDir, 'posts'), {recursive: true})
 
     fs.writeFileSync(path.join(contentDir, 'CNAME'), 'notes.example.org\n')
@@ -55,7 +58,6 @@ describe('Site settings, slug.yml, CNAME, LICENSE detection, aliases, sitemap & 
         'title: "Octo 笔记"',
         'lang: zh-cn',
         'timezone: "+08:00"',
-        'drafts: true',
         'comments:',
         '  origin: https://comments.example.org',
         '  category: blog-comments',
@@ -95,14 +97,15 @@ describe('Site settings, slug.yml, CNAME, LICENSE detection, aliases, sitemap & 
         '---',
         '# Japanese Draft Note',
         '',
-        'Draft body previewed via drafts: true.',
+        'Draft body previewed explicitly.',
       ].join('\n'),
     )
 
     const result = await buildStaticSite(
       {
         contentDir,
-        outputDir: outDir,
+        outputDir: publicDir,
+        drafts: true,
         owner: 'octo',
         repo: 'octo.github.io',
         sha: 'HEAD',
@@ -123,7 +126,9 @@ describe('Site settings, slug.yml, CNAME, LICENSE detection, aliases, sitemap & 
       url: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
     })
 
-    // Both published post and draft post are compiled because slug.yml has `drafts: true`
+    expect(result.summary.outputDir).toBe(outDir)
+    expect(fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8')).toBe('Live site')
+    expect(fs.readdirSync(publicDir)).toEqual(['index.html'])
     expect(result.model.articles).toHaveLength(2)
     const migrated = result.model.articles.find(a => a.stem === 'migrated-post')!
     expect(migrated.toc).toBeUndefined()
@@ -136,6 +141,10 @@ describe('Site settings, slug.yml, CNAME, LICENSE detection, aliases, sitemap & 
 
     const draftHtml = fs.readFileSync(path.join(outDir, 'posts', 'preview-draft.html'), 'utf-8')
     expect(draftHtml).toContain('lang="ja"')
+    expect(draftHtml).not.toContain('https://comments.example.org/thread/')
+    expect(migratedHtml).toContain('https://comments.example.org/thread/')
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'comments.json'), 'utf8'))
+    expect(Object.keys(manifest.articles)).toEqual(['/posts/migrated-post'])
 
     // Check generated static HTML alias redirects
     for (const relAlias of ['2024/05/old-link.html', 'legacy-dir/index.html', 'posts/former-slug.html']) {

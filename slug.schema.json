@@ -28,10 +28,6 @@
       "type": "string",
       "description": "Public HTTPS site URL override (e.g. 'https://example.com' or 'https://octo.github.io/journal')."
     },
-    "drafts": {
-      "type": "boolean",
-      "description": "Compile draft documents (draft: true) for local or pull-request preview validation. Defaults to false."
-    },
     "license": {
       "description": "SPDX license ID (e.g. 'CC-BY-NC-SA-4.0'), custom label string, or { name, url } object.",
       "oneOf": [
@@ -111,7 +107,7 @@
     },
     "sections": {
       "type": "object",
-      "description": "Additional top-level content folders to publish as chronological post archives or curated project sections. Omit to auto-discover conventional notes/ and projects/ folders alongside posts/.",
+      "description": "Additional top-level content folders to publish as chronological post archives, curated project sections or recursive document trees. Omit to auto-discover conventional notes/ and projects/ folders alongside posts/.",
       "additionalProperties": {
         "oneOf": [
           {
@@ -120,8 +116,8 @@
           },
           {
             "type": "string",
-            "enum": ["posts", "projects"],
-            "description": "Shorthand section kind ('posts' or 'projects')."
+            "enum": ["posts", "projects", "tree"],
+            "description": "Shorthand section kind ('posts', 'projects' or 'tree')."
           },
           {
             "type": "object",
@@ -129,9 +125,9 @@
             "properties": {
               "kind": {
                 "type": "string",
-                "enum": ["posts", "projects"],
+                "enum": ["posts", "projects", "tree"],
                 "default": "posts",
-                "description": "Section kind: 'posts' for dated chronological archives, or 'projects' for undated project portfolios/case studies."
+                "description": "Section kind: 'posts' for dated chronological archives, 'projects' for undated project portfolios, or 'tree' for recursive Markdown folders with optional index.md introductions."
               },
               "title": {
                 "type": "string",

@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import {treeSearchFiles} from '../src/build/tree-search'
 import {publicationAssetOutputPath} from '../src/build/assets'
 import type {PublicationModel} from '../src/build/types'
 
@@ -16,7 +17,7 @@ export function copyPublicationAssets(model: PublicationModel, contentDir: strin
 
   for (const article of [...model.articles, ...model.pages]) {
     for (const a of article.assets) referencedAssets.add(a)
-    if (isBundleSourcePath(article.sourcePath)) {
+    if (('tree' in article && article.tree) || isBundleSourcePath(article.sourcePath)) {
       const bundleAbs = path.dirname(path.join(contentDirReal, ...article.sourcePath.split('/')))
       try {
         allowedRoots.push(fs.realpathSync(bundleAbs))
@@ -38,5 +39,10 @@ export function copyPublicationAssets(model: PublicationModel, contentDir: strin
     fs.copyFileSync(srcPath, destPath)
   }
 
+  for (const {file, json} of treeSearchFiles(model)) {
+    const target = path.join(destination, file)
+    fs.mkdirSync(path.dirname(target), {recursive: true})
+    fs.writeFileSync(target, json)
+  }
   return referencedAssets.size
 }

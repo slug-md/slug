@@ -1,5 +1,5 @@
 import {copyPublicationAssets} from './copy-assets'
-import {exportSlug, exportSection} from '../src/lib/export-slug'
+import {documentRoute, exportSlug, exportSection} from '../src/lib/export-slug'
 import fs from 'node:fs'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -9,7 +9,10 @@ import {generateSitemapXml} from '../src/build/sitemap'
 import type {PageRecord, PublicationModel} from '../src/build/types'
 import {verifyPagesArtifact} from '../src/build/verify-artifact'
 
+const DRAFT_MARKER = '.slug-draft-preview'
+
 export interface AssemblePagesInput {
+  draftPreview?: boolean
   appRoot: string
   viteOutputDir?: string
   contentDir: string
@@ -40,26 +43,37 @@ export function assertSafeOutputDirectory({
   outputDir,
   contentDir,
   appRoot,
-}: Pick<AssemblePagesInput, 'outputDir' | 'contentDir' | 'appRoot'>) {
+  draftPreview,
+}: Pick<AssemblePagesInput, 'outputDir' | 'contentDir' | 'appRoot' | 'draftPreview'>) {
   const output = path.resolve(outputDir)
   const stat = fs.lstatSync(output, {throwIfNoEntry: false})
   if (!stat) return
   const unsafe = new Error('Unsafe output directory: ' + output + '. Choose a separate directory for the Pages artifact.')
   if (!stat.isDirectory()) throw unsafe
 
+  // A derived preview path might already belong to another site or contain unrelated files.
+  if (
+    draftPreview &&
+    fs.readdirSync(output).length &&
+    !fs.lstatSync(path.join(output, DRAFT_MARKER), {throwIfNoEntry: false})?.isFile()
+  ) {
+    throw new Error('Refusing to overwrite an existing directory with a draft preview: ' + output)
+  }
   const realOutput = fs.realpathSync.native(output)
+  // The portable CLI accepts arbitrary --out-dir paths, including outside the blog.
+  let requireBuild = process.env.SLUG_CLI === '1'
   for (const root of [contentDir, appRoot]) {
     if (containsPath(output, root)) throw unsafe
     if (!fs.existsSync(root)) continue
     const realRoot = fs.realpathSync.native(root)
     if (containsPath(realOutput, realRoot)) throw unsafe
-    // Allow in-tree build directories such as out/ and dist/pages/ to be reused.
-    if (containsPath(realRoot, realOutput) && fs.readdirSync(output).length > 0) {
-      const previousBuild = ['.nojekyll', 'index.html', 'feed.xml'].every(name =>
-        fs.lstatSync(path.join(output, name), {throwIfNoEntry: false})?.isFile(),
-      )
-      if (!previousBuild) throw unsafe
-    }
+    if (containsPath(realRoot, realOutput)) requireBuild = true
+  }
+  if (requireBuild && fs.readdirSync(output).length > 0) {
+    const previousBuild = ['.nojekyll', 'index.html', 'feed.xml'].every(name =>
+      fs.lstatSync(path.join(output, name), {throwIfNoEntry: false})?.isFile(),
+    )
+    if (!previousBuild) throw unsafe
   }
 }
 
@@ -72,8 +86,7 @@ async function renderMissingDocumentFromServer(
     default: ((req: Request) => Promise<Response>) | {fetch: (req: Request) => Promise<Response>}
   }
   const handler = typeof mod.default === 'function' ? mod.default : mod.default.fetch
-  const folder = article.section ? exportSection(article.section) + '/' : ''
-  const url = 'http://localhost' + basePath + '/' + folder + exportSlug(article)
+  const url = 'http://localhost' + basePath + '/' + documentRoute(article, true).join('/')
   const htmlRes = await handler(new Request(url))
   if (!htmlRes.ok) {
     throw new Error(`Fallback SSR for ${article.encodedPath} failed with status ${htmlRes.status}`)
@@ -119,7 +132,7 @@ export async function assemblePagesArtifact(input: AssemblePagesInput): Promise<
       throw new Error(`Expected Vinext basePath output directory at ${sourceRoot}`)
     }
 
-    const documents = [...input.model.articles, ...input.model.pages]
+    const documents: PageRecord[] = [...input.model.articles, ...input.model.pages]
     const dynamic = new Set([
       ...input.model.sections.map(s => exportSection(s.name)),
       ...input.model.pages.filter(page => !page.section).map(exportSlug),
@@ -149,10 +162,16 @@ export async function assemblePagesArtifact(input: AssemblePagesInput): Promise<
     fs.copyFileSync(notFoundSource, path.join(stagingDir, '404.html'))
 
     // Publish each archive as a directory index alongside its document files.
-    for (const {name} of input.model.sections) {
+    const folders = [
+      ...input.model.sections.map(section => section.name),
+      ...input.model.pages.flatMap(page =>
+        page.tree && !page.sectionIndex && page.stem === 'index' ? [page.tree.directory] : [],
+      ),
+    ]
+    for (const name of folders) {
       const sectionDir = path.join(stagingDir, name)
       fs.mkdirSync(sectionDir, {recursive: true})
-      const source = path.join(sourceRoot, exportSection(name))
+      const source = path.join(sourceRoot, ...name.split('/').map(exportSection))
       fs.copyFileSync(source + '.html', path.join(sectionDir, 'index.html'))
       if (fs.existsSync(source + '.txt')) {
         fs.copyFileSync(source + '.txt', path.join(sectionDir, 'index.txt'))
@@ -164,18 +183,17 @@ export async function assemblePagesArtifact(input: AssemblePagesInput): Promise<
     const fallbackRendered: string[] = []
 
     for (const article of documents) {
-      if ('sectionIndex' in article && article.sectionIndex) continue
-      const sourceDir = article.section ? path.join(sourceRoot, exportSection(article.section)) : sourceRoot
-      const documentDir = path.join(stagingDir, article.section)
+      if (article.stem === 'index') continue
+      const source = path.join(sourceRoot, ...documentRoute(article, true))
+      const documentDir = path.join(stagingDir, article.tree?.directory ?? article.section)
       fs.mkdirSync(documentDir, {recursive: true})
-      const vinextEncodedFilename = `${exportSlug(article)}.html`
-      const vinextHtmlPath = path.join(sourceDir, vinextEncodedFilename)
+      const vinextHtmlPath = source + '.html'
       const targetHtmlPath = path.join(documentDir, `${article.stem}.html`)
       const targetRscPath = path.join(documentDir, `${article.stem}.txt`)
 
       if (fs.existsSync(vinextHtmlPath)) {
         fs.copyFileSync(vinextHtmlPath, targetHtmlPath)
-        const vinextRscPath = path.join(sourceDir, `${exportSlug(article)}.txt`)
+        const vinextRscPath = source + '.txt'
         if (fs.existsSync(vinextRscPath)) {
           fs.copyFileSync(vinextRscPath, targetRscPath)
         }
@@ -224,6 +242,7 @@ export async function assemblePagesArtifact(input: AssemblePagesInput): Promise<
     fs.writeFileSync(path.join(stagingDir, 'feed.xml'), input.atomXml, 'utf-8')
     fs.writeFileSync(path.join(stagingDir, 'sitemap.xml'), sitemapXml, 'utf-8')
     fs.writeFileSync(path.join(stagingDir, '.nojekyll'), '')
+    if (input.draftPreview) fs.writeFileSync(path.join(stagingDir, DRAFT_MARKER), '')
 
     // 9. Verify the complete staged artifact BEFORE replacing outputDir.
     verifyPagesArtifact(stagingDir, input.model)

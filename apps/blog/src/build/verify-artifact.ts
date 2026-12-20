@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {COMMENTS_MANIFEST, serializeCommentsManifest} from '@slug/contract'
 import {resolveAliasTarget} from './aliases'
+import {treeSearchFiles} from './tree-search'
 import {publicationAssetOutputPath} from './assets'
 import {BuildDiagnosticsError, type BuildDiagnostic, type PublicationModel} from './types'
 
@@ -67,12 +68,24 @@ export function verifyPagesArtifact(outputDir: string, model: PublicationModel):
     }
   }
 
+  for (const {file, json} of treeSearchFiles(model)) {
+    const target = path.join(outputDir, file)
+    if (!fs.statSync(target, {throwIfNoEntry: false})?.isFile() || fs.readFileSync(target, 'utf8') !== json) {
+      diagnostics.push({file, code: 'INVALID_TREE_SEARCH', message: 'Missing or outdated document search index'})
+    }
+  }
+
+  const documents = [...model.articles, ...model.pages]
+  const directory = (doc: (typeof documents)[number]) => ('tree' in doc && doc.tree ? doc.tree.directory : doc.section)
   const payloads = [
     'index.txt',
     ...model.sections.flatMap(({name}) => [name + '.txt', path.join(name, 'index.txt')]),
-    ...[...model.articles, ...model.pages]
+    ...documents
       .filter(doc => !('sectionIndex' in doc && doc.sectionIndex))
-      .map(doc => path.join(doc.section, doc.stem + '.txt')),
+      .flatMap(doc => {
+        const payload = path.join(directory(doc), doc.stem + '.txt')
+        return doc.stem === 'index' ? [directory(doc) + '.txt', payload] : [payload]
+      }),
   ]
   for (const file of payloads) {
     const stat = fs.statSync(path.join(outputDir, file), {throwIfNoEntry: false})
@@ -98,10 +111,10 @@ export function verifyPagesArtifact(outputDir: string, model: PublicationModel):
   const allReferencedAssets = new Set<string>()
   const sectionNames = new Set(model.sections.map(s => s.name.toLowerCase()))
 
-  for (const article of [...model.articles, ...model.pages]) {
+  for (const article of documents) {
     for (const a of article.assets) allReferencedAssets.add(a)
 
-    const articleRel = path.join(article.section, article.stem + '.html')
+    const articleRel = path.join(directory(article), article.stem + '.html')
     const articleFull = path.join(outputDir, articleRel)
     if (!fs.existsSync(articleFull)) {
       diagnostics.push({

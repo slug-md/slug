@@ -74,7 +74,7 @@ function normalizePageInput(raw: string): string | null {
 export function projectFields(
   file: string,
   raw: unknown,
-  role: 'page' | 'index' | 'post-index' | 'detail' | 'post',
+  role: 'tree' | 'page' | 'index' | 'post-index' | 'detail' | 'post',
   diagnostics: BuildDiagnostic[],
   locate?: FieldLocator,
 ): ProjectFields {
@@ -162,7 +162,7 @@ export function projectFields(
   }
   if (hasOrder) {
     if (role === 'post') {
-      error('order', 'order belongs to a project detail, section index, or standalone page', 'order')
+      error('order', 'order belongs to a tree document, project detail, section index, or standalone page', 'order')
     } else if (!Number.isSafeInteger(data.order)) {
       error('order', 'Use an integer', 'order')
     } else {
@@ -275,6 +275,7 @@ export async function resolveProjects(
     }
   }
   for (const doc of model.pages) {
+    if (doc.tree) continue
     const fm = fields.get(doc.sourcePath)!
     if (doc.sectionIndex && model.sections.some(section => section.name === doc.section && section.kind === 'posts'))
       continue

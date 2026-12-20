@@ -42,7 +42,7 @@ inputs:
     required: false
     default: ''
   drafts:
-    description: 'Compile draft posts (draft: true) for pull_request preview validation. Defaults to false.'
+    description: 'Include drafts for preview validation only. Requires upload: false.'
     required: false
     default: ''
   upload:
@@ -142,7 +142,7 @@ runs:
       run: pnpm --filter blog run build:action
 
     - name: Upload Pages artifact
-      if: steps.prepare.outputs.should_upload == 'true'
+      if: steps.prepare.outputs.should_upload == 'true' && steps.prepare.outputs.drafts != 'true'
       uses: actions/upload-pages-artifact@v5
       with:
         path: ${{ steps.build.outputs.path }}

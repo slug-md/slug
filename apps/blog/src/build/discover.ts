@@ -1,4 +1,4 @@
-import type {ContentSettings, Section} from './sections'
+import {reservedSegment, type ContentSettings, type Section} from './sections'
 import fs from 'node:fs'
 import path from 'node:path'
 import {ARTICLE_ROUTE_SEGMENT, stemFromMarkdownFilename, validateDecodedSegment} from '@slug/contract'
@@ -7,6 +7,7 @@ import type {BuildDiagnostic} from './types'
 
 export interface DiscoveredPostFile {
   generated?: boolean
+  treeDir?: string
   section: string
   /** Content-root-relative POSIX path, e.g. "posts/First.MD" or "posts/hello/index.md" */
   sourcePath: string
@@ -213,8 +214,8 @@ export function discoverContent(contentDir: string, settings: ContentSettings = 
 
   const rootRealPath = fs.realpathSync(contentDir)
 
-  function admit(section: string, filename: string) {
-    const sourcePath = section ? section + '/' + filename : filename
+  function admit(section: string, filename: string, treeDir?: string) {
+    const sourcePath = section ? (treeDir ?? section) + '/' + filename : filename
     const absolutePath = path.join(contentDir, sourcePath)
     const contained = resolveContainedRegularFile(rootRealPath, absolutePath, sourcePath, diagnostics)
     if (!contained.ok) {
@@ -231,7 +232,33 @@ export function discoverContent(contentDir: string, settings: ContentSettings = 
     }
     const stem = stemFromMarkdownFilename(filename)
     if (!stem.ok) diagnostics.push({file: sourcePath, code: 'INVALID_STEM', message: stem.error.message})
-    else posts.push({section: section.normalize('NFC'), sourcePath, absolutePath, filename, sourceStem: stem.value})
+    else
+      posts.push({
+        section: section.normalize('NFC'),
+        sourcePath,
+        absolutePath,
+        filename,
+        sourceStem: stem.value,
+        ...(treeDir ? {treeDir} : {}),
+      })
+  }
+
+  function discoverTree(section: string, folder: string) {
+    const entries = fs.readdirSync(path.join(contentDir, folder), {withFileTypes: true})
+    for (const entry of entries.sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)))) {
+      if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue
+      if (entry.isDirectory()) {
+        const child = folder + '/' + entry.name
+        if (!validateDecodedSegment(entry.name).ok || !entry.name.trim() || reservedSegment(entry.name)) {
+          if (containsMarkdown(path.join(contentDir, child)))
+            diagnostics.push({file: child, code: 'INVALID_STEM', message: 'Invalid or reserved folder name'})
+          continue
+        }
+        discoverTree(section, child)
+      } else if (entry.isFile() && /\.md$/i.test(entry.name)) {
+        admit(section, entry.name, folder)
+      }
+    }
   }
   for (const filename of settings.pages ?? []) admit('', filename)
   const folders = new Set([ARTICLE_ROUTE_SEGMENT, ...(settings.sections ?? []).map(s => s.name)])
@@ -270,6 +297,16 @@ export function discoverContent(contentDir: string, settings: ContentSettings = 
     }
     if (!fs.statSync(dirReal).isDirectory()) {
       if (declared) diagnostics.push({file: section, code: 'MISSING_SECTION', message: 'Expected a section directory'})
+      continue
+    }
+    if (settings.sections?.some(s => s.name === section && s.kind === 'tree')) {
+      if (dirLstat.isSymbolicLink())
+        diagnostics.push({
+          file: section,
+          code: 'INVALID_SECTION',
+          message: 'Tree sections cannot follow symbolic links',
+        })
+      else discoverTree(section, section)
       continue
     }
     const entries = fs.readdirSync(dir, {withFileTypes: true}).sort((a, b) => a.name.localeCompare(b.name))

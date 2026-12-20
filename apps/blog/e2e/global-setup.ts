@@ -285,14 +285,22 @@ export default async function globalSetup() {
   fs.writeFileSync(path.join(mixed, 'assets/unlinked.csv'), 'ignored')
   fs.writeFileSync(
     path.join(mixed, 'slug.yml'),
-    'sections: {blog: {kind: posts}, projects: {kind: projects}}\npages: [uses.md, work.md]\nnav: [/, {path: /blog, label: Writing}, /uses, /projects, /work, /posts]',
+    'sections: {blog: {kind: posts}, projects: {kind: projects}, docs: tree}\npages: [uses.md, work.md]\nnav: [/, {path: /blog, label: Writing}, /uses, /projects, /work, /posts]',
   )
-  fs.writeFileSync(path.join(mixed, 'uses.md'), '# Uses\n\n[Story](blog/story.md)')
+  fs.writeFileSync(path.join(mixed, 'uses.md'), '# Uses\n\n[Story](blog/story.md) · [Manual](docs/index.md)')
   fs.writeFileSync(
     path.join(mixed, 'blog/story.md'),
     '---\npublished: 2026-01-01\nmodified: 2026-01-01\n---\n# First story\n\n[Tools](../uses.md)\n\n[Sample queue](../assets/queue.csv)',
   )
   fs.writeFileSync(path.join(mixed, 'blog/index.md'), '# Dispatches\n\nRecent stories from the field.')
+  fs.mkdirSync(path.join(mixed, 'docs/guides/tools'), {recursive: true})
+  fs.writeFileSync(path.join(mixed, 'docs/index.md'), '# Manual')
+  fs.writeFileSync(path.join(mixed, 'docs/guides/index.md'), '# Guides\n\nChoose a topic.')
+  fs.writeFileSync(path.join(mixed, 'docs/guides/tools/start.md'), '# Setup\n\n## Install\n\nFirst steps.')
+  fs.writeFileSync(path.join(mixed, 'docs/guides/tools/test.md'), '# Testing')
+  fs.mkdirSync(path.join(mixed, 'docs/参考 100%'))
+  fs.writeFileSync(path.join(mixed, 'docs/参考 100%/%41.md'), '# 发布之前检查文档目录和永久链接的完整操作指南\n\n查找示例。')
+  fs.writeFileSync(path.join(mixed, 'docs/参考 100%/A.md'), '# Letter A')
   fs.mkdirSync(path.join(mixed, 'projects'))
   fs.writeFileSync(
     path.join(mixed, 'projects/index.md'),
@@ -316,6 +324,14 @@ export default async function globalSetup() {
     },
     {rawProfileFixture: buildFixtureProfile()},
   )
+  const docsOutput = path.join(mixed, 'docs-site')
+  await buildStaticSite({
+    contentDir: path.join(APP_ROOT, 'fixtures/docs-content'),
+    outputDir: docsOutput,
+    baseUrl: 'https://octo.github.io',
+    owner: 'octo', repo: 'octo.github.io', sha: 'HEAD', timezone: 'UTC',
+  }, {rawProfileFixture: buildFixtureProfile()})
+  const docs = await startPagesLikeServer({rootDir: docsOutput, basePath: '', port: 4175})
   const sections = await startPagesLikeServer({rootDir: outputDir, basePath: '/journal', port: 4174})
 
   const handle = await startPagesLikeServer({
@@ -327,6 +343,7 @@ export default async function globalSetup() {
   return async () => {
     await handle.close()
     await sections.close()
+    await docs.close()
     fs.rmSync(mixed, {recursive: true, force: true})
   }
 }

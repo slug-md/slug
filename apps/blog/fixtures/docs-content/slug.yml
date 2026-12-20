@@ -1,0 +1,9 @@
+sections:
+  docs:
+    kind: tree
+    title: Documentation
+nav:
+  - /
+  - path: /docs
+    label: Docs
+  - /docs/reference

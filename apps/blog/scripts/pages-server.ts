@@ -80,6 +80,7 @@ export function startPagesLikeServer(params: {
 
     let decodedSubPath: string
     try {
+      if (/%(?:2f|5c)/i.test(subPath)) return send404()
       decodedSubPath = decodeURIComponent(subPath).normalize('NFC')
     } catch {
       send404()
@@ -101,7 +102,7 @@ export function startPagesLikeServer(params: {
     if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
       if (!rawPath.endsWith('/')) {
         res.statusCode = 301
-        res.setHeader('Location', `${rawPath}/`)
+        res.setHeader('Location', rawPath + '/' + (qIdx === -1 ? '' : rawUrl.slice(qIdx)))
         res.end()
         return
       }

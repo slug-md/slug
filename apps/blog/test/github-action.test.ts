@@ -71,6 +71,9 @@ describe('GitHub Action · composite action.yml invariants', () => {
   it('declares composite steps safely without shell expression injection or workspace-bound cache traps', () => {
     const raw = fs.readFileSync(ACTION_YML_PATH, 'utf-8')
     expect(raw).toContain('using: composite')
+    expect(raw.split('- name: Upload Pages artifact')[1]).toContain(
+      "if: steps.prepare.outputs.should_upload == 'true' && steps.prepare.outputs.drafts != 'true'",
+    )
 
     const inputsSection = raw.split(/\ninputs:\n/)[1]?.split(/\noutputs:\n/)[0] ?? ''
     for (const inputName of [
@@ -179,6 +182,135 @@ describe('GitHub Action · action-prepare.mjs', () => {
     expect(dryRun.drafts).toBe('true')
     expect(dryRun.output_dir).toBe(path.join(path.resolve(workspace), 'preview-out'))
   })
+
+  it.each(['true', 'yes', 'on', '1'])('rejects draft uploads (%s) before writing any step outputs', drafts => {
+    const workspace = makeTempDir('slug-draft-policy-')
+    const output = path.join(workspace, 'step-output')
+    for (const upload of [undefined, '', 'true', 'on']) {
+      expect(() =>
+        prepareActionEnvironment({
+          GITHUB_ACTION_PATH: REPO_ROOT,
+          GITHUB_WORKSPACE: workspace,
+          GITHUB_OUTPUT: output,
+          INPUT_UPLOAD: upload,
+          INPUT_DRAFTS: drafts,
+        }),
+      ).toThrow('upload: false')
+    }
+    expect(fs.existsSync(output)).toBe(false)
+  })
+
+  it('requires explicit non-upload mode even when invoking the action builder directly', async () => {
+    const root = makeTempDir('slug-draft-direct-')
+    const env = {
+      SLUG_CONTENT_DIR: root,
+      SLUG_OUTPUT_DIR: path.join(root, 'pages'),
+      GITHUB_REPOSITORY: 'octo/journal',
+      SLUG_DRAFTS: 'true',
+    }
+    for (const upload of [undefined, 'true', '']) {
+      await expect(runActionBuild({...env, SLUG_UPLOAD: upload})).rejects.toThrow('upload: false')
+    }
+    expect(() => resolveActionBuildConfig({...env, SLUG_UPLOAD: 'false', SLUG_PUBLIC_BUILD: 'true'})).toThrow(
+      'upload: false',
+    )
+    expect(resolveActionBuildConfig({...env, SLUG_UPLOAD: 'false'}).drafts).toBe(true)
+    expect(resolveActionBuildConfig({...env, SLUG_DRAFTS: 'false', SLUG_UPLOAD: 'true'}).drafts).toBe(false)
+    expect(fs.readdirSync(root)).toEqual([])
+  })
+
+  it.each(['slug.yml', 'slug.yaml', 'slug.json', 'inline'])(
+    'rejects draft admission in %s even with a false Action override',
+    async source => {
+      const root = makeTempDir('slug-draft-settings-')
+      if (source !== 'inline')
+        fs.writeFileSync(path.join(root, source), source === 'slug.json' ? '{"drafts":false}' : 'drafts: true\n')
+      await expect(
+        runActionBuild(
+          {
+            GITHUB_REPOSITORY: 'octo/journal',
+            SLUG_CONTENT_DIR: root,
+            SLUG_OUTPUT_DIR: path.join(root, 'pages'),
+            SLUG_UPLOAD: 'true',
+            SLUG_DRAFTS: 'false',
+            SLUG_INLINE_CONFIG: source === 'inline' ? 'drafts: true' : undefined,
+          },
+          {rawProfileFixture: SAMPLE_PROFILE},
+        ),
+      ).rejects.toThrow('Remove "drafts" from site settings')
+      expect(fs.existsSync(path.join(root, 'pages'))).toBe(false)
+    },
+  )
+
+  it('protects unrelated files in the derived preview directory', async () => {
+    const root = makeTempDir('slug-draft-output-')
+    const out = path.join(root, 'pages')
+    fs.mkdirSync(out + '-drafts')
+    const sentinel = path.join(out + '-drafts', 'index.html')
+    fs.writeFileSync(sentinel, 'Existing site')
+    await expect(
+      runActionBuild(
+        {
+          SLUG_CONTENT_DIR: root,
+          SLUG_OUTPUT_DIR: out,
+          GITHUB_REPOSITORY: 'octo/journal',
+          SLUG_UPLOAD: 'false',
+          SLUG_DRAFTS: 'true',
+        },
+        {rawProfileFixture: SAMPLE_PROFILE},
+      ),
+    ).rejects.toThrow('Refusing to overwrite')
+    expect(fs.readFileSync(sentinel, 'utf8')).toBe('Existing site')
+  })
+
+  it('isolates a draft preview from the next release in the same workspace', async () => {
+    const root = makeTempDir('slug-draft-run-')
+    const out = path.join(root, 'pages')
+    const env = {
+      SLUG_CONTENT_DIR: root,
+      SLUG_OUTPUT_DIR: out,
+      GITHUB_REPOSITORY: 'octo/journal',
+      SLUG_COMMENTS_ORIGIN: 'https://comments.example.org',
+    }
+    fs.mkdirSync(path.join(root, 'posts'))
+    fs.mkdirSync(path.join(root, 'docs'))
+    fs.writeFileSync(path.join(root, 'slug.yml'), 'sections: {docs: tree}\n')
+    fs.writeFileSync(path.join(root, 'docs/index.md'), '# Manual')
+    fs.writeFileSync(path.join(root, 'docs/secret.md'), '---\ndraft: true\n---\n# Private chapter')
+    fs.writeFileSync(
+      path.join(root, 'posts/wip.md'),
+      '---\ndraft: true\ncomments: true\naliases: [/unreleased]\npublished: 2026-01-01\nmodified: 2026-01-01\n---\n# Private story',
+    )
+    const preview = await runActionBuild(
+      {...env, SLUG_UPLOAD: 'false', SLUG_DRAFTS: 'true'},
+      {rawProfileFixture: SAMPLE_PROFILE},
+    )
+    expect(preview.outputs.path).toBe(out + '-drafts')
+    expect(fs.existsSync(out)).toBe(false)
+    expect(fs.existsSync(path.join(preview.outputs.path, 'posts/wip.html'))).toBe(true)
+    expect(fs.readFileSync(path.join(preview.outputs.path, 'comments.json'), 'utf8')).not.toContain('wip')
+
+    const release = await runActionBuild({...env, SLUG_UPLOAD: 'true'}, {rawProfileFixture: SAMPLE_PROFILE})
+    expect(release.outputs.path).toBe(out)
+    expect(release.outputs.total_posts).toBe('0')
+    for (const file of ['posts/wip.html', 'posts/wip.txt', 'docs/secret.html', 'docs/secret.txt', 'unreleased.html']) {
+      expect(fs.existsSync(path.join(out, file))).toBe(false)
+    }
+    for (const file of [
+      'index.html',
+      'index.txt',
+      'posts/index.html',
+      'docs/index.html',
+      '__slug_search/docs/index.json',
+      'feed.xml',
+      'sitemap.xml',
+      'comments.json',
+    ]) {
+      expect(fs.readFileSync(path.join(out, file), 'utf8')).not.toMatch(
+        /Private chapter|Private story|\/posts\/wip|\/docs\/secret/,
+      )
+    }
+  }, 120000)
 
   it('executes on bare Node via CLI (both prepare and --pnpm-store modes) and frames multiline outputs safely', () => {
     const workspace = makeTempDir('slug-action-cli-ws-')

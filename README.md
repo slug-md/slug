@@ -43,6 +43,27 @@ A missing category or service outage produces a warning and the blog still publi
 
 For deployment, grant the build job `pages: read` and choose **GitHub Actions** under **Settings → Pages → Source**. Slug stops if branch publishing could overwrite the deployment. A build summary lists the site link, post count and comments status. A warning identifies unlisted root Markdown files such as `Example GFM.md`; move them into `posts/` or register them under `pages`.
 
+## Optional local CLI
+
+Publishing through GitHub Actions requires no local setup. To work locally, install the `@slug-md/cli` tarball with Node.js 24 or newer. For example, run `npm install -g /path/to/slug-md-cli-0.2.0.tgz`. Run these commands from your Markdown repository. You can keep it free of JavaScript dependencies and configuration files.
+
+| Command | Result |
+| --- | --- |
+| `slug init` | Create a dated starter post and a new .gitignore if absent. Skip this step for an existing blog. |
+| `slug init --pages` | Also create a Pages workflow for pushes to main. Existing posts and workflows are never overwritten. |
+| `slug dev --drafts` | Watch Markdown, configuration and assets. Omit `--drafts` for published content only. |
+| `slug check --routes` | Check content and print canonical URLs, tabs, Atom membership and comment eligibility. |
+| `slug build` | Assemble and verify the entire site in `dist/`. No upload. |
+| `slug preview --port 4173` | Serve the last successful build at its Pages prefix, including a draft build if it was last. |
+
+Use `--port` with either server. Use `--drafts` with dev, check or build. A draft build goes into `dist-drafts/` or `<out-dir>-drafts/`. Keep both output directories and `.slug-build/` out of Git. Use a dedicated `--out-dir` because successful builds replace that directory. The CLI keeps only preview metadata in `.slug-build/` and runs the renderer in a private temporary directory.
+
+For dev, check and build, `--base-url` overrides `SLUG_BASE_URL`, the site configuration, CNAME and inferred Pages URL. Slug recognizes GitHub HTTPS and SSH origin URLs. Set `GITHUB_REPOSITORY=owner/repo` to override detection. Without a GitHub repository or an explicit URL, local links default to `http://localhost:4173`. Set the final URL before publishing to another host, for example `slug build --base-url https://example.com/blog --out-dir public`. A local build without a GitHub token uses a neutral profile. Git history supplies missing dates. For a new uncommitted post, supply both `published` and `modified`.
+
+### Package the CLI from source
+
+Run `pnpm install --frozen-lockfile` and `pnpm pack:cli` in the Slug workspace. The generated npm tarball is in `dist/`. To test the actual package, install the tarball in an empty directory and run `node packages/cli/smoke.mjs /absolute/path/to/node_modules/.bin/slug` from the workspace. The test creates a temporary blog and exercises all five commands.
+
 ## Try the generator
 
 From the workspace root, use pnpm 12.26.0 and run the following commands.
@@ -147,7 +168,7 @@ Start the Worker separately with `pnpm --filter comments dev`. Its credentials b
 
 ### Moving an existing blog to Slug
 
-Rename the root configuration file to `slug.yml`, `slug.yaml` or `slug.json`, keeping its contents. Action inputs and post front matter stay the same. For local builds, replace the old environment prefix with `SLUG_` for generator options such as `SLUG_CONTENT_DIR` and `SLUG_BASE_URL`.
+Rename the root configuration file to `slug.yml`, `slug.yaml` or `slug.json`. Remove `drafts` from site settings, even if it was set to `false`. Keep `draft: true` on individual posts and [enable previews explicitly](#previewing-drafts). For local builds, replace the old environment prefix with `SLUG_` for generator options such as `SLUG_CONTENT_DIR` and `SLUG_BASE_URL`.
 
 Use GitHub's own variables for repository identity. GitHub Actions provides them automatically. For local development, the following example sets both the owner and repository name.
 
@@ -178,7 +199,19 @@ tags: [notes]
 Here is what I learned this week.
 ```
 
-Set `draft: true` to leave a post out of the publication (pass `drafts: true` or `SLUG_DRAFTS=true` to compile drafts during preview validation). Set `toc: false` in front matter to keep the profile sidebar instead of the table of contents, `lang` to override a post's BCP 47 language tag, or `aliases: [/old-path]` (or a single string `aliases: /old-path`, likewise `tags: notes`) to emit static HTML redirect pages. `date` is accepted as an alias for `published`, `updated` is accepted as an alias for `modified`, and unknown front matter keys emit build warnings with typo suggestions. Dates omitted from front matter come from the file's Git history; for an uncommitted post, supply both dates. By default, the build reads the author's UTC timezone offset from Git history (falling back to `UTC`), and `SLUG_TIMEZONE` / `timezone` accepts either a fixed offset (`+08:00`) or an IANA zone (`America/New_York`). You can also store site settings (`title`, `lang`, `timezone`, `license`, `comments`, `baseUrl`, `drafts`) in an optional root `slug.yml`, `slug.yaml` or `slug.json` in the content repository, backed by [slug.schema.json](slug.schema.json) (`$schema` in JSON or `# yaml-language-server: $schema=...` in YAML) for editor autocomplete and validation. Setting `lang` also localizes built-in UI labels and dates for single-language sites. Under `comments:`, you can configure `{ enabled, origin, category, inputPosition, defaultCommentOrder }` (`inputPosition`: `top` or `bottom`; `defaultCommentOrder`: `oldest` or `newest`).
+### Previewing drafts
+
+Set `draft: true` on each unfinished page or post. Slug excludes drafts from public builds. The field takes a boolean. A blank value, `Draft` or `drafts` stops the build so a typo cannot silently publish the page.
+
+- Run `pnpm check -- --drafts` to validate drafts or `SLUG_DRAFTS=true pnpm dev` to read them locally.
+- Run `pnpm --filter blog build:pages --drafts` and then `pnpm --filter blog start` for a static preview. Slug appends `-drafts` to the output directory, giving `dist/pages-drafts` by default or `<SLUG_OUTPUT_DIR>-drafts` with a custom path.
+- In the GitHub Action, pair `drafts: true` with `upload: false`. With uploads enabled, the Action rejects the request before building. Remove any `drafts` key from site settings, including inline Action config.
+
+Keep the preview directory private. Its pages, feeds and search index can contain drafts. Drafts have no comment widget or comment permissions. Anyone with access to the content repository can still read the source.
+
+### Other front matter and site settings
+
+Set `toc: false` in front matter to keep the profile sidebar instead of the table of contents, `lang` to override a post's BCP 47 language tag, or `aliases: [/old-path]` (or a single string `aliases: /old-path`, likewise `tags: notes`) to emit static HTML redirect pages. `date` is accepted as an alias for `published`, `updated` is accepted as an alias for `modified`, and most unknown front matter keys emit build warnings with typo suggestions. Dates omitted from front matter come from the file's Git history; for an uncommitted post, supply both dates. By default, the build reads the author's UTC timezone offset from Git history (falling back to `UTC`), and `SLUG_TIMEZONE` / `timezone` accepts either a fixed offset (`+08:00`) or an IANA zone (`America/New_York`). You can also store site settings (`title`, `lang`, `timezone`, `license`, `comments`, `baseUrl`) in an optional root `slug.yml`, `slug.yaml` or `slug.json` in the content repository, backed by [slug.schema.json](slug.schema.json) (`$schema` in JSON or `# yaml-language-server: $schema=...` in YAML) for editor autocomplete and validation. Setting `lang` also localizes built-in UI labels and dates for single-language sites. Under `comments:`, you can configure `{ enabled, origin, category, inputPosition, defaultCommentOrder }` (`inputPosition`: `top` or `bottom`; `defaultCommentOrder`: `oldest` or `newest`).
 
 ### Introduce a collection
 
@@ -195,6 +228,48 @@ Experiments with small tools and publishing on the web.
 The index owns the section URL, such as `/posts/`. Link to it with `[Essays](posts/index.md)` from a root page. Relative links in the introduction start from its folder. The title supplies the default tab label unless `nav` provides one. Indexes need no dates and stay out of counts, feeds, homepage activity and comments. Omit `index.md` to keep the automatic list. Avoid a slug override or a draft index with published children.
 
 Both kinds share the same layout. Chronological sections order articles by publication date. Project sections allow curated entries, repository metadata and undated case studies.
+
+### Publish a documentation tree
+
+For a new site, copy the [Docs starter](apps/blog/fixtures/docs-content) into your content repository. It includes a guide, a reference section, and a generated folder listing. To try it from the Slug workspace root, run these commands.
+
+```sh
+export SLUG_CONTENT_DIR="$PWD/apps/blog/fixtures/docs-content"
+pnpm check -- --routes
+pnpm dev
+```
+
+For an existing site, add a tree to the `sections` mapping in `slug.yml`. If you set `nav` explicitly, add `/docs` where you want its tab. Adding a nested tab such as `/docs/reference` highlights that tab when readers visit its descendants.
+
+```yaml
+sections:
+  docs:
+    kind: tree
+    title: Documentation
+```
+
+```text
+docs/
+  index.md
+  guides/
+    index.md
+    tools/
+      setup.md
+      testing.md
+```
+
+This publishes Markdown at every depth in `docs/`, including README files. Slug skips hidden files, hidden directories and symlinks. Tree documents need no dates and stay out of Home activity, Atom and comments.
+
+- Each folder lists its immediate children. An optional `index.md` supplies a title and introduction. Here Slug generates `/docs/guides/tools/` automatically. Adding `tools/index.md` keeps that URL. Avoid a competing `tools.md` or an `index` slug.
+- Link to `[Setup](tools/setup.md)` from `guides/index.md`. A leaf's `slug` changes only the final segment. Referenced assets can live alongside the Markdown or under the repository's `assets/` folder.
+- Give a document an integer `order` in frontmatter. Set a folder's order in its `index.md`. Lower numbers come first, followed by unnumbered siblings. Source names break ties. Previous and next follow the sidebar depth first and skip generated landing pages.
+- **A draft introduction leaves its children public.** Slug warns and generates the folder listing without that introduction. Mark each unfinished document with `draft: true`. Folders containing only drafts disappear.
+
+#### Search and publishing checks
+
+Search runs in the reader's browser. The first query loads a static JSON file for the current tree. Matches cover page titles, paths and text, with title matches first. Press Enter to open the top result. Each published tree has its own index under `__slug_search/`. Keep this directory in the Pages artifact. Readers without JavaScript can still use the folder listings, sidebar, breadcrumbs and previous/next links.
+
+Run `pnpm check -- --routes` before moving a folder. It prints the source or generated folder, canonical URL, active tab, Atom inclusion and comment status for each published route. Update source links and add aliases for old URLs when moving pages. A link from a tree document to a missing or unpublished Markdown file fails the build. The optional `modified` or `updated` field sets that page's sitemap modification date. Leave it out when unknown.
 
 ### Additional archives, standalone pages and navigation
 
@@ -218,7 +293,7 @@ nav:
     label: Tools
 ```
 
-- Each section names an existing top-level folder. `kind` defaults to `posts` when omitted (so `notes: { feed: false }` or `projects: projects` works as shorthand). Direct Markdown children and page bundles (`<slug>/index.md` with co-located assets) are supported; deeper nested Markdown fails validation.
+- Each section names an existing top-level folder. `kind` defaults to `posts` when omitted (so `notes: { feed: false }` or `projects: projects` works as shorthand). Post and project sections support direct Markdown children and page bundles (`<slug>/index.md` with co-located assets). Use `kind: tree` for deeper Markdown folders.
 - Each archive lists its own published entries, most recent first. Home combines all chronological sections. Atom does too unless you set `feed: false` on a section. The existing `posts/` directory remains optional unless explicitly declared. When `sections` is omitted from `slug.yml`, Slug also auto-discovers `notes/` and `projects/` if present. Extra sections with neither published entries nor an introduction have no archive route.
 - List root filenames under `pages` (with or without `.md`, such as `uses.md` or `uses`). When `pages` is omitted, Slug auto-discovers conventional root pages (`projects.md`, `about.md`, `uses.md`) if present. A standalone page gets `/uses` and needs no dates. It stays out of archives and Atom. To publish the repository README, add `README.md` to `pages`. Set `slug: readme` in its frontmatter for a lowercase URL. The GitHub profile README on Home comes from the author’s profile repository. Reserve `index.md` for directory indexes.
 - Omit `nav` or set `nav: auto` to include Home, active sections, and standalone root pages automatically (optionally sorted by integer `order` frontmatter on section `index.md` or root pages), or supply an array to set the complete tab order. Use decoded site paths without the deployment prefix or a trailing slash, except for `/`. A label changes only the tab text. Duplicate or unpublished targets fail the build. Removing a tab leaves its URL public.
@@ -273,7 +348,7 @@ jobs:
         uses: actions/deploy-pages@v5
 ```
 
-When `upload` is enabled (the default), the action resolves the site's base URL from `actions/configure-pages`—covering `<owner>.github.io`, project paths, and custom domains automatically—and stages the verified output via `actions/upload-pages-artifact`. Pass `upload: false` (and optionally `drafts: true`, or `comments-origin: false` to suppress comments configured in `slug.yml`) in pull request workflows to validate content and artifact invariants without deploying. Creative Commons and OSI licenses are detected automatically from GitHub or a root `LICENSE` file, and custom domains in a root `CNAME` file are picked up during local and dry-run builds. For a local CLI build of your own checkout, set `SLUG_CONTENT_DIR`, `GITHUB_REPOSITORY=owner/repo`, and either `GITHUB_TOKEN` or an absolute `SLUG_PROFILE_FIXTURE` path; see [build-site.ts](apps/blog/scripts/build-site.ts) and [action.yml](action.yml) for all supported options.
+When `upload` is enabled (the default), the action resolves the site's base URL from `actions/configure-pages`—covering `<owner>.github.io`, project paths, and custom domains automatically—and stages the verified output via `actions/upload-pages-artifact`. Pass `upload: false` (and optionally `drafts: true`, or `comments-origin: false` to suppress comments configured in `slug.yml`) in pull request workflows to validate content and artifact invariants without deploying. Creative Commons and OSI licenses are detected automatically from GitHub or a root `LICENSE` file, and custom domains in a root `CNAME` file are picked up during local and dry-run builds. For a local build, see the [optional CLI](#optional-local-cli). The [shared settings resolver](apps/blog/scripts/build-config.ts) and [Action inputs](action.yml) describe environment overrides.
 
 ## Roadmap
 

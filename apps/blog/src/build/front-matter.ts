@@ -314,7 +314,7 @@ export function extractAndValidateFrontMatter(
         field: key,
         message: `Unknown front matter key "${key}"${hint}`,
         place: findYamlFieldPlace(yamlLines, key),
-        severity: 'warning',
+        severity: /^drafts?$/i.test(key) ? 'error' : 'warning',
       })
     }
   }
@@ -412,7 +412,7 @@ export function extractAndValidateFrontMatter(
   }
 
   let draft = false
-  if (data.draft !== undefined && data.draft !== null) {
+  if (data.draft !== undefined) {
     if (typeof data.draft !== 'boolean') {
       recordVFileDiagnostic(file, {
         code: 'INVALID_FRONT_MATTER',

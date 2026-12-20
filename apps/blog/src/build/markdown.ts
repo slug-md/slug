@@ -307,6 +307,7 @@ export interface MarkdownTransformOptions {
   mermaidRenderer: LazyMermaidRenderer
   insertMissingH1: boolean
   fallbackInvalidMermaid?: boolean
+  captureText?: (text: string) => void
 }
 
 export interface CompileMarkdownOptions extends MarkdownTransformOptions {
@@ -415,6 +416,7 @@ export async function createMarkdownTransformProcessor(options: MarkdownTransfor
   } else {
     processor.use(rehypeResolveLocalAssets, {
       articleRoutes: options.articleRoutes,
+      pagePaths: options.pagePaths,
       contentDirReal: options.contentDirReal,
       encodedBasePath: options.encodedBasePath,
       bundleDirReal: options.bundleDirReal,
@@ -425,6 +427,14 @@ export async function createMarkdownTransformProcessor(options: MarkdownTransfor
   processor
     // Sanitize all publisher-authored Markdown & raw HTML BEFORE trusted compiler transforms
     .use(rehypeSanitize, SANITIZE_SCHEMA)
+    .use(() => (tree: HastRoot) => {
+      // Collect searchable prose before syntax highlighting and SVG rendering.
+      if (options.captureText) {
+        const parts: string[] = []
+        visit(tree, 'text', node => { parts.push(node.value) })
+        options.captureText(parts.join(' ').replace(/\s+/g, ' ').trim())
+      }
+    })
     // Trusted compiler transforms:
     .use(rehypePublicationLinks, options)
     .use(rehypeGithubAlert)

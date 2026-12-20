@@ -42,10 +42,13 @@ export function normalizeNavRoute(
   if (exportAliases) {
     const exact = exportAliases[trimmed]
     if (exact) return exact
-    const slash = trimmed.indexOf('/', 1)
-    if (slash > 1) {
+    // Nested tabs can themselves have build-only segments. Match the deepest ancestor.
+    for (let slash = trimmed.lastIndexOf('/'); slash > 0; slash = trimmed.lastIndexOf('/', slash - 1)) {
       const prefix = exportAliases[trimmed.slice(0, slash)]
-      if (prefix) stripped = prefix + trimmed.slice(slash)
+      if (prefix) {
+        stripped = prefix + trimmed.slice(slash)
+        break
+      }
     }
   }
   const candidate = stripped.replace(/\/$/, '') || '/'

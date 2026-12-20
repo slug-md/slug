@@ -8,6 +8,7 @@ export interface PreparedActionOutputs {
   drafts: 'true' | 'false' | ''
 }
 
+export function assertDraftPolicy(drafts: boolean, upload: boolean): void
 export function parseActionBoolean(raw: string | undefined | null, defaultValue: boolean, label: string): boolean
 export function writeGitHubOutput(outputFilePath: string | undefined, entries: Record<string, string | number>): void
 export function extractPnpmVersion(packageJsonPath: string): string

@@ -3,7 +3,7 @@ import {getMessages} from '../lib/i18n'
 import type {BuildDiagnostic, PublicationModel} from './types'
 
 export interface Section {
-  kind: 'posts' | 'projects'
+  kind: 'posts' | 'projects' | 'tree'
   name: string
   title: string
   feed: boolean
@@ -217,7 +217,7 @@ export function contentSettings(
         if (!mapping(value)) {
           invalid(
             field,
-            `Expected settings for section "${name}" (e.g. "posts", "projects", or "{ kind: posts, title, feed }")`,
+            `Expected settings for section "${name}" (e.g. "posts", "projects", "tree", or "{ kind: posts, title, feed }")`,
           )
           continue
         }
@@ -233,15 +233,15 @@ export function contentSettings(
         }
 
         const kind = value.kind === undefined || value.kind === null ? 'posts' : value.kind
-        if (kind !== 'posts' && kind !== 'projects') {
+        if (kind !== 'posts' && kind !== 'projects' && kind !== 'tree') {
           invalid(
             field,
-            `Invalid kind "${String(kind)}" in ${field} (expected "posts" or "projects")`,
+            `Invalid kind "${String(kind)}" in ${field} (expected "posts", "projects" or "tree")`,
             `${field}.kind`,
           )
           hasSectionError = true
-        } else if (kind === 'projects' && name === ARTICLE_ROUTE_SEGMENT) {
-          invalid(field, 'The "posts" section cannot use kind "projects"', `${field}.kind`)
+        } else if (kind !== 'posts' && name === ARTICLE_ROUTE_SEGMENT) {
+          invalid(field, `The "posts" section cannot use kind "${kind}"`, `${field}.kind`)
           hasSectionError = true
         }
 
@@ -253,8 +253,8 @@ export function contentSettings(
 
         const rawFeed = value.feed !== null ? value.feed : undefined
         if (rawFeed !== undefined) {
-          if (kind === 'projects') {
-            invalid(field, `"feed" is only supported on "posts" sections, not "projects"`, `${field}.feed`)
+          if (kind !== 'posts') {
+            invalid(field, `"feed" is only supported on "posts" sections, not "${String(kind)}"`, `${field}.feed`)
             hasSectionError = true
           } else if (typeof rawFeed !== 'boolean') {
             invalid(field, `"feed" in ${field} must be a boolean`, `${field}.feed`)
@@ -265,7 +265,7 @@ export function contentSettings(
         if (hasSectionError) continue
 
         seenSections.add(normalizedName)
-        const resolvedKind = kind as 'posts' | 'projects'
+        const resolvedKind = kind as Section['kind']
         result.sections.push({
           kind: resolvedKind,
           name,
@@ -438,7 +438,7 @@ export function navigation(
   }
   const standalonePages = model.pages.filter(page => !page.sectionIndex)
   for (const doc of [...model.articles, ...standalonePages])
-    add(doc.decodedPath.slice(model.site.decodedBasePath.length), doc.title)
+    add(doc.decodedPath.slice(model.site.decodedBasePath.length).replace(/\/$/, ''), doc.title)
 
   if (!nav || nav === 'auto') {
     const rootStandalonePages = standalonePages.filter(p => !p.section)

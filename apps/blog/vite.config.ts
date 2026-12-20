@@ -5,7 +5,6 @@ import {defineConfig, type Plugin} from 'vite'
 
 const APP_ROOT = import.meta.dirname
 const SAMPLE_CONTENT_DIR = path.join(APP_ROOT, 'fixtures', 'sample-content')
-const ENV_LOCAL_PATH = path.resolve(APP_ROOT, '..', '..', '.env.local')
 const PREPARE_DEV_SCRIPT = path.join(APP_ROOT, 'scripts', 'prepare-dev.ts')
 
 const concurrency = process.env.SLUG_PRERENDER_CONCURRENCY ? Number(process.env.SLUG_PRERENDER_CONCURRENCY) : 1
@@ -14,7 +13,7 @@ function runPrepareDevSubprocess(): Promise<void> {
   return new Promise((resolve, reject) => {
     execFile(
       process.execPath,
-      [`--env-file-if-exists=${ENV_LOCAL_PATH}`, '--import', 'tsx', PREPARE_DEV_SCRIPT],
+      ['--import', 'tsx', PREPARE_DEV_SCRIPT],
       {cwd: APP_ROOT, env: process.env},
       (err, _stdout, stderr) => {
         if (stderr.trim()) {
@@ -103,6 +102,8 @@ function slugContentWatchPlugin(): Plugin {
 }
 
 export default defineConfig(({command}) => ({
+  // Use the packaged CLI's pinned copy even when Primer resolves a newer transitive version.
+  resolve: {dedupe: process.env.SLUG_CLI ? ['@github/mini-throttle'] : []},
   publicDir: command === 'serve' ? '.slug-build/dev-public' : false,
   plugins: [slugContentWatchPlugin(), vinext({prerender: {routes: '*', concurrency}})],
 }))

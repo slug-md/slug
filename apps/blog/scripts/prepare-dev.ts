@@ -1,69 +1,27 @@
 import {copyPublicationAssets} from './copy-assets'
-import {githubContext} from './github-context'
-import {commentSettings, parseBoolEnv} from './comment-settings'
+import {resolveBuildConfig} from './build-config'
 import fs from 'node:fs'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {compilePublication} from '../src/build/compile-publication'
-import {loadRepositorySiteConfig, readRootCnameBaseUrl} from '../src/build/site-config'
 import {normalizeBasePath} from '../src/lib/href'
 
 const APP_ROOT = path.resolve(import.meta.dirname, '..')
 const MODEL_PATH = path.join(APP_ROOT, '.slug-build', 'publication.json')
-const SAMPLE_CONTENT_DIR = path.join(APP_ROOT, 'fixtures', 'sample-content')
-const SAMPLE_PROFILE_PATH = path.join(APP_ROOT, 'fixtures', 'sample-profile.json')
-
-export function resolveDevContentDir(env: Record<string, string | undefined> = process.env): string {
-  return path.resolve(env.SLUG_CONTENT_DIR?.trim() || SAMPLE_CONTENT_DIR)
-}
-
-export async function prepareDevPublication(env: Record<string, string | undefined> = process.env): Promise<{
+export async function prepareDevPublication(
+  env: Record<string, string | undefined> = process.env,
+  useCanonicalPath = false,
+): Promise<{
   contentDir: string
   warnings: string[]
+  basePath: string
 }> {
-  const settings = commentSettings(env)
-  const basePath = normalizeBasePath(env.SLUG_BASE_PATH)
-
-  const hasExplicitContentDir = Boolean(env.SLUG_CONTENT_DIR?.trim())
-  const contentDir = resolveDevContentDir(env)
-  const repoSite = loadRepositorySiteConfig(contentDir)
-  const github = githubContext(env)
-  const owner = github.owner || (hasExplicitContentDir ? '' : 'octo')
-  const repo = github.repo || (hasExplicitContentDir ? path.basename(contentDir) : 'slug-sample')
-  const baseUrl =
-    env.SLUG_BASE_URL?.trim() ||
-    repoSite.config.baseUrl ||
-    readRootCnameBaseUrl(contentDir) ||
-    (owner ? `https://${owner}.github.io${basePath}` : `http://localhost:3000${basePath}`)
-  const profileFixturePath =
-    env.SLUG_PROFILE_FIXTURE?.trim() ||
-    (!env.GITHUB_TOKEN?.trim() && !hasExplicitContentDir ? SAMPLE_PROFILE_PATH : undefined)
-  const allowOfflineProfile = !env.GITHUB_TOKEN?.trim() && !profileFixturePath
-  const hasExplicitDrafts = env.SLUG_DRAFTS !== undefined && env.SLUG_DRAFTS.trim() !== ''
-
-  const compiled = await compilePublication(
-    {
-      contentDir,
-      outputDir: path.join(APP_ROOT, 'dist', 'pages'),
-      baseUrl,
-      owner,
-      repo,
-      title: env.SLUG_TITLE?.trim() || undefined,
-      lang: env.SLUG_LANG?.trim() || undefined,
-      ...settings,
-      sha: github.sha || 'HEAD',
-      timezone: env.SLUG_TIMEZONE?.trim() || undefined,
-      license: env.SLUG_LICENSE?.trim() || undefined,
-      licenseName: env.SLUG_LICENSE_NAME?.trim() || undefined,
-      licenseUrl: env.SLUG_LICENSE_URL?.trim() || undefined,
-      drafts: hasExplicitDrafts ? parseBoolEnv(env.SLUG_DRAFTS, false) : undefined,
-      githubToken: env.GITHUB_TOKEN?.trim() || undefined,
-      profileFixturePath,
-      allowLocalBaseUrl: true,
-      allowOfflineProfile,
-    },
-    {allowLoopbackComments: true, runtimeBasePath: basePath},
-  )
+  const config = resolveBuildConfig(env, 'dev')
+  const {contentDir} = config
+  const compiled = await compilePublication(config, {
+    allowLoopbackComments: true,
+    runtimeBasePath: useCanonicalPath ? undefined : normalizeBasePath(env.SLUG_BASE_PATH),
+  })
 
   fs.mkdirSync(path.dirname(MODEL_PATH), {recursive: true})
   for (const warning of compiled.warnings) console.warn('[slug] ' + warning)
@@ -79,7 +37,7 @@ export async function prepareDevPublication(env: Record<string, string | undefin
   fs.writeFileSync(tempModelPath, JSON.stringify(compiled.model), 'utf-8')
   fs.renameSync(tempModelPath, MODEL_PATH)
 
-  return {contentDir, warnings: compiled.warnings}
+  return {contentDir, warnings: compiled.warnings, basePath: compiled.model.site.encodedBasePath}
 }
 
 function isDirectExecution(metaUrl: string): boolean {

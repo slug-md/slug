@@ -209,7 +209,7 @@ export async function compilePublication(
   const discussionCategory = config.discussionCategory?.trim() || repoSite.config.discussionCategory
   const commentsInputPosition = config.commentsInputPosition ?? repoSite.config.commentsInputPosition
   const commentsDefaultOrder = config.commentsDefaultOrder ?? repoSite.config.commentsDefaultOrder
-  const includeDrafts = config.drafts ?? repoSite.config.drafts ?? false
+  const includeDrafts = config.drafts === true
 
   let commentsOrigin: string | undefined
   if (commentsEnabled) {
@@ -289,20 +289,51 @@ export async function compilePublication(
   const draftIndexes = new Set<string>()
   const draftNavPaths = new Set<string>()
   const admittedDrafts: AdmittedPostDraft[] = []
+  const treeFolders = new Set<string>()
+  const treeModified = new Map<string, string>()
+  function admitIndex(post: DiscoveredPostFile, file: VFile, frontMatter: ParsedFrontMatter) {
+    const folder = (post.treeDir ?? post.section).normalize('NFC')
+    if (frontMatter.slug || indexes.has(folder))
+      diagnostics.push({
+        file: post.sourcePath,
+        code: 'INVALID_SECTION_INDEX',
+        message: 'A folder has one index with no slug override',
+      })
+    indexes.add(folder)
+    const decodedPath = parsedBase.decodedBasePath + '/' + folder + '/'
+    const encodedPath = parsedBase.encodedBasePath + '/' + folder.split('/').map(encodePathSegment).join('/') + '/'
+    admittedDrafts.push({
+      discovered: {
+        ...post,
+        identity: {
+          stem: 'index',
+          decodedPath,
+          encodedPath,
+          canonicalUrl: parsedBase.origin + encodedPath,
+          discussionTitle: decodedPath,
+        },
+      },
+      file,
+      frontMatter,
+    })
+  }
+
   for (const post of discovery.posts) {
     const section = sectionByName.get(post.section)
     const projectSection = section?.kind === 'projects'
     const index = !!section && !post.bundleDir && /^index\.md$/i.test(post.filename)
+    const directory = (post.treeDir ?? post.section).normalize('NFC')
     const rawContent = post.generated ? '' : fs.readFileSync(post.absolutePath, 'utf-8')
+    if (post.treeDir && index && !rawContent.trim()) continue
     const file = createMarkdownVFile(post.sourcePath, rawContent)
     const frontMatter = extractAndValidateFrontMatter(file, {sectionNames})
     diagnostics.push(...vfileMessagesToBuildDiagnostics(file))
     if (frontMatter.draft && !includeDrafts) {
       if (index) {
-        draftIndexes.add(post.section)
-        draftNavPaths.add('/' + post.section)
+        draftIndexes.add(directory)
+        draftNavPaths.add('/' + directory)
       } else {
-        const draftSegs = [post.section, frontMatter.slug ?? post.sourceStem].filter(Boolean)
+        const draftSegs = [directory, frontMatter.slug ?? post.sourceStem].filter(Boolean)
         draftNavPaths.add('/' + draftSegs.join('/'))
       }
       continue
@@ -314,33 +345,36 @@ export async function compilePublication(
         message: 'Comments currently require /posts/{stem}',
       })
     }
-    const role = projectSection ? (index ? 'index' : 'detail') : section ? (index ? 'post-index' : 'post') : 'page'
+    if (post.treeDir) {
+      const {modifiedRaw, modifiedField, publishedRaw, publishedField} = frontMatter
+      if (publishedRaw && publishedField) {
+        const date = resolveIsoTimestamp(publishedRaw, timeZone, post.sourcePath, publishedField)
+        if (!date.ok) diagnostics.push(date.error)
+      }
+      if (modifiedRaw && modifiedField) {
+        const date = resolveIsoTimestamp(modifiedRaw, timeZone, post.sourcePath, modifiedField)
+        if (date.ok) treeModified.set(post.sourcePath, date.utcIso)
+        else diagnostics.push(date.error)
+      }
+      for (let dir = post.treeDir; dir !== '.' && !treeFolders.has(dir); dir = path.posix.dirname(dir)) {
+        treeFolders.add(dir)
+      }
+    }
+    const role = post.treeDir
+      ? 'tree'
+      : projectSection
+        ? index
+          ? 'index'
+          : 'detail'
+        : section
+          ? index
+            ? 'post-index'
+            : 'post'
+          : 'page'
     const fmLocator = createFrontMatterFieldLocator(file.data.originalSource ?? rawContent)
     fields.set(post.sourcePath, projectFields(post.sourcePath, file.data.matter, role, diagnostics, fmLocator))
     if (index) {
-      if (frontMatter.slug || indexes.has(post.section))
-        diagnostics.push({
-          file: post.sourcePath,
-          code: 'INVALID_SECTION_INDEX',
-          message: 'A section has one index with no slug override',
-        })
-      indexes.add(post.section)
-      const decodedPath = parsedBase.decodedBasePath + '/' + post.section + '/'
-      const encodedPath = parsedBase.encodedBasePath + '/' + encodePathSegment(post.section) + '/'
-      admittedDrafts.push({
-        discovered: {
-          ...post,
-          identity: {
-            stem: 'index',
-            decodedPath,
-            encodedPath,
-            canonicalUrl: parsedBase.origin + encodedPath,
-            discussionTitle: decodedPath,
-          },
-        },
-        file,
-        frontMatter,
-      })
+      admitIndex(post, file, frontMatter)
       continue
     }
     const stem = validateDecodedSegment(frontMatter.slug ?? post.sourceStem, 'stem')
@@ -358,7 +392,7 @@ export async function compilePublication(
       admittedDrafts.push({discovered: {...post, identity: identity.value}, file, frontMatter})
       continue
     }
-    const segments = [post.section, stem.value].filter(Boolean)
+    const segments = [...directory.split('/'), stem.value].filter(Boolean)
     const decodedPath = parsedBase.decodedBasePath + '/' + segments.join('/')
     const encodedPath = parsedBase.encodedBasePath + '/' + segments.map(encodePathSegment).join('/')
     admittedDrafts.push({
@@ -377,7 +411,32 @@ export async function compilePublication(
     })
   }
 
+  // Only admitted sources contribute ancestors. Draft introductions cannot hide published children.
+  for (const treeDir of treeFolders) {
+    const folder = treeDir.normalize('NFC')
+    if (indexes.has(folder)) continue
+    const sourcePath = treeDir + '/index.md'
+    if (draftIndexes.has(folder)) {
+      diagnostics.push({
+        file: sourcePath,
+        severity: 'warning',
+        code: 'DRAFT_TREE_INDEX',
+        message: 'Published children remain visible with a generated landing page.',
+      })
+    }
+    const post = {
+      section: folder.split('/')[0]!,
+      treeDir,
+      generated: true,
+      sourcePath,
+      absolutePath: path.join(config.contentDir, sourcePath),
+      filename: 'index.md',
+      sourceStem: 'index',
+    }
+    admitIndex(post, createMarkdownVFile(sourcePath, ''), {tags: [], draft: false})
+  }
   for (const section of sectionByName.keys()) {
+    if (sectionByName.get(section)?.kind === 'tree') continue
     const members = admittedDrafts.filter(d => d.discovered.section === section)
     const index = members.find(d => d.discovered.identity.stem === 'index')
     const children = members.filter(d => d !== index)
@@ -393,21 +452,23 @@ export async function compilePublication(
   }
   // Validate cross-post alias collisions against admitted post routes and other aliases
   const reservedArticleOutputs = new Map<string, string>()
-  for (const {name} of sections) {
-    const key = name.toLowerCase() + '.html'
-    if (reservedArticleOutputs.has(key))
-      diagnostics.push({
-        code: 'DUPLICATE_OUTPUT_PATH',
-        file: name,
-        message: 'Conflicting section ' + reservedArticleOutputs.get(key),
-      })
-    reservedArticleOutputs.set(key, name + '/')
-    reservedArticleOutputs.set(name.toLowerCase() + '/index.html', name + '/')
+  const folders = [...sections.map(s => s.name), ...[...treeFolders].filter(folder => folder.includes('/'))]
+  for (const folder of folders) {
+    const key = folder.normalize('NFC').toLowerCase()
+    const previous = reservedArticleOutputs.get(key + '.html')
+    if (previous)
+      diagnostics.push({code: 'DUPLICATE_OUTPUT_PATH', file: folder, message: 'Conflicting folder ' + previous})
+    reservedArticleOutputs.set(key + '.html', folder + '/')
+    reservedArticleOutputs.set(key + '/index.html', folder + '/')
   }
   const articleRoutes = new Map<string, string>()
 
   for (const {discovered: post} of admittedDrafts) {
     articleRoutes.set(post.sourcePath.normalize('NFC'), post.identity.encodedPath)
+    if (post.treeDir && post.identity.stem === 'index') {
+      articleRoutes.set(post.treeDir.normalize('NFC'), post.identity.encodedPath)
+      articleRoutes.set(post.treeDir.normalize('NFC') + '/index.md', post.identity.encodedPath)
+    }
     if (post.bundleDir) {
       articleRoutes.set(post.bundleDir.normalize('NFC'), post.identity.encodedPath)
     }
@@ -455,7 +516,8 @@ export async function compilePublication(
       }
       let articleOwner = reservedArticleOutputs.get(lowerOut) ?? leaves.get(leafKey)
       for (const dir of createdDirs) {
-        articleOwner ??= leaves.get(dir) ?? reservedArticleOutputs.get(dir)
+        // Each HTML route also owns its sibling .txt navigation payload.
+        articleOwner ??= leaves.get(dir) ?? reservedArticleOutputs.get(dir.replace(/\.txt$/, '.html'))
       }
       if (articleOwner) {
         diagnostics.push({
@@ -508,16 +570,16 @@ export async function compilePublication(
   const validNavPaths = new Set<string>([
     '/',
     ...activeSections.map(s => '/' + s.name),
-    ...admittedDrafts
-      .filter(d => d.discovered.identity.stem !== 'index')
-      .map(d => d.discovered.identity.decodedPath.slice(parsedBase.decodedBasePath.length)),
+    ...admittedDrafts.map(d =>
+      d.discovered.identity.decodedPath.slice(parsedBase.decodedBasePath.length).replace(/\/$/, ''),
+    ),
   ])
   const navOrder = new Map<string, number>()
   for (const draft of admittedDrafts) {
     const order = fields.get(draft.discovered.sourcePath)?.order
     if (order === undefined) continue
     if (draft.discovered.identity.stem === 'index') {
-      navOrder.set('/' + draft.discovered.section, order)
+      if (!draft.discovered.treeDir?.includes('/')) navOrder.set('/' + draft.discovered.section, order)
     } else if (!draft.discovered.section) {
       navOrder.set(draft.discovered.identity.decodedPath.slice(parsedBase.decodedBasePath.length), order)
     }
@@ -683,14 +745,21 @@ export async function compilePublication(
 
     for (const draft of admittedDrafts) {
       const {discovered, file, frontMatter} = draft
-      const sectionIndex = discovered.identity.stem === 'index'
+      const directory = discovered.treeDir?.normalize('NFC')
+      const index = discovered.identity.stem === 'index'
+      const sectionIndex = index && !directory?.includes('/')
       const listing = sectionIndex || fields.get(discovered.sourcePath)?.projects !== undefined
-      const bundleDirReal = discovered.bundleDir
-        ? fs.realpathSync(path.join(contentDirReal, ...discovered.bundleDir.split('/')))
-        : undefined
+      const assetDir = discovered.bundleDir ?? discovered.treeDir
+      const bundleDirReal = assetDir ? fs.realpathSync(path.join(contentDirReal, ...assetDir.split('/'))) : undefined
+      let searchText = ''
       const compiled = await compileMarkdownDocument(file, {
+        captureText: directory ? text => { searchText = text } : undefined,
         stem: discovered.sourceStem,
-        fallbackTitle: sectionIndex ? sectionByName.get(discovered.section)!.title : undefined,
+        fallbackTitle: sectionIndex
+          ? sectionByName.get(discovered.section)!.title
+          : index && directory
+            ? defaultSectionTitle(path.posix.basename(directory), siteLang)
+            : undefined,
         contentDirReal,
         encodedBasePath: parsedBase.encodedBasePath,
         articleRoutes,
@@ -703,11 +772,18 @@ export async function compilePublication(
       })
       diagnostics.push(...compiled.diagnostics)
       for (const unresolved of compiled.unresolvedMarkdownLinks) {
-        warnings.push(`${discovered.sourcePath} links to unpublished Markdown file "${unresolved}"`)
+        if (directory) {
+          diagnostics.push({file: discovered.sourcePath, code: 'UNPUBLISHED_TREE_LINK', message: 'No published Markdown target for "' + unresolved + '"'})
+        } else warnings.push(`${discovered.sourcePath} links to unpublished Markdown file "${unresolved}"`)
       }
 
       const document: PageRecord = {
         ...(sectionIndex ? {sectionIndex: true} : {}),
+        ...(discovered.generated ? {generated: true} : {}),
+        ...(treeModified.has(discovered.sourcePath) ? {sitemapModifiedAt: treeModified.get(discovered.sourcePath)} : {}),
+        ...(directory
+          ? {tree: {directory, searchText, order: fields.get(discovered.sourcePath)?.order}}
+          : {}),
         ...(listing && file.data.headingOnly ? {headingOnly: true} : {}),
         section: discovered.section,
         sourcePath: discovered.sourcePath,
@@ -718,6 +794,7 @@ export async function compilePublication(
         canonicalUrl: discovered.identity.canonicalUrl,
         discussionTitle: discovered.identity.discussionTitle,
         comments:
+          !frontMatter.draft &&
           !sectionIndex &&
           discovered.section === ARTICLE_ROUTE_SEGMENT &&
           commentsEnabled &&
@@ -843,7 +920,7 @@ export async function compilePublication(
   for (const section of sections) {
     if (!model.sections.includes(section)) warnings.push('No published entries in ' + section.name + '/')
   }
-  if (commentsEnabled && articles.some(doc => doc.section !== ARTICLE_ROUTE_SEGMENT)) {
+  if (commentsEnabled && (articles.some(doc => doc.section !== ARTICLE_ROUTE_SEGMENT) || pages.some(page => page.tree))) {
     warnings.push('Comments are only available on /posts/{stem}. Other documents will omit the widget.')
   }
   const inbound = new Set(model.nav.map(item => item.path))
@@ -861,7 +938,7 @@ export async function compilePublication(
   }
   for (const route of [
     ...model.sections.filter(s => s.name !== ARTICLE_ROUTE_SEGMENT).map(s => '/' + s.name),
-    ...pages.filter(p => !p.sectionIndex).map(p => p.decodedPath.slice(parsedBase.decodedBasePath.length)),
+    ...pages.filter(p => !p.sectionIndex && !p.tree).map(p => p.decodedPath.slice(parsedBase.decodedBasePath.length)),
   ]) {
     if (!inbound.has(route.split('/').map(encodePathSegment).join('/')))
       warnings.push(

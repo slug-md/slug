@@ -4,6 +4,10 @@ import os from 'node:os'
 import path from 'node:path'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {compilePublication} from '../src/build/compile-publication'
+import {previewRoutes} from '../scripts/check'
+import {treeSearchFiles} from '../src/build/tree-search'
+import {searchTree} from '../src/lib/search'
+import {treeNavigation} from '../src/lib/tree-navigation'
 import {verifyPagesArtifact} from '../src/build/verify-artifact'
 import {BuildDiagnosticsError} from '../src/build/types'
 import type {OctokitLike} from '../src/build/github-profile'
@@ -97,11 +101,139 @@ nav: [/, /blog, {path: /uses, label: Tools}, /notes]
   verifyPagesArtifact(config().outputDir, model)
 }, 120000)
 
+it('publishes only live tree ancestors and traverses ordered siblings depth first', async () => {
+  write('slug.yml', 'sections: {docs: tree, handbook: tree}\nnav: [/docs, /docs/guides, /handbook]')
+  write('docs/index.md', '# Manual\n\n[Guide](guides/index.md)')
+  write('docs/guides/index.md', '---\ntitle: Guides\norder: 1\n---\n[Setup](tools/setup.md#start) [Tools](tools/) [Install](tools/install?from=guides#start)')
+  write('docs/guides/tools/setup.md', '---\nslug: install\n---\n# Setup\n\n## Start\n\n[Up](../index.md)')
+  write('docs/guides/tools/first.md', '---\norder: 0\n---\n# First')
+  write('docs/about.md', '# About')
+  write('docs/.hidden/private.md', 'Hidden')
+  write('docs/empty/draft.md', '---\ndraft: true\n---\nHidden')
+  write('handbook/index.md', '---\ndraft: true\n---\n# Private title')
+  write('handbook/entry.md', '# Entry')
+  fs.symlinkSync(path.join(root, 'docs'), path.join(root, 'docs/loop'))
+  const {model, warnings, atomXml, sitemapXml} = await compilePublication(config())
+  expect(model.nav.map(item => item.label)).toEqual(['Manual', 'Guides', 'Handbook'])
+  expect(model.articles).toHaveLength(0)
+  expect(atomXml).not.toContain('/docs/')
+  expect(sitemapXml).not.toMatch(/hidden|empty|loop|draft|\/index</)
+  expect(sitemapXml).toContain('/journal/docs/guides/tools/</loc>')
+  expect(warnings).toEqual([expect.stringContaining('Published children')])
+  const find = (source: string) => model.pages.find(page => page.sourcePath === source)!
+  const setup = find('docs/guides/tools/setup.md')
+  expect(setup.html).toContain('href="/journal/docs/guides/"')
+  expect(find('docs/guides/index.md').html).toContain('href="/journal/docs/guides/tools/install#start"')
+  expect(find('docs/guides/index.md').html).toContain('href="/journal/docs/guides/tools/"')
+  expect(find('docs/guides/index.md').html).toContain('href="/journal/docs/guides/tools/install?from=guides#start"')
+  const {trail, current} = treeNavigation(model, setup)
+  expect(trail.map(item => item.title)).toEqual(['Manual', 'Guides', 'Tools', 'Setup'])
+  expect(current.previous?.title).toBe('First')
+  expect(current.previous?.previous?.title).toBe('Guides')
+  expect(current.next?.title).toBe('About')
+  expect(current.next?.next).toBeUndefined()
+  expect(treeNavigation(model, find('docs/index.md')).current.children.map(item => item.title)).toEqual([
+    'Guides',
+    'About',
+  ])
+})
+
+it.each([
+  ['docs/api.md', '# Duplicate', 'DUPLICATE_OUTPUT_PATH'],
+  ['docs/other.md', '---\nslug: API\n---', 'DUPLICATE_OUTPUT_PATH'],
+  ['docs/api/other.md', '---\nslug: index\n---', 'INVALID_STEM'],
+  ['docs/api/index.md', '---\nslug: moved\n---', 'INVALID_SECTION_INDEX'],
+  ['docs/other.md', '---\naliases: [/docs/api/]\n---', 'DUPLICATE_ALIAS'],
+  ['docs/other.md', '---\naliases: [/docs/api.txt/old]\n---', 'DUPLICATE_ALIAS'],
+  ['docs/api/other.md', '---\ncomments: true\n---', 'UNSUPPORTED_COMMENTS'],
+])('rejects conflicting tree source %s (%s)', async (name, body, code) => {
+  write('slug.yml', 'sections: {docs: tree}')
+  write('docs/api/deep/item.md', '# Entry')
+  write(name, body)
+  await expect(compilePublication(config())).rejects.toThrow(code)
+})
+
+it('previews canonical routes and explicit tree sitemap dates without requiring Git history', async () => {
+  write('slug.yml', 'sections: {docs: tree}\nnav: [/docs, {path: /docs/api, label: Reference}, /posts]')
+  write('docs/index.md', '---\nmodified: 2026-01-04\n---\n# Manual')
+  write('docs/api/help.md', '---\nupdated: 2026-03-02T14:00:00+08:00\nslug: help me\n---\n# Help')
+  write('docs/draft.md', '---\ndraft: true\n---\nPrivate')
+  write('posts/news.md', dated + '# News')
+  const {model, sitemapXml} = await compilePublication({...config(), comments: true})
+  expect(sitemapXml).toContain('/docs/</loc><lastmod>2026-01-04T00:00:00.000Z</lastmod>')
+  expect(sitemapXml).toContain('/docs/api/</loc></url>')
+  expect(sitemapXml).toContain('/docs/api/help%20me</loc><lastmod>2026-03-02T06:00:00.000Z</lastmod>')
+  const rows = previewRoutes(model)
+  expect(rows).toContainEqual({source: 'docs/api/help.md', url: config().baseUrl + '/docs/api/help%20me', tab: '/docs/api', feed: false, comments: false})
+  expect(rows).toContainEqual(expect.objectContaining({source: 'docs/api/ (generated)', tab: '/docs/api'}))
+  expect(rows).toContainEqual(expect.objectContaining({source: 'posts/news.md', feed: true, comments: true}))
+  expect(JSON.stringify(rows)).not.toContain('draft')
+  write('docs/api/help.md', '---\nupdated: invalid\n---\n# Help')
+  await expect(compilePublication(config())).rejects.toThrow('INVALID_DATE')
+})
+
+it('prunes empty trees and diagnoses missing links and navigation targets', async () => {
+  write('slug.yml', 'sections: {manual: tree}')
+  write('manual/index.md', '  \n')
+  write('manual/api/auth.md', '---\ndraft: true\n---\nPrivate')
+  const {model, warnings} = await compilePublication(config())
+  expect(model.pages).toHaveLength(0)
+  expect(warnings).toContain('No published entries in manual/')
+  expect([...treeSearchFiles(model)]).toHaveLength(0)
+  write('slug.yml', 'sections: {manual: tree}\nnav: [/manual/api/auth]')
+  await expect(compilePublication(config())).rejects.toThrow('INVALID_NAV_TARGET')
+  write('slug.yml', 'sections: {manual: tree}')
+  write('manual/start.md', '[Sign in](/manual/api/auth.md#login)')
+  await expect(compilePublication(config())).rejects.toThrow('UNPUBLISHED_TREE_LINK')
+  expect((await compilePublication({...config(),drafts:true})).model.pages).toHaveLength(4)
+})
+
+it('keeps deep search and navigation stable across discovery order and never indexes other sections or drafts', async () => {
+  write('slug.yml', 'sections: {docs: tree, wiki: tree}')
+  const branch = 'docs/' + 'level/'.repeat(12)
+  write(branch + 'intro.md', '# Intro\n\nA quick setup\n\n<script>privateToken</script>')
+  write(branch + 'other.md', '# Setup\n\nCafé 猫')
+  write(branch + 'draft.md', '---\ndraft: true\n---\nSecret')
+  write('wiki/readme.md', '# Unrelated')
+  const {model} = await compilePublication(config())
+  const index = [...treeSearchFiles(model)].find(entry => entry.file.includes('/docs/'))!.json
+  expect(index).not.toMatch(/Unrelated|Secret|privateToken|draft/)
+  expect(searchTree(JSON.parse(index), 'setup').map(item => item.title)).toEqual(['Setup','Intro'])
+  expect(searchTree(JSON.parse(index), 'cafe\u0301 猫')[0]?.title).toBe('Setup')
+  const reversed = {...model, pages: [...model.pages].reverse()}
+  const page = model.pages.find(p => p.stem === 'intro')!
+  const {trail, current} = treeNavigation(model, page)
+  expect(trail).toHaveLength(14)
+  expect(current.next?.title).toBe('Setup')
+  expect(treeNavigation(reversed, page).trail[0]?.menu).toEqual(trail[0]?.menu)
+  expect([...treeSearchFiles(reversed)].find(entry => entry.file.includes('/docs/'))?.json).toBe(index)
+})
+
+it('exports deep tree indexes and literal percent segments at the site root', async () => {
+  write('slug.yml', 'sections: {docs: {kind: tree, title: Manual}}')
+  write('docs/API 100%/猫/index.md', '# Cats\n\n[Literal](%2541.md)')
+  write('docs/API 100%/猫/%41.md', '# Percent\n\n[Asset](sample.csv)')
+  write('docs/API 100%/猫/sample.csv', 'a,b')
+  write('docs/API 100%/猫/A.md', '# Letter')
+  const {model} = await buildStaticSite({...config(), baseUrl: 'https://octo.github.io'})
+  const read = (name: string) => fs.readFileSync(path.join(root, 'out/docs/API 100%', name), 'utf8')
+  expect(read('index.html')).toContain('/docs/API%20100%25/%E7%8C%AB')
+  expect(read('猫/index.html')).toContain('/docs/API%20100%25/%E7%8C%AB/%2541')
+  expect(read('猫/%41.html')).toContain('>Percent</h1>')
+  expect(read('猫/A.html')).toContain('>Letter</h1>')
+  expect(read('猫.txt')).toEqual(read('猫/index.txt'))
+  expect(model.nav.map(n => n.label)).toEqual(['Home', 'Posts', 'Manual'])
+  const index = path.join(root, 'out/__slug_search/docs/index.json')
+  expect(fs.readFileSync(index,'utf8')).toContain('/docs/API%20100%25/%E7%8C%AB/%2541')
+  fs.writeFileSync(index, '[]')
+  expect(() => verifyPagesArtifact(config().outputDir, model)).toThrow('INVALID_TREE_SEARCH')
+}, 120000)
+
 it.each([
   ['pages: [../outside.md]', 'INVALID_SITE_CONFIG'],
   ['pages: [missing.md]', 'MISSING_PAGE'],
   ['sections: {assets: {kind: posts}}', 'INVALID_SITE_CONFIG'],
-  ['sections: {blog: {kind: tree}}', 'INVALID_SITE_CONFIG'],
+  ['sections: {blog: {kind: unknown}}', 'INVALID_SITE_CONFIG'],
   ['sections: {blog: {kind: posts}}\npages: [Blog.md]', 'DUPLICATE_OUTPUT_PATH'],
   ['pages: [uses.md]\nnav: [/uses, /uses]', 'INVALID_NAV_TARGET'],
   ['nav: [/missing]', 'INVALID_NAV_TARGET'],

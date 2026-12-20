@@ -15,7 +15,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "pnpm --filter @slug/contract exec tsc --noEmit && pnpm --filter blog exec tsc --noEmit && pnpm --filter comments typecheck",
-    "test": "vitest run"
+    "test": "vitest run",
+    "pack:cli": "node packages/cli/pack.mjs"
   },
   "prettier": "@github/prettier-config",
   "devEngines": {

@@ -84,6 +84,23 @@ describe('VFile + vfile-matter frontmatter extraction and validation', () => {
     }
   })
 
+  it.each(['drafts', 'Draft', 'Drafts'])('stops publication on the mistaken key %s', key => {
+    const file = createMarkdownVFile('posts/wip.md', `---\n${key}: true\n---\n# Unfinished`)
+    extractAndValidateFrontMatter(file)
+    expect(vfileMessagesToBuildDiagnostics(file)[0]).toMatchObject({
+      field: key,
+      line: 2,
+      severity: 'error',
+      message: expect.stringContaining('Did you mean "draft"'),
+    })
+  })
+
+  it.each(['null', '', '"true"'])('requires a boolean for draft: %s', value => {
+    const file = createMarkdownVFile('posts/wip.md', `---\ndraft: ${value}\n---\n# Unfinished`)
+    extractAndValidateFrontMatter(file)
+    expect(vfileMessagesToBuildDiagnostics(file)[0]).toMatchObject({field: 'draft', severity: 'error'})
+  })
+
   it('reports malformed YAML with accurate source line numbers', () => {
     const raw = ['---', 'title: Good Title', 'tags: [unclosed', '---', '# Body'].join('\n')
     const file = createMarkdownVFile('posts/malformed.md', raw)

@@ -200,6 +200,45 @@ test.describe('U1 & U2 · Responsive shell (390/768/1012/1280), sticky identity,
       .evaluate(el => getComputedStyle(el).transitionDuration)
     expect(transitionDuration).toBe('0s')
   })
+
+  test('collapses the theme artwork SVG into a compact button before primary nav tabs overflow into More', async ({
+    page,
+  }) => {
+    await page.setViewportSize({width: 1280, height: 800})
+    await page.goto('http://127.0.0.1:4174/journal/')
+
+    const artworkRoot = page.locator('[data-theme-artwork="true"]')
+    const artworkSvg = page.locator('[data-theme-artwork="true"] > svg')
+    const toggleBtn = page.locator('[data-theme-toggle="true"]')
+    const moreBtn = page.locator('button[data-component="overflow-menu-button"]')
+
+    // 1. Wide desktop (1280 px): decorative SVG artwork is visible and all 6 tabs fit without More
+    await expect(artworkRoot).toHaveAttribute('data-compact', 'false')
+    await expect(artworkSvg).toBeVisible()
+    await expect(toggleBtn).toBeVisible()
+    await expect(moreBtn).toBeHidden()
+
+    // 2. Intermediate desktop (880 px): decorative SVG collapses into the compact button FIRST while all 6 tabs remain inline
+    await page.setViewportSize({width: 880, height: 800})
+    await expect(artworkRoot).toHaveAttribute('data-compact', 'true')
+    await expect(artworkSvg).toBeHidden()
+    await expect(toggleBtn).toBeVisible()
+    await expect(moreBtn).toBeHidden()
+
+    // 3. Narrower desktop (768 px): nav now overflows into More without colliding with the compact theme button
+    await page.setViewportSize({width: 768, height: 800})
+    await expect(artworkRoot).toHaveAttribute('data-compact', 'true')
+    await expect(artworkSvg).toBeHidden()
+    await expect(moreBtn).toBeVisible()
+    const [moreBox, toggleBox] = await Promise.all([moreBtn.boundingBox(), toggleBtn.boundingBox()])
+    expect(moreBox!.x + moreBox!.width).toBeLessThanOrEqual(toggleBox!.x)
+
+    // 4. Widening back to 1280 px restores the full theme artwork SVG and inline tabs cleanly
+    await page.setViewportSize({width: 1280, height: 800})
+    await expect(artworkRoot).toHaveAttribute('data-compact', 'false')
+    await expect(artworkSvg).toBeVisible()
+    await expect(moreBtn).toBeHidden()
+  })
 })
 
 test.describe('U3 · Overview calendar, site-local dates, empty years, future post, and Reset', () => {

@@ -29,7 +29,11 @@ it('normalizes nav routes across exact basePath root, SSR export aliases, and RF
   expect(normalizeNavRoute('/%e7%ac%94%e8%ae%b0/a(b)', '')).toBe('/%E7%AC%94%E8%AE%B0/a%28b%29')
 
   const exportedSec = '/' + exportSection('笔记')
-  const aliases = {[exportedSec]: '/%E7%AC%94%E8%AE%B0'}
+  const nested = exportedSec + '/' + exportSection('API 100%')
+  const aliases = {[exportedSec]: '/%E7%AC%94%E8%AE%B0', [nested]: '/%E7%AC%94%E8%AE%B0/API%20100%25'}
+  expect(normalizeNavRoute('/journal' + nested + '/auth', '/journal', aliases)).toBe(
+    '/%E7%AC%94%E8%AE%B0/API%20100%25/auth',
+  )
   expect(normalizeNavRoute('/journal' + exportedSec, '/journal', aliases)).toBe('/%E7%AC%94%E8%AE%B0')
   expect(normalizeNavRoute('/journal' + exportedSec + '/entry', '/journal', aliases)).toBe('/%E7%AC%94%E8%AE%B0/entry')
 })
