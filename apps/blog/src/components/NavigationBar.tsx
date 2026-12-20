@@ -238,7 +238,15 @@ export function NavigationBar({encodedBasePath, exportAliases, items, authorName
               counter={item.count}
               data-nav-tab={item.path.slice(1) || 'home'}
               href={item.path}
-              leadingVisual={item.path === '/' ? <BookIcon size={16} /> : <LogIcon size={16} />}
+              leadingVisual={
+                item.iconSvg ? (
+                  <span style={{display: 'inline-flex'}} dangerouslySetInnerHTML={{__html: item.iconSvg}} />
+                ) : item.path === '/' ? (
+                  <BookIcon size={16} />
+                ) : (
+                  <LogIcon size={16} />
+                )
+              }
             >
               {item.label}
             </UnderlineNav.Item>

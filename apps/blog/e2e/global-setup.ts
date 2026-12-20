@@ -285,7 +285,7 @@ export default async function globalSetup() {
   fs.writeFileSync(path.join(mixed, 'assets/unlinked.csv'), 'ignored')
   fs.writeFileSync(
     path.join(mixed, 'slug.yml'),
-    'sections: {blog: {kind: posts}, projects: {kind: projects}, docs: tree}\npages: [uses.md, work.md]\nnav: [/, {path: /blog, label: Writing}, /uses, /projects, /work, /posts]',
+    'sections: {blog: {kind: posts}, projects: {kind: projects}, docs: tree}\npages: [uses.md, work.md]\nnav: [/, {path: /blog, label: Writing, icon: telescope}, /uses, /projects, /work, /posts]',
   )
   fs.writeFileSync(path.join(mixed, 'uses.md'), '# Uses\n\n[Story](blog/story.md) · [Manual](docs/index.md)')
   fs.writeFileSync(

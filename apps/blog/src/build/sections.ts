@@ -1,4 +1,5 @@
 import {ARTICLE_ROUTE_SEGMENT, encodePathSegment, validateDecodedSegment} from '@slug/contract'
+import {isNavigationIcon, renderNavigationIcon} from './navigation-icons'
 import {getMessages} from '../lib/i18n'
 import type {BuildDiagnostic, PublicationModel} from './types'
 
@@ -12,9 +13,10 @@ export interface Section {
 export interface NavigationItem {
   path: string
   label: string
+  iconSvg?: string
   count?: number
 }
-export type NavigationConfig = 'auto' | {path: string; label?: string}[]
+export type NavigationConfig = 'auto' | {path: string; label?: string; icon?: string}[]
 
 export interface ContentSettings {
   sections?: Section[]
@@ -332,19 +334,19 @@ export function contentSettings(
         const entry = typeof item === 'string' ? {path: item} : item
         const rawLabel = mapping(entry) && entry.label !== null ? entry.label : undefined
         if (!mapping(entry)) {
-          invalid('nav', 'Expected a site path string (e.g. "/about") or { path, label } object')
+          invalid('nav', 'Expected a site path string (e.g. "/about") or { path, label, icon } object')
           continue
         }
-        const unknownNavKeys = Object.keys(entry).filter(k => k !== 'path' && k !== 'label')
+        const unknownNavKeys = Object.keys(entry).filter(k => k !== 'path' && k !== 'label' && k !== 'icon')
         if (unknownNavKeys.length > 0) {
           const badKey = unknownNavKeys[0]!
-          const suggestion = suggestClosestKey(badKey, ['path', 'label'], {
+          const suggestion = suggestClosestKey(badKey, ['path', 'label', 'icon'], {
             href: 'path',
             url: 'path',
             title: 'label',
             name: 'label',
           })
-          const hint = suggestion ? `. Did you mean "${suggestion}"?` : ' (allowed: path, label)'
+          const hint = suggestion ? `. Did you mean "${suggestion}"?` : ' (allowed: path, label, icon)'
           invalid('nav', `Unknown key "${badKey}" in nav item${hint}`)
           continue
         }
@@ -354,8 +356,11 @@ export function contentSettings(
           invalid('nav', `Navigation path "${entry.path}" must start with "/" (use "/${entry.path}")`)
         } else if (rawLabel !== undefined && (typeof rawLabel !== 'string' || !rawLabel.trim())) {
           invalid('nav', `Navigation label for "${entry.path}" must be a non-empty string`)
+        } else if (entry.icon !== undefined && (typeof entry.icon !== 'string' || !isNavigationIcon(entry.icon))) {
+          invalid('nav', `Invalid Octicon "${typeof entry.icon === 'string' ? entry.icon : typeof entry.icon}" for "${entry.path}". Use an Octicon name such as "arrow-right".`)
         } else {
           result.nav.push({
+            icon: entry.icon,
             path: entry.path.normalize('NFC'),
             label: typeof rawLabel === 'string' ? rawLabel.trim() : undefined,
           })
@@ -472,7 +477,7 @@ export function navigation(
   const loc = hints?.locate?.('nav') ?? {}
   const filePart = hints?.file ? {file: hints.file} : {}
   const items: NavigationItem[] = []
-  for (const {path, label} of nav) {
+  for (const {path, label, icon} of nav) {
     if (path.length > 1 && path.endsWith('/')) {
       diagnostics.push({
         ...filePart,
@@ -501,7 +506,7 @@ export function navigation(
         message: `Duplicate navigation path ${path}`,
       })
     } else {
-      items.push({...target, label: label ?? target.label})
+      items.push({...target, iconSvg: icon ? renderNavigationIcon(icon) : undefined, label: label ?? target.label})
     }
   }
   return items

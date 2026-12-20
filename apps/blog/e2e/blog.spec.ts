@@ -507,6 +507,7 @@ test('custom tabs, archive, article and standalone page work under a project pre
   const tabs = page.locator('nav[aria-label="Primary"] a[data-nav-tab]')
   await expect(tabs).toHaveCount(6)
   await expect(tabs.nth(1)).toContainText('Writing')
+  await expect(tabs.nth(1).locator('svg.octicon-telescope')).toBeVisible()
   await tabs.nth(1).click()
   await expect(page.locator('[data-route="posts-index"] header h1')).toHaveText('Dispatches')
   await expect(page.locator('[data-post-row]')).toHaveCount(1)
