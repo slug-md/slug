@@ -1,18 +1,19 @@
+'use client'
+
 import {LinkIcon, LocationIcon, MailIcon, MarkGithubIcon, OrganizationIcon} from '@primer/octicons-react'
 import {Link} from '@primer/react'
 import type {LicenseRecord, ProfileRecord, SocialAccountProvider} from '../build/types'
-import {getMessages} from '../lib/i18n'
+import {useLanguage} from './LanguageProvider'
 import {SocialProviderIcon, socialProviderLabel} from './SocialProviderIcon'
 import styles from './ProfileRail.module.css'
 
 interface LicenseFooterProps {
   license: LicenseRecord | null
-  lang?: string
 }
 
-export function LicenseFooter({license, lang}: LicenseFooterProps) {
+export function LicenseFooter({license}: LicenseFooterProps) {
+  const {messages} = useLanguage()
   if (!license) return null
-  const messages = getMessages(lang)
 
   return (
     <footer className={styles.license} data-license-footer="true">
@@ -33,11 +34,10 @@ export function LicenseFooter({license, lang}: LicenseFooterProps) {
 interface ProfileRailProps {
   profile: ProfileRecord
   license: LicenseRecord | null
-  lang?: string
 }
 
-export function ProfileRail({profile, license, lang}: ProfileRailProps) {
-  const messages = getMessages(lang)
+export function ProfileRail({profile, license}: ProfileRailProps) {
+  const {messages} = useLanguage()
   const contactItems: Array<{
     key: string
     icon: 'github' | 'company' | 'location' | 'email' | 'website' | 'social'
@@ -140,7 +140,7 @@ export function ProfileRail({profile, license, lang}: ProfileRailProps) {
         </section>
       )}
 
-      <LicenseFooter lang={lang} license={license} />
+      <LicenseFooter license={license} />
     </aside>
   )
 }

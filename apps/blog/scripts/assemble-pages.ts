@@ -3,7 +3,8 @@ import {documentRoute, exportSlug, exportSection} from '../src/lib/export-slug'
 import fs from 'node:fs'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {COMMENTS_MANIFEST, serializeCommentsManifest} from '@slug/contract'
+import {COMMENTS_MANIFEST} from '@slug/contract'
+import {commentsManifest, countPosts} from '../src/build/article-groups'
 import {renderAliasRedirectHtml, resolveAliasTarget} from '../src/build/aliases'
 import {generateSitemapXml} from '../src/build/sitemap'
 import type {PageRecord, PublicationModel} from '../src/build/types'
@@ -210,7 +211,7 @@ export async function assemblePagesArtifact(input: AssemblePagesInput): Promise<
 
     // A reader can't select a privileged destination on the app's behalf.
     if (input.model.site.comments) {
-      const manifest = serializeCommentsManifest(input.model.articles, input.model.site.discussionCategory)
+      const manifest = commentsManifest(input.model)
       fs.writeFileSync(path.join(stagingDir, COMMENTS_MANIFEST), manifest)
     }
 
@@ -270,7 +271,7 @@ export async function assemblePagesArtifact(input: AssemblePagesInput): Promise<
     return {
       basePath: basePath || '/',
       outputDir: resolvedOutput,
-      totalPosts: input.model.articles.length,
+      totalPosts: countPosts(input.model.articles),
       nativePrerenderedCount: nativePrerendered.length,
       fallbackRenderedCount: fallbackRendered.length,
       fallbackRenderedStems: fallbackRendered,

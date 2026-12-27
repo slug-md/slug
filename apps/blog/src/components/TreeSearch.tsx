@@ -5,7 +5,7 @@ import {TextInput} from '@primer/react'
 import Link from 'next/link'
 import {useMemo, useRef, useState, useSyncExternalStore} from 'react'
 import {contentRouteKey} from '../lib/href'
-import {getMessages} from '../lib/i18n'
+import {useLanguage} from './LanguageProvider'
 import {searchTree, type SearchEntry} from '../lib/search'
 import styles from './TreeSearch.module.css'
 
@@ -13,14 +13,14 @@ const subscribe = () => () => {}
 const client = () => true
 const server = () => false
 
-export function TreeSearch({url, lang, title}: {url: string; lang: string; title: string}) {
+export function TreeSearch({url, title}: {url: string; title: string}) {
   const ready = useSyncExternalStore(subscribe, client, server)
   const [query, setQuery] = useState('')
   const [entries, setEntries] = useState<SearchEntry[]>()
   const [failed, setFailed] = useState(false)
   const [limit, setLimit] = useState(10)
   const loading = useRef(false)
-  const messages = getMessages(lang).search
+  const messages = useLanguage().messages.search
   const results = useMemo(() => (entries ? searchTree(entries, query) : []), [entries, query])
 
   async function loadIndex() {

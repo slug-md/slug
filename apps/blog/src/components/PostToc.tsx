@@ -3,20 +3,18 @@
 import {NavList} from '@primer/react'
 import type {ReactNode} from 'react'
 import type {TocEntry} from '../build/types'
-import {getMessages} from '../lib/i18n'
+import {useLanguage} from './LanguageProvider'
 import styles from './PostToc.module.css'
 
 interface PostTocProps {
   entries: TocEntry[]
+  contentLang: string
   footer?: ReactNode
-  lang?: string
 }
 
-export function PostToc({entries, footer, lang}: PostTocProps) {
-  if (entries.length === 0) {
-    return null
-  }
-  const messages = getMessages(lang)
+export function PostToc({entries, contentLang, footer}: PostTocProps) {
+  const {messages} = useLanguage()
+  if (entries.length === 0) return null
 
   return (
     <aside aria-label={messages.toc.ariaLabel} className={styles.root} data-post-toc="true">
@@ -25,7 +23,7 @@ export function PostToc({entries, footer, lang}: PostTocProps) {
         <NavList aria-label={messages.toc.ariaLabel} className={styles.navList}>
           {entries.map(entry => (
             <NavList.Item className={styles.navItem} data-depth={entry.depth} href={`#${entry.id}`} key={entry.id}>
-              {entry.text}
+              <span lang={contentLang}>{entry.text}</span>
             </NavList.Item>
           ))}
         </NavList>
@@ -36,11 +34,9 @@ export function PostToc({entries, footer, lang}: PostTocProps) {
   )
 }
 
-export function MobilePostToc({entries, lang}: {entries: TocEntry[]; lang?: string}) {
-  if (entries.length === 0) {
-    return null
-  }
-  const messages = getMessages(lang)
+export function MobilePostToc({entries, contentLang}: Omit<PostTocProps, 'footer'>) {
+  const {messages} = useLanguage()
+  if (entries.length === 0) return null
 
   return (
     <details className={styles.mobileDisclosure} data-mobile-toc="true">
@@ -48,7 +44,7 @@ export function MobilePostToc({entries, lang}: {entries: TocEntry[]; lang?: stri
       <NavList aria-label={messages.toc.ariaLabel} className={styles.navList}>
         {entries.map(entry => (
           <NavList.Item className={styles.navItem} data-depth={entry.depth} href={`#${entry.id}`} key={entry.id}>
-            {entry.text}
+            <span lang={contentLang}>{entry.text}</span>
           </NavList.Item>
         ))}
       </NavList>

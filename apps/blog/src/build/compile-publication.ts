@@ -23,10 +23,11 @@ import {
 } from '@slug/contract'
 import type {VFile} from 'vfile'
 import {resolveAliasTarget} from './aliases'
+import {linkPostVersions} from './article-groups'
 import {generateAtomFeed} from './atom'
 import {formatSiteLocalDate, resolveIsoTimestamp, validateTimezone} from './dates'
 import {discoverContent, resolveEffectiveContentSettings, type DiscoveredPostFile} from './discover'
-import {defaultSectionTitle} from '../lib/i18n'
+import {articleLanguageName, defaultSectionKey, defaultSectionTitle} from '../lib/i18n'
 import {extractAndValidateFrontMatter} from './front-matter'
 import {fetchGitHubProfileAndProjects, type OctokitLike, type RawGitHubProfilePayload} from './github-profile'
 import {
@@ -43,6 +44,7 @@ import {generateSitemapXml} from './sitemap'
 import {
   BuildDiagnosticsError,
   type ArticleRecord,
+  type ArticleTranslation,
   type PageRecord,
   type BuildConfig,
   type BuildDiagnostic,
@@ -144,6 +146,52 @@ interface AdmittedPostDraft {
   }
   file: VFile
   frontMatter: ParsedFrontMatter
+}
+
+function collectTranslations(
+  drafts: AdmittedPostDraft[],
+  siteLang: string,
+  encodedBasePath: string,
+  diagnostics: BuildDiagnostic[],
+) {
+  const groups = new Map<string, Map<string, AdmittedPostDraft['discovered']>>()
+  for (const {discovered, frontMatter} of drafts) {
+    const key = frontMatter.translationKey
+    if (!key) continue
+    const lang = frontMatter.lang ?? siteLang
+    const group = groups.get(key) ?? new Map<string, AdmittedPostDraft['discovered']>()
+    const previous = group.get(lang)
+    if (previous) {
+      diagnostics.push({
+        file: discovered.sourcePath,
+        field: 'translationKey',
+        code: 'DUPLICATE_TRANSLATION',
+        message: `"${key}" already has a ${lang} version in ${previous.sourcePath}. Set a distinct lang or translationKey.`,
+      })
+    }
+    group.set(lang, discovered)
+    groups.set(key, group)
+  }
+
+  const translations = new Map<string, ArticleTranslation[]>()
+  for (const [key, group] of groups) {
+    if (group.size < 2) continue
+    // Keep the author’s language first and avoid moving links when the reader switches versions.
+    const languages = [...group.keys()].filter(lang => lang !== siteLang).sort()
+    if (group.has(siteLang)) languages.unshift(siteLang)
+    const labels = languages.map(articleLanguageName)
+    translations.set(key, languages.map((lang, index) => {
+      const {identity} = group.get(lang)!
+      const label = labels[index]!
+      return {
+        lang,
+        label: labels.indexOf(label) === labels.lastIndexOf(label) ? label : `${label} (${lang})`,
+        href: identity.encodedPath.slice(encodedBasePath.length),
+        canonicalUrl: identity.canonicalUrl,
+      }
+    }))
+  }
+  return translations
 }
 
 export async function compilePublication(
@@ -272,6 +320,7 @@ export async function compilePublication(
   const sections = (effectiveContentSettings.sections ?? []).map(s => ({
     kind: s.kind,
     name: s.name.normalize('NFC'),
+    titleKey: s.explicitTitle ? undefined : defaultSectionKey(s.name),
     title: s.explicitTitle ? s.title : defaultSectionTitle(s.name, siteLang),
     feed: s.feed,
   }))
@@ -280,6 +329,7 @@ export async function compilePublication(
       name: ARTICLE_ROUTE_SEGMENT,
       kind: 'posts',
       title: defaultSectionTitle(ARTICLE_ROUTE_SEGMENT, siteLang),
+      titleKey: defaultSectionKey(ARTICLE_ROUTE_SEGMENT),
       feed: true,
     })
   const sectionByName = new Map(sections.map(s => [s.name, s]))
@@ -372,7 +422,17 @@ export async function compilePublication(
             : 'post'
           : 'page'
     const fmLocator = createFrontMatterFieldLocator(file.data.originalSource ?? rawContent)
-    fields.set(post.sourcePath, projectFields(post.sourcePath, file.data.matter, role, diagnostics, fmLocator))
+    const project = projectFields(post.sourcePath, file.data.matter, role, diagnostics, fmLocator)
+    fields.set(post.sourcePath, project)
+    if (frontMatter.translationKey && ((index && !post.treeDir) || project.projects !== undefined)) {
+      diagnostics.push({
+        file: post.sourcePath,
+        ...fmLocator('translationKey'),
+        code: 'INVALID_TRANSLATION_TARGET',
+        field: 'translationKey',
+        message: 'translationKey applies to individual articles and pages. Remove it from this listing.',
+      })
+    }
     if (index) {
       admitIndex(post, file, frontMatter)
       continue
@@ -600,6 +660,7 @@ export async function compilePublication(
     })
   }
   validateNavigationTargets(validNavPaths, repoSite.config.nav, diagnostics, navHints)
+  const translations = collectTranslations(admittedDrafts, siteLang, parsedBase.encodedBasePath, diagnostics)
 
   // 4. Single-pass Git history inspection (only if any admitted post needs inferred dates or author)
   const postDrafts = admittedDrafts.filter(
@@ -748,6 +809,7 @@ export async function compilePublication(
       const directory = discovered.treeDir?.normalize('NFC')
       const index = discovered.identity.stem === 'index'
       const sectionIndex = index && !directory?.includes('/')
+      const section = sectionIndex ? sectionByName.get(discovered.section) : undefined
       const listing = sectionIndex || fields.get(discovered.sourcePath)?.projects !== undefined
       const assetDir = discovered.bundleDir ?? discovered.treeDir
       const bundleDirReal = assetDir ? fs.realpathSync(path.join(contentDirReal, ...assetDir.split('/'))) : undefined
@@ -755,11 +817,8 @@ export async function compilePublication(
       const compiled = await compileMarkdownDocument(file, {
         captureText: directory ? text => { searchText = text } : undefined,
         stem: discovered.sourceStem,
-        fallbackTitle: sectionIndex
-          ? sectionByName.get(discovered.section)!.title
-          : index && directory
-            ? defaultSectionTitle(path.posix.basename(directory), siteLang)
-            : undefined,
+        fallbackTitle:
+          section?.title ?? (index && directory ? defaultSectionTitle(path.posix.basename(directory), siteLang) : undefined),
         contentDirReal,
         encodedBasePath: parsedBase.encodedBasePath,
         articleRoutes,
@@ -768,8 +827,10 @@ export async function compilePublication(
         bundleDirReal,
         githubRepository: githubRepoSlug,
         mermaidRenderer,
-        insertMissingH1: true,
+        // The listing renders a translatable heading separately from the author's Markdown.
+        insertMissingH1: !section?.titleKey || Boolean(directory || frontMatter.title),
       })
+      if (section && file.data.hasAuthoredTitle) section.titleKey = undefined
       diagnostics.push(...compiled.diagnostics)
       for (const unresolved of compiled.unresolvedMarkdownLinks) {
         if (directory) {
@@ -777,7 +838,9 @@ export async function compilePublication(
         } else warnings.push(`${discovered.sourcePath} links to unpublished Markdown file "${unresolved}"`)
       }
 
+      const versions = frontMatter.translationKey && translations.get(frontMatter.translationKey)
       const document: PageRecord = {
+        ...(versions ? {translations: versions} : {}),
         ...(sectionIndex ? {sectionIndex: true} : {}),
         ...(discovered.generated ? {generated: true} : {}),
         ...(treeModified.has(discovered.sourcePath) ? {sitemapModifiedAt: treeModified.get(discovered.sourcePath)} : {}),
@@ -852,6 +915,8 @@ export async function compilePublication(
 
   throwIfErrors(diagnostics)
 
+  linkPostVersions(articles, translations.values())
+
   // 8. Sort articles by publishedAt descending, then canonical path ascending for deterministic ties
   articles.sort((a, b) => {
     const msDiff = Date.parse(b.publishedAt) - Date.parse(a.publishedAt)
@@ -924,6 +989,9 @@ export async function compilePublication(
     warnings.push('Comments are only available on /posts/{stem}. Other documents will omit the widget.')
   }
   const inbound = new Set(model.nav.map(item => item.path))
+  for (const group of translations.values()) {
+    for (const version of group) inbound.add(version.href.replace(/\/$/, ''))
+  }
   for (const page of pages) for (const entry of page.projects ?? []) inbound.add(entry.href.replace(/\/$/, ''))
   const hrefBase = options.runtimeBasePath ?? parsedBase.encodedBasePath
   for (const doc of [...articles, ...pages]) {

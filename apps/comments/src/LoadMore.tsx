@@ -1,3 +1,4 @@
+import {useCommentMessages} from './i18n'
 import {useId} from 'react'
 import styles from './LoadMore.module.css'
 
@@ -10,6 +11,7 @@ export function LoadMore({
   loading?: boolean
   onLoadMore: () => void
 }) {
+  const messages = useCommentMessages()
   const patternId = useId()
   return (
     <div className={styles.container}>
@@ -28,10 +30,8 @@ export function LoadMore({
         <rect width="100%" height="16" fill={`url(#${patternId})`} />
       </svg>
       <button type="button" className={styles.button} disabled={loading} onClick={onLoadMore}>
-        <span className={styles.hiddenCount}>
-          {hiddenCount === 1 ? '1 hidden item' : `${hiddenCount} hidden items`}
-        </span>
-        <span className={styles.actionText}>{loading ? 'Loading...' : 'Load more...'}</span>
+        <span className={styles.hiddenCount}>{messages.hidden(hiddenCount)}</span>
+        <span className={styles.actionText}>{loading ? messages.loading : messages.loadMore}</span>
       </button>
     </div>
   )

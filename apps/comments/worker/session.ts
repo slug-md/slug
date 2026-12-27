@@ -1,3 +1,4 @@
+import {isInterfaceLanguage} from '@slug/contract'
 import {createCipheriv, createDecipheriv, randomBytes, createHash} from 'node:crypto'
 import {WorkerOctokit} from './octokit'
 import {HttpError, threadParams, type Env} from './runtime'
@@ -162,7 +163,10 @@ export async function exchangeEmbed(req: Request, env: Env) {
 export async function authorize(req: Request, env: Env) {
   const url = new URL(req.url)
   const cookies = cookieConfig(url)
-  const destination = '/thread/?' + new URLSearchParams(threadParams(url))
+  const thread = new URLSearchParams(threadParams(url))
+  const lang = url.searchParams.get('lang')
+  if (isInterfaceLanguage(lang)) thread.set('lang', lang)
+  const destination = '/thread/?' + thread
   // Fail before starting OAuth if this Worker cannot store the session.
   key(env)
   const challenge = url.searchParams.get('challenge')

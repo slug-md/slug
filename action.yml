@@ -22,7 +22,7 @@ inputs:
     required: false
     default: ''
   lang:
-    description: BCP 47 language tag for HTML and Atom feed metadata (e.g. en, zh-CN, ja). Defaults to en.
+    description: Default BCP 47 language tag for the interface, HTML and Atom feed (e.g. en, zh-CN, ja). Defaults to en.
     required: false
     default: ''
   title:

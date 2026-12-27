@@ -1,4 +1,5 @@
-import {type FormEvent, useEffect, useId, useRef, useState} from 'react'
+import {CommentLanguage, localizedQuery, useCommentMessages} from './i18n'
+import {type FormEvent, useContext, useEffect, useId, useRef, useState} from 'react'
 import {flushSync} from 'react-dom'
 import {Button, LinkButton, Textarea} from '@primer/react'
 import {MarkGithubIcon, MarkdownIcon, SignOutIcon} from '@primer/octicons-react'
@@ -46,6 +47,8 @@ export function Composer({
   onError,
   onPosted,
 }: ComposerProps) {
+  const messages = useCommentMessages()
+  const language = useContext(CommentLanguage)
   const [body, setBody] = useState('')
   const [activeTab, setActiveTab] = useState<'write' | 'preview'>('write')
   const [previewHtml, setPreviewHtml] = useState('')
@@ -63,14 +66,8 @@ export function Composer({
   const isReply = Boolean(target)
   const isAuthenticated = isReply || Boolean(login)
   const canWrite = isAuthenticated && !locked
-  const label = isReply ? 'Write a reply' : 'Write a comment'
-  const placeholder = locked
-    ? 'This discussion is locked'
-    : !isAuthenticated
-      ? 'Sign in to comment'
-      : isReply
-        ? 'Write a reply...'
-        : 'Write a comment...'
+  const label = isReply ? messages.writeReply : messages.writeComment
+  const placeholder = locked ? messages.locked : !isAuthenticated ? messages.signInHint : label + '...'
 
   useEffect(() => {
     if (!isReply) return
@@ -170,7 +167,7 @@ export function Composer({
               onClick={selectWrite}
               onKeyDown={handleTabKeyDown}
             >
-              Write
+              {messages.write}
             </button>
             <button
               ref={previewTabRef}
@@ -184,7 +181,7 @@ export function Composer({
               onClick={() => void selectPreview()}
               onKeyDown={handleTabKeyDown}
             >
-              Preview
+              {messages.preview}
             </button>
           </div>
         </div>
@@ -213,7 +210,7 @@ export function Composer({
                 leadingVisual={MarkdownIcon}
                 className={styles.hintLink}
               >
-                Markdown is supported
+                {messages.markdown}
               </LinkButton>
             </div>
           </div>
@@ -228,11 +225,11 @@ export function Composer({
           <div className={styles.tabPanelInner}>
             <div className={clsx(styles.preview, 'markdown-body')}>
               {previewLoading ? (
-                <p className={styles.previewPlaceholder}>Rendering preview...</p>
+                <p className={styles.previewPlaceholder}>{messages.rendering}</p>
               ) : previewHtml ? (
                 <SafeHtml html={previewHtml} className="markdown-body" />
               ) : (
-                <p className={styles.previewPlaceholder}>Nothing to preview.</p>
+                <p className={styles.previewPlaceholder}>{messages.emptyPreview}</p>
               )}
             </div>
           </div>
@@ -251,13 +248,13 @@ export function Composer({
             {!isAuthenticated && onUseSession && (
               <>
                 <button type="button" className={styles.embedAction} disabled={authBusy} onClick={onUseSession}>
-                  Use my signed-in session
+                  {messages.useSession}
                 </button>
                 <span aria-hidden="true">·</span>
               </>
             )}
             <a className={styles.embedLink} href={threadUrl} target="_blank" rel="noreferrer">
-              Continue on the thread page
+              {messages.continueThread}
             </a>
           </div>
         )}
@@ -265,10 +262,10 @@ export function Composer({
         {isReply ? (
           <>
             <Button type="button" disabled={busy} onClick={onCancel}>
-              Cancel
+              {messages.cancel}
             </Button>
             <Button type="submit" variant="primary" disabled={busy || !body.trim()}>
-              {busy ? 'Replying...' : 'Reply'}
+              {busy ? messages.replying : messages.reply}
             </Button>
           </>
         ) : isAuthenticated ? (
@@ -281,11 +278,11 @@ export function Composer({
                 disabled={busy || authBusy}
                 onClick={onLogout}
               >
-                Sign out
+                {messages.signOut}
               </Button>
             )}
             <Button type="submit" variant="primary" disabled={busy || !body.trim() || locked}>
-              {busy ? 'Commenting...' : 'Comment'}
+              {busy ? messages.commenting : messages.comment}
             </Button>
           </>
         ) : (
@@ -298,21 +295,21 @@ export function Composer({
                 disabled={authBusy}
                 onClick={onSignIn}
               >
-                Sign in with GitHub
+                {messages.signIn}
               </Button>
             ) : (
               <LinkButton
-                href={'/auth/login?' + query}
+                href={'/auth/login?' + localizedQuery(query, language)}
                 target={embed ? '_blank' : '_self'}
                 rel="noreferrer"
                 variant="primary"
                 leadingVisual={MarkGithubIcon}
               >
-                Sign in with GitHub
+                {messages.signIn}
               </LinkButton>
             )}
             <Button type="submit" variant="primary" disabled>
-              Comment
+              {messages.comment}
             </Button>
           </>
         )}

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {encodePathSegment} from '@slug/contract'
 import type {PageRecord, PublicationModel} from '../src/build/types'
+import {countPosts} from '../src/build/article-groups'
 import {compilePublication} from '../src/build/compile-publication'
 import {resolveCliBuildConfig} from './build-site'
 import {emitGitHubActionsDiagnostics, emitGitHubActionsWarnings} from './github-actions-diagnostics'
@@ -56,7 +57,7 @@ export async function runCheck(
   }
   const standalonePages = compiled.model.pages.filter(p => !p.sectionIndex && !p.generated).length
   console.log(
-    `[slug] Checked ${compiled.model.articles.length} post(s), ${standalonePages} page(s), and ${compiled.model.sections.length} section(s) for ${compiled.model.site.baseUrl}`,
+    `[slug] Checked ${countPosts(compiled.model.articles)} post(s), ${standalonePages} page(s), and ${compiled.model.sections.length} section(s) for ${compiled.model.site.baseUrl}`,
   )
   return compiled
 }

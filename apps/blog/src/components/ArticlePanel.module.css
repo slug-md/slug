@@ -3,13 +3,23 @@
   border-radius: var(--borderRadius-medium);
   background-color: var(--bgColor-default);
   margin-block-end: var(--base-size-16);
-  padding: var(--base-size-16);
   min-inline-size: 0;
   overflow-wrap: break-word;
 }
 
+/* Without scripting the overflow menu cannot open. Show every row of links. */
+@media (scripting: none) {
+  .languages > [data-overflow-mode='wrap'] {
+    max-block-size: none;
+  }
+}
+
+.body {
+  padding: var(--base-size-16);
+}
+
 @media (min-width: 768px) {
-  .root {
+  .body {
     padding: var(--base-size-24) var(--base-size-32);
   }
 }

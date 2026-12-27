@@ -155,7 +155,7 @@ export interface ArticleSummary {
   modifiedProvenance: DateProvenance
   author: string | null
   tags: string[]
-  readingTime: string
+  readingTime: number
 }
 
 export interface TocEntry {
@@ -164,7 +164,21 @@ export interface TocEntry {
   depth: 2 | 3 | 4
 }
 
+export interface ArticleTranslation {
+  lang: string
+  label: string
+  /** Encoded route without the site's base path, suitable for NextLink. */
+  href: string
+  canonicalUrl: string
+}
+
 export interface ArticleRecord extends ArticleSummary {
+  /** Includes the current version, in the same order on every translation. */
+  translations?: ArticleTranslation[]
+  /** The earliest dated version. Omitted on that version and on independent posts. */
+  translationOf?: string
+  /** Only present when another opted-in post hosts this version's discussion. */
+  sharedDiscussion?: Pick<ArticleSummary, 'canonicalUrl' | 'discussionTitle' | 'title' | 'description'>
   comments: boolean
   html: string
   assets: string[]

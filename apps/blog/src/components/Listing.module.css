@@ -62,6 +62,17 @@
   gap: var(--base-size-4);
 }
 
+.languages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8);
+  margin-block-start: var(--base-size-8);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+  overflow-wrap: anywhere;
+}
+
 .emptyPanel {
   padding: var(--base-size-24);
   border: var(--borderWidth-thin) solid var(--borderColor-default);

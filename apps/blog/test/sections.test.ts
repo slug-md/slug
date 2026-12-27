@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {compilePublication} from '../src/build/compile-publication'
+import {archiveGroups, countPosts} from '../src/build/article-groups'
 import {previewRoutes} from '../scripts/check'
 import {treeSearchFiles} from '../src/build/tree-search'
 import {searchTree} from '../src/lib/search'
@@ -649,7 +650,165 @@ it('supports page bundles with co-located assets, bundle links, project bundles,
   await expect(compilePublication(config())).rejects.toThrow('ASSET_ESCAPE')
 }, 120000)
 
-it('discovers conventional root sections/pages in default order without slug.yml, supports nav order, and localizes single-language UI chrome', async () => {
+function translatedPost(fields: string, title: string, date = '2026-01-01') {
+  return dated.replaceAll('2026-01-01', date).replace('published:', fields + '\npublished:') + '# ' + title
+}
+
+it('links translated articles using published routes, with the configured language first', async () => {
+  write('slug.yml', 'lang: zh-CN\npages: [walk.md]\nnav: [/, /posts]')
+  write('posts/lake.md', translatedPost('translationKey: walk\nslug: "湖 100%"', '湖边'))
+  write('walk.md', '---\ntranslationKey: walk\nlang: en\nslug: "%41"\n---\n# By the lake')
+  write('posts/alone.md', translatedPost('translationKey: solo', '独立'))
+  write('posts/draft.md', '---\ntranslationKey: solo\ndraft: true\nlang: en\n---\n# Hidden')
+
+  const {model} = await buildStaticSite(config())
+  const chinese = '/journal/posts/%E6%B9%96%20100%25'
+  const english = '/journal/%2541'
+  const expected = [
+    {
+      lang: 'zh-CN',
+      label: '简体中文',
+      href: chinese.slice('/journal'.length),
+      canonicalUrl: 'https://octo.github.io' + chinese,
+    },
+    {lang: 'en', label: 'English', href: '/%2541', canonicalUrl: 'https://octo.github.io' + english},
+  ]
+  expect(model.articles.find(a => a.stem === '湖 100%')?.translations).toEqual(expected)
+  expect(model.pages.find(a => a.stem === '%41')?.translations).toEqual(expected)
+  expect(model.articles.find(a => a.stem === 'alone')?.translations).toBeUndefined()
+  const read = (file: string) => fs.readFileSync(path.join(root, 'out', file), 'utf8')
+  expect(read('posts/alone.html')).not.toMatch(/hreflang=/i)
+  expect(read('posts/湖 100%.html')).toContain('aria-label="文章语言"')
+  expect(read('%41.html')).toContain('href="' + chinese + '"')
+  expect(read('posts/湖 100%.html')).toContain('href="' + english + '"')
+  const damaged = read('%41.html').replace(/<link\b[^>]*hreflang="zh-CN"[^>]*>/i, '')
+  fs.writeFileSync(path.join(root, 'out', '%41.html'), damaged)
+  expect(() => verifyPagesArtifact(config().outputDir, model)).toThrow('INVALID_TRANSLATION_LINK')
+}, 120000)
+
+it('publishes one archive row and shares the oldest opted-in discussion across translated posts', async () => {
+  write('slug.yml', 'lang: zh-CN')
+  write('posts/disabled.md', translatedPost('translationKey: walk\nlang: it\ncomments: false', 'Il lago', '2024-04-10'))
+  write('posts/walk.md', translatedPost('translationKey: walk\nlang: en\nslug: "%41"', 'A walk', '2025-03-05'))
+  write('posts/lake.md', translatedPost('translationKey: walk\nslug: "湖 100%"', '湖边'))
+  const {model, summary, atomXml} = await buildStaticSite({
+    ...config(),
+    comments: true,
+    commentsOrigin: 'https://comments.example.org',
+  })
+  expect(summary.totalPosts).toBe(1)
+  expect(model.nav.find(item => item.path === '/posts')?.count).toBe(1)
+  const [chinese, english, italian] = model.articles
+  expect(chinese.translationOf).toBe(italian.canonicalUrl)
+  expect(english.translationOf).toBe(italian.canonicalUrl)
+  expect(italian.translationOf).toBeUndefined()
+  expect(chinese.sharedDiscussion).toMatchObject({title: 'A walk', canonicalUrl: english.canonicalUrl})
+  const read = (file: string) => fs.readFileSync(path.join(root, 'out', file), 'utf8')
+  const index = read('posts/index.html')
+  expect(index.match(/data-post-row="/g)).toHaveLength(1)
+  expect(index).toMatch(/<h2[^>]*lang="zh-CN"[^>]*><a[^>]*>湖边<\/a>/)
+  expect(index).toMatch(/<time datetime="2024-04-10/i)
+  const home = read('index.html')
+  expect(home.match(/data-archive-post="/g)).toHaveLength(1)
+  expect(home.match(/data-archive-translation="/g)).toHaveLength(2)
+  for (const post of model.articles) expect(atomXml).toContain('<id>' + post.canonicalUrl + '</id>')
+
+  expect(Object.keys(JSON.parse(read('comments.json')).articles)).toEqual(['/journal/posts/%41'])
+  expect(read('posts/disabled.html')).not.toContain('data-comment-embed="true"')
+  const target = 'article=' + encodeURIComponent('https://octo.github.io/journal/posts/%2541')
+  const translated = read('posts/湖 100%.html')
+  for (const html of [read('posts/%41.html'), translated]) {
+    expect(html.match(/<iframe\b[^>]*>/)?.[0]).toContain(target)
+    expect(html.match(/<a\b[^>]*comments\.example\.org[^>]*>/)?.[0]).toContain(target)
+    expect(html).toContain('data-discussion-title="' + english.discussionTitle + '"')
+  }
+  expect(translated).toContain('data-canonical-url="' + chinese.canonicalUrl + '"')
+  const damaged = translated.replace(target, 'article=' + encodeURIComponent(chinese.canonicalUrl))
+  fs.writeFileSync(path.join(root, 'out/posts/湖 100%.html'), damaged)
+  expect(() => verifyPagesArtifact(config().outputDir, model)).toThrow('INVALID_COMMENT_EMBED')
+}, 120000)
+
+it('breaks publication ties by encoded path independently of the language menu and later translations', async () => {
+  write('posts/a.md', translatedPost('translationKey: walk\nlang: ja', '散歩'))
+  write('posts/b.md', translatedPost('translationKey: walk\nlang: en', 'Walk'))
+  for (const lang of ['en', 'ja']) {
+    write('slug.yml', 'lang: ' + lang)
+    if (lang === 'ja') write('posts/c.md', translatedPost('translationKey: walk\nlang: de', 'Spaziergang', '2026-03-12'))
+    const {model} = await compilePublication({...config(), comments: true})
+    const original = model.articles.find(post => !post.translationOf)!
+    expect(original.stem).toBe('a')
+    for (const version of model.articles.filter(post => post !== original)) {
+      expect(version.translationOf).toBe(original.canonicalUrl)
+      expect(version.sharedDiscussion?.canonicalUrl).toBe(original.canonicalUrl)
+    }
+  }
+})
+
+it('keeps one original across sections and lists each section’s first version in its own archive', async () => {
+  write('notes/first.md', translatedPost('translationKey: walk\nlang: ja', '散歩', '2025-12-20'))
+  write('posts/walk.md', translatedPost('translationKey: walk\nlang: en', 'A walk'))
+  write('posts/winter.md', dated.replaceAll('2026-01-01', '2026-01-10') + '# Winter')
+  write('posts/lake.md', translatedPost('translationKey: walk\nlang: zh', '散步', '2026-01-15'))
+  const {model} = await compilePublication({...config(), comments: true})
+  expect(countPosts(model.articles)).toBe(2)
+  expect(model.nav.find(item => item.path === '/notes')?.count).toBe(1)
+  expect(model.nav.find(item => item.path === '/posts')?.count).toBe(2)
+  const rows = archiveGroups(model.articles.filter(post => post.section === 'posts'))
+  expect(rows.map(row => row.post.stem)).toEqual(['winter', 'walk'])
+  expect(rows[1].versions.map(post => post.stem)).toEqual(['walk', 'lake'])
+  expect(model.articles.map(post => post.stem)).toEqual(['lake', 'winter', 'walk', 'first'])
+  expect(model.articles[0].translationOf).toBe(model.articles[3].canonicalUrl)
+  expect(model.articles[0].sharedDiscussion?.canonicalUrl).toBe(model.articles[2].canonicalUrl)
+})
+
+it('rejects duplicate languages in a translation group, including implicit site defaults', async () => {
+  write('slug.yml', 'lang: fr-CA')
+  write('posts/first.md', translatedPost('translationKey: walk', 'First'))
+  write('posts/second.md', translatedPost('lang: fr-ca\ntranslationKey: walk', 'Second'))
+  await expect(compilePublication(config())).rejects.toThrow(/DUPLICATE_TRANSLATION.*fr-CA/)
+})
+
+it('keeps regional versions distinguishable and accepts languages outside the UI catalogs', async () => {
+  for (const lang of ['en-US', 'en-GB', 'it']) {
+    write('posts/' + lang + '.md', translatedPost('translationKey: walk\nlang: ' + lang, 'Walk'))
+  }
+  const {model} = await compilePublication(config())
+  const versions = model.articles[0]!.translations!
+  expect(versions.map(v => v.lang)).toEqual(['en-GB', 'en-US', 'it'])
+  expect(new Set(versions.map(v => v.label)).size).toBe(3)
+  expect(versions[2]?.label).toMatch(/italiano/i)
+})
+
+it.each(['""', '[]', 'true', 'null'])('rejects an invalid translationKey of %s', async value => {
+  write('posts/entry.md', translatedPost('translationKey: ' + value, 'Post'))
+  await expect(compilePublication(config())).rejects.toThrow(/INVALID_FRONT_MATTER.*translationKey/)
+})
+
+it('reports translation keys on listings that do not render articles', async () => {
+  write('posts/index.md', '---\ntranslationKey: archive\n---\n# Posts')
+  await expect(compilePublication(config())).rejects.toThrow(/INVALID_TRANSLATION_TARGET.*posts\/index.md/)
+})
+
+it('distinguishes generated labels from identical author-supplied titles and navigation', async () => {
+  write('slug.yml', 'sections: {notes: posts, projects: projects}\nnav: [{path: /, label: Home}, /posts, /notes, /projects]\n')
+  write('posts/index.md', 'A short introduction.')
+  write('posts/first.md', dated + '# Entry')
+  write('notes/index.md', '# Notes')
+  write('notes/first.md', dated + '# Entry')
+  write('projects/index.md', '---\ntitle: Projects\n---\nSelected work.')
+  const {model} = await compilePublication(config())
+  expect(model.nav.map(item => [item.label, item.labelKey])).toEqual([
+    ['Home', undefined],
+    ['Posts', 'posts'],
+    ['Notes', undefined],
+    ['Projects', undefined],
+  ])
+  const intro = model.pages.find(page => page.section === 'posts')!
+  expect(intro.html).toContain('A short introduction.')
+  expect(intro.html).not.toContain('<h1')
+})
+
+it('discovers conventional root sections/pages in default order without slug.yml, supports nav order, and localizes the static interface', async () => {
   write('posts/first.md', dated + '# First Post')
   write('notes/note.md', dated + '# Quick Note')
   write('projects/tool.md', '# Tool')
@@ -682,7 +841,7 @@ it('discovers conventional root sections/pages in default order without slug.yml
     ['/uses', 'Uses'],
   ])
 
-  // Single-language zh-CN localizes default nav labels and rendered UI chrome
+  // The author’s configured language controls the static export.
   fs.rmSync(path.join(root, 'notes', 'index.md'))
   write('about.md', '# 关于我')
   write('slug.yml', 'lang: zh-CN\n')

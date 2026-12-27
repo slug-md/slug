@@ -1,5 +1,6 @@
 ---
 lang: zh-CN
+translationKey: one-sentence
 slug: "阅读 100%"
 published: 2025-12-28T23:55:00+08:00
 modified: 2025-12-29T00:10:00+08:00

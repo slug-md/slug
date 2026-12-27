@@ -3,9 +3,8 @@ import {ArrowLeftIcon, ArrowRightIcon, FileIcon, FileDirectoryIcon} from '@prime
 import type {PageRecord, PublicationModel} from '../build/types'
 import {treeSearchUrl} from '../build/tree-search'
 import {TreeSearch} from './TreeSearch'
-import {TreeMenu} from './TreeMenu'
+import {TreeLabel, TreeMenu, TreeNav} from './TreeMenu'
 import {treeNavigation} from '../lib/tree-navigation'
-import {getMessages} from '../lib/i18n'
 import {ArticlePanel} from './ArticlePanel'
 import {BlogShellBody} from './BlogShell'
 import {MobilePostToc, PostToc} from './PostToc'
@@ -16,14 +15,13 @@ export function TreePage({page, publication}: {page: PageRecord; publication: Pu
   const {current, trail} = treeNavigation(publication, page)
   const root = trail[0]!
   const {lang, license} = publication.site
-  const messages = getMessages(lang).tree
   const toc = page.toc ?? []
   const menu = <TreeMenu root={root.menu} current={current.href} />
   const rail = (
     <>
       {menu}
-      <PostToc entries={toc} lang={lang} />
-      <LicenseFooter lang={lang} license={license} />
+      <PostToc entries={toc} contentLang={page.lang ?? lang} />
+      <LicenseFooter license={license} />
     </>
   )
   return (
@@ -32,25 +30,26 @@ export function TreePage({page, publication}: {page: PageRecord; publication: Pu
         <TreeSearch
           key={current.href}
           title={root.title}
-          lang={lang}
           url={treeSearchUrl(publication.site.encodedBasePath, page.section)}
         />
         <details className={styles.mobile}>
-          <summary className={styles.summary}>{messages.contents}</summary>
+          <summary className={styles.summary}>
+            <TreeLabel name="contents" />
+          </summary>
           {menu}
         </details>
-        <MobilePostToc entries={toc} lang={lang} />
+        <MobilePostToc entries={toc} contentLang={page.lang ?? lang} />
         {trail.length > 1 && (
-          <nav aria-label={messages.breadcrumbs} className={styles.crumbs}>
+          <TreeNav label="breadcrumbs">
             {trail.slice(0, -1).map(item => (
               <span key={item.href}>
                 <Link href={item.href}>{item.title}</Link> <span aria-hidden="true">/</span>
               </span>
             ))}
             <span aria-current="page">{current.title}</span>
-          </nav>
+          </TreeNav>
         )}
-        <ArticlePanel html={page.html} lang={page.lang} />
+        <ArticlePanel html={page.html} lang={page.lang ?? lang} translations={page.translations} />
         {current.children.length > 0 && (
           <ul className={styles.children}>
             {current.children.map(item => (
@@ -68,11 +67,11 @@ export function TreePage({page, publication}: {page: PageRecord; publication: Pu
           </ul>
         )}
         {(current.previous || current.next) && (
-          <nav className={styles.pager} aria-label={messages.contents}>
+          <TreeNav label="contents">
             {current.previous && (
               <Link className={styles.pagerLink} rel="prev" href={current.previous.href}>
                 <span className={styles.direction}>
-                  <ArrowLeftIcon /> {messages.previous}
+                  <ArrowLeftIcon /> <TreeLabel name="previous" />
                 </span>
                 {current.previous.title}
               </Link>
@@ -80,12 +79,12 @@ export function TreePage({page, publication}: {page: PageRecord; publication: Pu
             {current.next && (
               <Link className={styles.pagerLink} rel="next" href={current.next.href}>
                 <span className={styles.direction}>
-                  {messages.next} <ArrowRightIcon />
+                  <TreeLabel name="next" /> <ArrowRightIcon />
                 </span>
                 {current.next.title}
               </Link>
             )}
-          </nav>
+          </TreeNav>
         )}
       </div>
     </BlogShellBody>

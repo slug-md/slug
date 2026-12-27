@@ -1,6 +1,6 @@
 'use client'
 
-import {FileIcon, FlameIcon, XIcon} from '@primer/octicons-react'
+import {FileIcon, FlameIcon, GlobeIcon, XIcon} from '@primer/octicons-react'
 import {Button, Timeline} from '@primer/react'
 import {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
 import type {ArticleSummary} from '../build/types'
@@ -11,18 +11,22 @@ import {
   formatLocalizedShortMonthDay,
   getLocalizedShortMonths,
   getLocalizedWeekdaysShort,
-  getMessages,
 } from '../lib/i18n'
 import {NextPrimerLink} from './NextPrimerLink'
+import {useLanguage} from './LanguageProvider'
 import styles from './OverviewArchive.module.css'
 
 const noopSubscribe = () => () => {}
 
+export type TimelineEntry = Pick<
+  ArticleSummary,
+  'lang' | 'stem' | 'section' | 'encodedPath' | 'title' | 'publishedAt' | 'publishedLocalDate'
+> & {description?: string; translationLabel?: string}
+
 interface OverviewArchiveProps {
-  articles: ArticleSummary[]
+  articles: TimelineEntry[]
   timezone: string
   initialTodayLocalDate: string
-  lang?: string
 }
 
 // Iconic 7x53 "</> WITH ♥" pixel-art doodle (1 = blue, 2 = peach, 3 = red)
@@ -87,6 +91,7 @@ function getTodayInTimezone(timeZone: string): string {
 interface CalendarCell {
   date: string | null
   count: number
+  translations: number
   level: 0 | 1 | 2 | 3 | 4
   doodleLevel: 0 | 1 | 2 | 3
   colIndex: number
@@ -103,7 +108,7 @@ interface TimelineGroup {
   key: string
   headingMain: string
   headingMuted?: string
-  items: ArticleSummary[]
+  items: TimelineEntry[]
 }
 
 interface TooltipState {
@@ -114,8 +119,8 @@ interface TooltipState {
   align: 'left' | 'center' | 'right'
 }
 
-export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang}: OverviewArchiveProps) {
-  const messages = getMessages(lang)
+export function OverviewArchive({articles, timezone, initialTodayLocalDate}: OverviewArchiveProps) {
+  const {messages, lang, siteLang} = useLanguage()
   const monthShort = useMemo(() => getLocalizedShortMonths(lang), [lang])
   const [monLabel, wedLabel, friLabel] = useMemo(() => getLocalizedWeekdaysShort(lang), [lang])
   const todayLocalDate = useSyncExternalStore(
@@ -139,13 +144,21 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
     }
   }, [selectedYear, todayLocalDate])
 
-  // Daily post counts map keyed by pre-computed site-local YYYY-MM-DD
-  const countsByDate = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const a of articles) {
-      map.set(a.publishedLocalDate, (map.get(a.publishedLocalDate) ?? 0) + 1)
+  // A translation is activity on its own publication date, without adding a second post.
+  const {countsByDate, totalTranslations} = useMemo(() => {
+    const countsByDate = new Map<string, {count: number; translations: number}>()
+    let totalTranslations = 0
+    for (const entry of articles) {
+      const day = countsByDate.get(entry.publishedLocalDate) ?? {count: 0, translations: 0}
+      if (entry.translationLabel) {
+        day.translations++
+        totalTranslations++
+      } else {
+        day.count++
+      }
+      countsByDate.set(entry.publishedLocalDate, day)
     }
-    return map
+    return {countsByDate, totalTranslations}
   }, [articles])
 
   const todayYear = parseDateParts(todayLocalDate).year
@@ -161,7 +174,7 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
   const rangeEnd = selectedYear !== null ? `${selectedYear}-12-31` : todayLocalDate
 
   // Build calendar columns (weeks Sun..Sat) and month labels
-  const {weeks, monthLabels, periodTotalCount} = useMemo(() => {
+  const {weeks, monthLabels, periodTotalCount, periodTranslations} = useMemo(() => {
     const startUtc = toUtcDate(rangeStart)
     const endUtc = toUtcDate(rangeEnd)
 
@@ -175,6 +188,7 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
     const builtMonthLabels: Array<{colIndex: number; label: string}> = []
     let lastLabeledMonth = -1
     let totalInPeriod = 0
+    let periodTranslations = 0
 
     const cursor = new Date(gridStartUtc)
     let colIdx = 0
@@ -189,12 +203,14 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
           if (weekFirstInRangeMonth === null && cursor.getUTCDate() <= 7) {
             weekFirstInRangeMonth = cursor.getUTCMonth()
           }
-          const count = countsByDate.get(ymd) ?? 0
+          const {count = 0, translations = 0} = countsByDate.get(ymd) ?? {}
           totalInPeriod += count
-          const level = Math.min(4, count) as 0 | 1 | 2 | 3 | 4
+          periodTranslations += translations
+          const level = Math.min(4, count + translations) as 0 | 1 | 2 | 3 | 4
           week.push({
             date: ymd,
             count,
+            translations,
             level,
             doodleLevel: computeDoodleLevel(colIdx, rowIdx),
             colIndex: colIdx,
@@ -204,6 +220,7 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
           week.push({
             date: null,
             count: 0,
+            translations: 0,
             level: 0,
             doodleLevel: 0,
             colIndex: colIdx,
@@ -222,7 +239,7 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
       colIdx += 1
     }
 
-    return {weeks: builtWeeks, monthLabels: builtMonthLabels, periodTotalCount: totalInPeriod}
+    return {weeks: builtWeeks, monthLabels: builtMonthLabels, periodTotalCount: totalInPeriod, periodTranslations}
   }, [rangeStart, rangeEnd, countsByDate, monthShort])
 
   // Year list: from max(todayYear, latest post year) down to earliest post year, including empty years
@@ -243,10 +260,10 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
   }, [articles, todayYear])
 
   // Build archive timeline groups according to active filter state
-  const {timelineGroups, selectedDayHasPosts} = useMemo(() => {
+  const {timelineGroups, selectedDayHasActivity} = useMemo(() => {
     // 1. Initial unfiltered state: show ALL admitted posts (including future-dated posts)
     if (selectedYear === null && selectedDate === null) {
-      const byMonth = new Map<string, ArticleSummary[]>()
+      const byMonth = new Map<string, TimelineEntry[]>()
       for (const article of articles) {
         const ym = article.publishedLocalDate.slice(0, 7)
         const list = byMonth.get(ym) ?? []
@@ -257,7 +274,7 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
         const {monthName, year} = formatLocalizedMonthYear(ym, lang)
         return {key: ym, headingMain: monthName, headingMuted: year, items}
       })
-      return {timelineGroups: groups, selectedDayHasPosts: true}
+      return {timelineGroups: groups, selectedDayHasActivity: true}
     }
 
     // 2. Filtered by year and/or day
@@ -280,7 +297,7 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
       }
 
       const selectedYm = selectedDate.slice(0, 7)
-      const byMonth = new Map<string, ArticleSummary[]>()
+      const byMonth = new Map<string, TimelineEntry[]>()
       for (const article of earlier) {
         const ym = article.publishedLocalDate.slice(0, 7)
         const list = byMonth.get(ym) ?? []
@@ -298,11 +315,11 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
         })
       }
 
-      return {timelineGroups: groups, selectedDayHasPosts: onSelectedDay.length > 0}
+      return {timelineGroups: groups, selectedDayHasActivity: onSelectedDay.length > 0}
     }
 
     // Year selected, no specific day
-    const byMonth = new Map<string, ArticleSummary[]>()
+    const byMonth = new Map<string, TimelineEntry[]>()
     for (const article of matching) {
       const ym = article.publishedLocalDate.slice(0, 7)
       const list = byMonth.get(ym) ?? []
@@ -313,7 +330,7 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
       const {monthName, year} = formatLocalizedMonthYear(ym, lang)
       return {key: ym, headingMain: monthName, headingMuted: year, items}
     })
-    return {timelineGroups: groups, selectedDayHasPosts: true}
+    return {timelineGroups: groups, selectedDayHasActivity: true}
   }, [articles, selectedYear, selectedDate, rollingStartDate, lang, messages])
 
   const isFiltered = selectedYear !== null || selectedDate !== null
@@ -346,18 +363,21 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
     setTooltip({cell, label, left, top, align})
   }
 
+  const withTranslations = (text: string, count: number) =>
+    count ? text + ' · ' + messages.archive.translations(count) : text
+
   const calendarHeading =
     selectedYear !== null
       ? messages.archive.postsInYear(periodTotalCount, selectedYear)
       : messages.archive.postsInLastYear(periodTotalCount)
 
   const liveAnnouncement = selectedDate
-    ? selectedDayHasPosts
+    ? selectedDayHasActivity
       ? messages.archive.filteredToDate(formatLocalizedHumanDate(selectedDate, lang))
       : messages.archive.noPostsOn(formatLocalizedHumanDate(selectedDate, lang))
     : selectedYear !== null
-      ? messages.archive.filteredToYear(selectedYear, periodTotalCount)
-      : messages.archive.showingAll(articles.length)
+      ? withTranslations(messages.archive.filteredToYear(selectedYear, periodTotalCount), periodTranslations)
+      : withTranslations(messages.archive.showingAll(articles.length - totalTranslations), totalTranslations)
 
   const tooltipAlignClass =
     tooltip?.align === 'left'
@@ -372,7 +392,7 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
       <section aria-labelledby="activity-graph-heading" className={styles.graphSection}>
         <div className={styles.graphHeaderRow}>
           <h2 className={styles.sectionHeading} data-calendar-heading="true" id="activity-graph-heading">
-            {calendarHeading}
+            {withTranslations(calendarHeading, periodTranslations)}
           </h2>
           {isFiltered && (
             <Button
@@ -433,9 +453,10 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
                           return <span aria-hidden="true" className={styles.emptyCell} key={`pad-${wIdx}-${rIdx}`} />
                         }
                         const isSelected = selectedDate === cell.date
-                        const cellLabel = messages.archive.cellPostsOn(
-                          cell.count,
-                          formatLocalizedHumanDate(cell.date, lang),
+                        const date = formatLocalizedHumanDate(cell.date, lang)
+                        const cellLabel = withTranslations(
+                          cell.translations && !cell.count ? date : messages.archive.cellPostsOn(cell.count, date),
+                          cell.translations,
                         )
 
                         return (
@@ -444,6 +465,7 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
                             aria-pressed={isSelected}
                             className={`${styles.dayCell} ${isSelected ? styles.dayCellSelected : ''}`}
                             data-calendar-count={cell.count}
+                            data-calendar-translations={cell.translations || undefined}
                             data-calendar-date={cell.date}
                             data-doodle={!dataRevealed && cell.doodleLevel > 0 ? cell.doodleLevel : undefined}
                             data-level={dataRevealed ? cell.level : 0}
@@ -516,7 +538,7 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
             </div>
           ) : (
             <>
-              {selectedDate && !selectedDayHasPosts && (
+              {selectedDate && !selectedDayHasActivity && (
                 <div className={styles.emptyNotice} data-archive-day-empty="true">
                   <span>{messages.archive.noPostsOn(formatLocalizedHumanDate(selectedDate, lang))}</span>
                   <button className={styles.inlineResetBtn} onClick={handleReset} type="button">
@@ -553,32 +575,56 @@ export function OverviewArchive({articles, timezone, initialTodayLocalDate, lang
 
                       <Timeline className={styles.timeline} clipSidebar>
                         {group.items.map(post => (
-                          <Timeline.Item data-archive-post={post.stem} key={post.encodedPath}>
+                          <Timeline.Item
+                            data-archive-post={post.translationLabel ? undefined : post.stem}
+                            data-archive-translation={post.translationLabel ? post.stem : undefined}
+                            key={post.encodedPath}
+                          >
                             <Timeline.Badge>
-                              <FlameIcon size={16} />
+                              {post.translationLabel ? <GlobeIcon size={16} /> : <FlameIcon size={16} />}
                             </Timeline.Badge>
                             <Timeline.Body className={styles.timelineBody}>
                               <div className={styles.timelineEventRow}>
-                                <span className={styles.eventLabel}>{messages.archive.publishedAPost}</span>
+                                <span className={styles.eventLabel}>
+                                  {post.translationLabel ? (
+                                    <>
+                                      {messages.archive.addedTranslation} ·{' '}
+                                      <bdi lang={post.lang ?? siteLang}>{post.translationLabel}</bdi>
+                                    </>
+                                  ) : (
+                                    messages.archive.publishedAPost
+                                  )}
+                                </span>
                                 <time className={styles.eventDate} dateTime={post.publishedAt}>
                                   {formatLocalizedShortMonthDay(post.publishedLocalDate, lang)}
                                 </time>
                               </div>
 
-                              <div className={styles.postCard}>
-                                <span aria-hidden="true" className={styles.postFileIcon}>
-                                  <FileIcon size={16} />
-                                </span>
-                                <div className={styles.postCardContent}>
-                                  <NextPrimerLink
-                                    className={styles.postCardLink}
-                                    href={articleRoute(post.stem, post.section)}
-                                  >
-                                    {post.title}
-                                  </NextPrimerLink>
-                                  <p className={styles.postCardDesc}>{post.description}</p>
+                              {post.translationLabel ? (
+                                <NextPrimerLink
+                                  className={styles.translationTitle}
+                                  lang={post.lang ?? siteLang}
+                                  hrefLang={post.lang ?? siteLang}
+                                  href={articleRoute(post.stem, post.section)}
+                                >
+                                  {post.title}
+                                </NextPrimerLink>
+                              ) : (
+                                <div className={styles.postCard}>
+                                  <span aria-hidden="true" className={styles.postFileIcon}>
+                                    <FileIcon size={16} />
+                                  </span>
+                                  <div className={styles.postCardContent} lang={post.lang ?? siteLang}>
+                                    <NextPrimerLink
+                                      className={styles.postCardLink}
+                                      href={articleRoute(post.stem, post.section)}
+                                    >
+                                      {post.title}
+                                    </NextPrimerLink>
+                                    <p className={styles.postCardDesc}>{post.description}</p>
+                                  </div>
                                 </div>
-                              </div>
+                              )}
                             </Timeline.Body>
                           </Timeline.Item>
                         ))}

@@ -1,6 +1,7 @@
 'use client'
 
-import {BookIcon, LogIcon} from '@primer/octicons-react'
+import {INTERFACE_LANGUAGES} from '@slug/contract'
+import {BookIcon, GlobeIcon, LogIcon} from '@primer/octicons-react'
 import {Avatar, UnderlineNav} from '@primer/react'
 import NextLink from 'next/link'
 import {usePathname} from 'next/navigation'
@@ -14,6 +15,8 @@ import {
   type KeyboardEvent,
 } from 'react'
 import {normalizeNavRoute} from '../lib/href'
+import {languageNames, resolveLocaleKey} from '../lib/i18n'
+import {useLanguage} from './LanguageProvider'
 import {ThemeToggle} from './ThemeToggle'
 import styles from './NavigationBar.module.css'
 
@@ -49,6 +52,7 @@ function getMobileServerSnapshot(): boolean {
 }
 
 export function NavigationBar({encodedBasePath, exportAliases, items, authorName, avatarUrl}: NavigationBarProps) {
+  const {messages, siteLang, lang, preference, choose} = useLanguage()
   const pathname = usePathname() || '/'
   const route = normalizeNavRoute(pathname, encodedBasePath, exportAliases)
   const active = items
@@ -68,7 +72,7 @@ export function NavigationBar({encodedBasePath, exportAliases, items, authorName
     const container = navSlotRef.current
     if (!rootEl || !container) return
 
-    const nav = container.querySelector<HTMLElement>('nav[aria-label="Primary"]')
+    const nav = container.querySelector<HTMLElement>('nav')
     const list = nav?.querySelector<HTMLElement>('ul')
     if (!nav || !list) return
 
@@ -107,7 +111,7 @@ export function NavigationBar({encodedBasePath, exportAliases, items, authorName
     evaluateCompactSpace()
 
     const container = navSlotRef.current
-    const nav = container?.querySelector<HTMLElement>('nav[aria-label="Primary"]')
+    const nav = container?.querySelector<HTMLElement>('nav')
     const list = nav?.querySelector<HTMLElement>('ul')
     if (!nav || typeof ResizeObserver === 'undefined') return
 
@@ -118,7 +122,7 @@ export function NavigationBar({encodedBasePath, exportAliases, items, authorName
     if (list) observer.observe(list)
 
     return () => observer.disconnect()
-  }, [evaluateCompactSpace, isMobile, items])
+  }, [evaluateCompactSpace, isMobile, items, lang])
 
   // Track sticky threshold and large-avatar scroll visibility on desktop
   useEffect(() => {
@@ -172,9 +176,7 @@ export function NavigationBar({encodedBasePath, exportAliases, items, authorName
     if (target.closest('[role="menu"]')) return
 
     const candidates = Array.from(
-      container.querySelectorAll<HTMLElement>(
-        'nav[aria-label="Primary"] a[href], nav[aria-label="Primary"] button[data-component="overflow-menu-button"]',
-      ),
+      container.querySelectorAll<HTMLElement>('nav a[href], nav button[data-component="overflow-menu-button"]'),
     ).filter(el => {
       const style = getComputedStyle(el)
       return style.visibility !== 'hidden' && style.display !== 'none' && el.getBoundingClientRect().width > 0
@@ -229,7 +231,12 @@ export function NavigationBar({encodedBasePath, exportAliases, items, authorName
         onKeyDown={handleNavKeyDown}
         ref={navSlotRef}
       >
-        <UnderlineNav aria-label="Primary" className={styles.tabs} variant="flush">
+        <UnderlineNav
+          aria-label={messages.controls.primary}
+          className={styles.tabs}
+          hideIconsBreakpoint="small"
+          variant="flush"
+        >
           {items.map(item => (
             <UnderlineNav.Item
               key={item.path}
@@ -248,12 +255,32 @@ export function NavigationBar({encodedBasePath, exportAliases, items, authorName
                 )
               }
             >
-              {item.label}
+              {item.labelKey ? messages.nav[item.labelKey] : item.label}
             </UnderlineNav.Item>
           ))}
         </UnderlineNav>
       </div>
 
+      {preference !== undefined && (
+        <label className={styles.language} title={messages.controls.language}>
+          <GlobeIcon size={16} />
+          <select
+            className={styles.languageSelect}
+            aria-label={messages.controls.language}
+            value={preference}
+            onChange={event => choose(event.currentTarget.value)}
+          >
+            <option value="">
+              {messages.controls.siteDefault} ({languageNames[resolveLocaleKey(siteLang)]})
+            </option>
+            {INTERFACE_LANGUAGES.map(key => (
+              <option key={key} value={key} lang={key}>
+                {languageNames[key]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div aria-hidden="true" className={styles.themeSpacer} />
 
       <div className={styles.themeDock}>

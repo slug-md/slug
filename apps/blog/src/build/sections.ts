@@ -1,6 +1,7 @@
 import {ARTICLE_ROUTE_SEGMENT, encodePathSegment, validateDecodedSegment} from '@slug/contract'
 import {isNavigationIcon, renderNavigationIcon} from './navigation-icons'
-import {getMessages} from '../lib/i18n'
+import {countPosts} from './article-groups'
+import {getMessages, type SiteMessages} from '../lib/i18n'
 import type {BuildDiagnostic, PublicationModel} from './types'
 
 export interface Section {
@@ -9,10 +10,12 @@ export interface Section {
   title: string
   feed: boolean
   explicitTitle?: boolean
+  titleKey?: keyof SiteMessages['nav']
 }
 export interface NavigationItem {
   path: string
   label: string
+  labelKey?: keyof SiteMessages['nav']
   iconSvg?: string
   count?: number
 }
@@ -433,13 +436,15 @@ export function navigation(
   hints?: NavigationDiagnosticHints,
 ): NavigationItem[] {
   const destinations = new Map<string, NavigationItem>()
-  const add = (path: string, label: string, count?: number) =>
-    destinations.set(path, {path: path.split('/').map(encodePathSegment).join('/'), label, count})
-  add('/', getMessages(model.site.lang).nav.home)
+  const add = (path: string, label: string, count?: number, labelKey?: NavigationItem['labelKey']) =>
+    destinations.set(path, {path: path.split('/').map(encodePathSegment).join('/'), label, count, labelKey})
+  add('/', getMessages(model.site.lang).nav.home, undefined, 'home')
   for (const section of model.sections) {
     const index = model.pages.find(p => p.sectionIndex && p.section === section.name)
-    const count = section.kind === 'posts' ? model.articles.filter(a => a.section === section.name).length : undefined
-    add('/' + section.name, index?.title ?? section.title, count)
+    const count = section.kind === 'posts'
+      ? countPosts(model.articles.filter(a => a.section === section.name))
+      : undefined
+    add('/' + section.name, index?.title ?? section.title, count, section.titleKey)
   }
   const standalonePages = model.pages.filter(page => !page.sectionIndex)
   for (const doc of [...model.articles, ...standalonePages])
@@ -506,7 +511,12 @@ export function navigation(
         message: `Duplicate navigation path ${path}`,
       })
     } else {
-      items.push({...target, iconSvg: icon ? renderNavigationIcon(icon) : undefined, label: label ?? target.label})
+      items.push({
+        ...target,
+        iconSvg: icon ? renderNavigationIcon(icon) : undefined,
+        label: label ?? target.label,
+        labelKey: label === undefined ? target.labelKey : undefined,
+      })
     }
   }
   return items

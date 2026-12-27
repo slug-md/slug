@@ -7,10 +7,10 @@ function encode(bytes: Uint8Array) {
     .replaceAll('=', '')
 }
 
-export async function signInInTab(query: string) {
+export async function signInInTab(query: string, blockedMessage: string) {
   // Open synchronously during user activation. Leave tab vs window to the browser.
   const tab = window.open('about:blank', '_blank')
-  if (!tab) throw new Error('Allow new tabs for sign-in or continue on the thread page.')
+  if (!tab) throw new Error(blockedMessage)
   const verifier = encode(crypto.getRandomValues(new Uint8Array(32)))
   const params = new URLSearchParams(query)
   try {

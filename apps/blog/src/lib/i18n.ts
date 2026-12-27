@@ -1,4 +1,29 @@
+import {isInterfaceLanguage, type InterfaceLanguage} from '@slug/contract'
+
+export const languageNames: Record<InterfaceLanguage, string> = {
+  en: 'English',
+  'zh-Hans': '简体中文',
+  'zh-Hant': '繁體中文',
+  ja: '日本語',
+  ko: '한국어',
+  fr: 'Français',
+  de: 'Deutsch',
+  es: 'Español',
+}
+
 export interface SiteMessages {
+  controls: {
+    language: string
+    articleLanguage: string
+    siteDefault: string
+    primary: string
+    comments: string
+    openDiscussion: string
+    stars: (n: number, repo: string) => string
+    forks: (n: number, repo: string) => string
+    theme: {auto: string; light: string; dark: string}
+    switchTheme: (current: string, next: string) => string
+  }
   nav: {
     home: string
     posts: string
@@ -31,7 +56,7 @@ export interface SiteMessages {
   listing: {
     publishedOn: (date: string) => string
     modifiedOn: (date: string) => string
-    readingTime: (label: string) => string
+    readingTime: (minutes: number) => string
     emptyPosts: string
     source: string
     liveDemo: string
@@ -52,6 +77,8 @@ export interface SiteMessages {
     noPostsInYear: (year: number) => string
     noPostsInPeriod: string
     publishedAPost: string
+    addedTranslation: string
+    translations: (count: number) => string
     postsInYear: (count: number, year: number) => string
     postsInLastYear: (count: number) => string
     cellPostsOn: (count: number, date: string) => string
@@ -70,25 +97,41 @@ export interface SiteMessages {
   }
 }
 
-type LocaleKey = 'en' | 'zh-Hans' | 'zh-Hant' | 'ja' | 'ko' | 'fr' | 'de' | 'es'
-
-function resolveLocaleKey(lang?: string): LocaleKey {
-  const normalized = (lang ?? 'en').trim().toLowerCase()
-  if (!normalized || normalized === 'en' || normalized.startsWith('en-')) return 'en'
-  if (normalized.startsWith('zh')) {
-    if (/(?:^|-)(?:tw|hk|mo|hant)(?:$|-)/.test(normalized)) return 'zh-Hant'
-    return 'zh-Hans'
+export function resolveLocaleKey(lang?: string): InterfaceLanguage {
+  const [language, ...parts] = (lang ?? 'en').trim().toLowerCase().split('-')
+  if (language === 'zh') {
+    if (parts.includes('hans')) return 'zh-Hans'
+    return parts.some(part => ['tw', 'hk', 'mo', 'hant'].includes(part)) ? 'zh-Hant' : 'zh-Hans'
   }
-  if (normalized === 'ja' || normalized.startsWith('ja-')) return 'ja'
-  if (normalized === 'ko' || normalized.startsWith('ko-')) return 'ko'
-  if (normalized === 'fr' || normalized.startsWith('fr-')) return 'fr'
-  if (normalized === 'de' || normalized.startsWith('de-')) return 'de'
-  if (normalized === 'es' || normalized.startsWith('es-')) return 'es'
+  if (language === 'ja' || language === 'ko' || language === 'fr' || language === 'de' || language === 'es') {
+    return language
+  }
   return 'en'
 }
 
-const MESSAGES: Record<LocaleKey, SiteMessages> = {
+// Authors can publish in languages that have no interface catalog. Resolve the
+// native display name at build time so every browser sees the same labels.
+export function articleLanguageName(lang: string): string {
+  const locale = new Intl.Locale(lang)
+  if (locale.language === 'zh') return languageNames[resolveLocaleKey(lang)]
+  if (isInterfaceLanguage(locale.language)) return languageNames[locale.language]
+  return new Intl.DisplayNames([lang], {type: 'language'}).of(locale.baseName) ?? lang
+}
+
+const MESSAGES: Record<InterfaceLanguage, SiteMessages> = {
   en: {
+    controls: {
+      language: 'Interface language',
+      articleLanguage: 'Article language',
+      siteDefault: 'Site default',
+      primary: 'Primary',
+      comments: 'Comments',
+      openDiscussion: 'Open the discussion',
+      stars: (n, repo) => `${n} stars on ${repo}`,
+      forks: (n, repo) => `${n} forks of ${repo}`,
+      theme: {auto: 'Auto', light: 'Light', dark: 'Dark'},
+      switchTheme: (current, next) => `Theme: ${current}. Switch to ${next} theme`,
+    },
     nav: {
       home: 'Home',
       posts: 'Posts',
@@ -121,7 +164,7 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     listing: {
       publishedOn: date => `Published on ${date}`,
       modifiedOn: date => `Modified on ${date}`,
-      readingTime: label => `Reading Time: ${label}`,
+      readingTime: n => (n <= 1 ? 'Reading Time: under 1 minute' : `Reading Time: ${n} min read`),
       emptyPosts: 'No posts published yet.',
       source: 'Source',
       liveDemo: 'Live demo',
@@ -142,6 +185,8 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       noPostsInYear: year => `No posts published in ${year}.`,
       noPostsInPeriod: 'No posts match the selected period.',
       publishedAPost: 'Published a post',
+      addedTranslation: 'Added a translation',
+      translations: count => `${count} ${count === 1 ? 'translation' : 'translations'}`,
       postsInYear: (count, year) => `${count} ${count === 1 ? 'post' : 'posts'} in ${year}`,
       postsInLastYear: count => `${count} ${count === 1 ? 'post' : 'posts'} in the last year`,
       cellPostsOn: (count, date) =>
@@ -161,6 +206,18 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     },
   },
   'zh-Hans': {
+    controls: {
+      language: '界面语言',
+      articleLanguage: '文章语言',
+      siteDefault: '网站默认语言',
+      primary: '主导航',
+      comments: '评论',
+      openDiscussion: '打开讨论',
+      stars: (n, repo) => `${repo} 获得 ${n} 个星标`,
+      forks: (n, repo) => `${repo} 有 ${n} 个分支`,
+      theme: {auto: '自动', light: '浅色', dark: '深色'},
+      switchTheme: (current, next) => `主题：${current}。切换到${next}主题`,
+    },
     nav: {
       home: '首页',
       posts: '文章',
@@ -193,7 +250,7 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     listing: {
       publishedOn: date => `发布于 ${date}`,
       modifiedOn: date => `更新于 ${date}`,
-      readingTime: label => `阅读时间：${label}`,
+      readingTime: n => (n <= 1 ? '阅读时间：不到 1 分钟' : `阅读时间：${n} 分钟`),
       emptyPosts: '暂未发布文章。',
       source: '源码',
       liveDemo: '在线演示',
@@ -214,6 +271,8 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       noPostsInYear: year => `${year} 年没有发布文章。`,
       noPostsInPeriod: '所选时间段内没有匹配的文章。',
       publishedAPost: '发布了文章',
+      addedTranslation: '添加了译文',
+      translations: count => `${count} 篇译文`,
       postsInYear: (count, year) => `${year} 年共 ${count} 篇文章`,
       postsInLastYear: count => `过去一年共 ${count} 篇文章`,
       cellPostsOn: (count, date) => `${date}：${count === 0 ? '无文章' : `${count} 篇文章`}`,
@@ -232,6 +291,18 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     },
   },
   'zh-Hant': {
+    controls: {
+      language: '介面語言',
+      articleLanguage: '文章語言',
+      siteDefault: '網站預設語言',
+      primary: '主要導覽',
+      comments: '留言',
+      openDiscussion: '開啟討論',
+      stars: (n, repo) => `${repo} 獲得 ${n} 顆星`,
+      forks: (n, repo) => `${repo} 有 ${n} 個分支`,
+      theme: {auto: '自動', light: '淺色', dark: '深色'},
+      switchTheme: (current, next) => `主題：${current}。切換至${next}主題`,
+    },
     nav: {
       home: '首頁',
       posts: '文章',
@@ -264,7 +335,7 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     listing: {
       publishedOn: date => `發佈於 ${date}`,
       modifiedOn: date => `更新於 ${date}`,
-      readingTime: label => `閱讀時間：${label}`,
+      readingTime: n => (n <= 1 ? '閱讀時間：不到 1 分鐘' : `閱讀時間：${n} 分鐘`),
       emptyPosts: '尚未發佈文章。',
       source: '原始碼',
       liveDemo: '線上展示',
@@ -285,6 +356,8 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       noPostsInYear: year => `${year} 年沒有發佈文章。`,
       noPostsInPeriod: '所選期間內沒有符合的文章。',
       publishedAPost: '發佈了文章',
+      addedTranslation: '新增了譯文',
+      translations: count => `${count} 篇譯文`,
       postsInYear: (count, year) => `${year} 年共 ${count} 篇文章`,
       postsInLastYear: count => `過去一年共 ${count} 篇文章`,
       cellPostsOn: (count, date) => `${date}：${count === 0 ? '無文章' : `${count} 篇文章`}`,
@@ -303,6 +376,18 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     },
   },
   ja: {
+    controls: {
+      language: '表示言語',
+      articleLanguage: '記事の言語',
+      siteDefault: 'サイトの既定の言語',
+      primary: 'メインナビゲーション',
+      comments: 'コメント',
+      openDiscussion: 'ディスカッションを開く',
+      stars: (n, repo) => `${repo} のスター ${n} 件`,
+      forks: (n, repo) => `${repo} のフォーク ${n} 件`,
+      theme: {auto: '自動', light: 'ライト', dark: 'ダーク'},
+      switchTheme: (current, next) => `テーマ：${current}。${next}に切り替える`,
+    },
     nav: {
       home: 'ホーム',
       posts: '記事',
@@ -335,7 +420,7 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     listing: {
       publishedOn: date => `公開日: ${date}`,
       modifiedOn: date => `更新日: ${date}`,
-      readingTime: label => `読了目安: ${label}`,
+      readingTime: n => (n <= 1 ? '読了目安: 1分未満' : `読了目安: ${n}分`),
       emptyPosts: 'まだ記事が公開されていません。',
       source: 'ソース',
       liveDemo: 'デモ',
@@ -356,6 +441,8 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       noPostsInYear: year => `${year} 年に公開された記事はありません。`,
       noPostsInPeriod: '選択した期間に一致する記事はありません。',
       publishedAPost: '記事を公開しました',
+      addedTranslation: '翻訳を追加しました',
+      translations: count => `翻訳 ${count} 件`,
       postsInYear: (count, year) => `${year} 年の記事: ${count} 件`,
       postsInLastYear: count => `過去 1 年間の記事: ${count} 件`,
       cellPostsOn: (count, date) => `${date}: ${count === 0 ? '記事なし' : `${count} 件の記事`}`,
@@ -374,6 +461,18 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     },
   },
   ko: {
+    controls: {
+      language: '표시 언어',
+      articleLanguage: '글 언어',
+      siteDefault: '사이트 기본 언어',
+      primary: '기본 탐색',
+      comments: '댓글',
+      openDiscussion: '토론 열기',
+      stars: (n, repo) => `${repo} 스타 ${n}개`,
+      forks: (n, repo) => `${repo} 포크 ${n}개`,
+      theme: {auto: '자동', light: '라이트', dark: '다크'},
+      switchTheme: (current, next) => `테마: ${current}. ${next} 테마로 전환`,
+    },
     nav: {
       home: '홈',
       posts: '글',
@@ -406,7 +505,7 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     listing: {
       publishedOn: date => `작성일: ${date}`,
       modifiedOn: date => `수정일: ${date}`,
-      readingTime: label => `읽는 시간: ${label}`,
+      readingTime: n => (n <= 1 ? '읽는 시간: 1분 미만' : `읽는 시간: ${n}분`),
       emptyPosts: '아직 게시된 글이 없습니다.',
       source: '소스',
       liveDemo: '데모',
@@ -427,6 +526,8 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       noPostsInYear: year => `${year}년에 게시된 글이 없습니다.`,
       noPostsInPeriod: '선택한 기간에 해당하는 글이 없습니다.',
       publishedAPost: '글을 게시했습니다',
+      addedTranslation: '번역을 추가했습니다',
+      translations: count => `번역 ${count}개`,
       postsInYear: (count, year) => `${year}년 글 ${count}개`,
       postsInLastYear: count => `지난 1년간 글 ${count}개`,
       cellPostsOn: (count, date) => `${date}: ${count === 0 ? '글 없음' : `글 ${count}개`}`,
@@ -445,6 +546,18 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     },
   },
   fr: {
+    controls: {
+      language: 'Langue de l’interface',
+      articleLanguage: 'Langue de l’article',
+      siteDefault: 'Langue du site',
+      primary: 'Navigation principale',
+      comments: 'Commentaires',
+      openDiscussion: 'Ouvrir la discussion',
+      stars: (n, repo) => `${n} étoiles pour ${repo}`,
+      forks: (n, repo) => `${n} forks de ${repo}`,
+      theme: {auto: 'Automatique', light: 'Clair', dark: 'Sombre'},
+      switchTheme: (current, next) => `Thème : ${current}. Passer au thème ${next}`,
+    },
     nav: {
       home: 'Accueil',
       posts: 'Articles',
@@ -477,7 +590,7 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     listing: {
       publishedOn: date => `Publié le ${date}`,
       modifiedOn: date => `Modifié le ${date}`,
-      readingTime: label => `Temps de lecture : ${label}`,
+      readingTime: n => (n <= 1 ? 'Temps de lecture : moins d’une minute' : `Temps de lecture : ${n} min`),
       emptyPosts: 'Aucun article publié pour le moment.',
       source: 'Source',
       liveDemo: 'Démo',
@@ -498,6 +611,8 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       noPostsInYear: year => `Aucun article publié en ${year}.`,
       noPostsInPeriod: 'Aucun article pour la période sélectionnée.',
       publishedAPost: 'A publié un article',
+      addedTranslation: 'A ajouté une traduction',
+      translations: count => `${count} ${count === 1 ? 'traduction' : 'traductions'}`,
       postsInYear: (count, year) => `${count} ${count === 1 ? 'article' : 'articles'} en ${year}`,
       postsInLastYear: count => `${count} ${count === 1 ? 'article' : 'articles'} cette dernière année`,
       cellPostsOn: (count, date) =>
@@ -518,6 +633,18 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     },
   },
   de: {
+    controls: {
+      language: 'Sprache der Benutzeroberfläche',
+      articleLanguage: 'Artikelsprache',
+      siteDefault: 'Standardsprache der Website',
+      primary: 'Hauptnavigation',
+      comments: 'Kommentare',
+      openDiscussion: 'Diskussion öffnen',
+      stars: (n, repo) => `${n} Sterne für ${repo}`,
+      forks: (n, repo) => `${n} Forks von ${repo}`,
+      theme: {auto: 'Automatisch', light: 'Hell', dark: 'Dunkel'},
+      switchTheme: (current, next) => `Design: ${current}. Zu ${next} wechseln`,
+    },
     nav: {
       home: 'Start',
       posts: 'Beiträge',
@@ -550,7 +677,7 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     listing: {
       publishedOn: date => `Veröffentlicht am ${date}`,
       modifiedOn: date => `Aktualisiert am ${date}`,
-      readingTime: label => `Lesezeit: ${label}`,
+      readingTime: n => (n <= 1 ? 'Lesezeit: unter 1 Minute' : `Lesezeit: ${n} Minuten`),
       emptyPosts: 'Noch keine Beiträge veröffentlicht.',
       source: 'Quellcode',
       liveDemo: 'Demo',
@@ -571,6 +698,8 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       noPostsInYear: year => `Keine Beiträge im Jahr ${year} veröffentlicht.`,
       noPostsInPeriod: 'Keine Beiträge im ausgewählten Zeitraum.',
       publishedAPost: 'Beitrag veröffentlicht',
+      addedTranslation: 'Übersetzung hinzugefügt',
+      translations: count => `${count} ${count === 1 ? 'Übersetzung' : 'Übersetzungen'}`,
       postsInYear: (count, year) => `${count} ${count === 1 ? 'Beitrag' : 'Beiträge'} in ${year}`,
       postsInLastYear: count => `${count} ${count === 1 ? 'Beitrag' : 'Beiträge'} im letzten Jahr`,
       cellPostsOn: (count, date) =>
@@ -591,6 +720,18 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     },
   },
   es: {
+    controls: {
+      language: 'Idioma de la interfaz',
+      articleLanguage: 'Idioma del artículo',
+      siteDefault: 'Idioma del sitio',
+      primary: 'Navegación principal',
+      comments: 'Comentarios',
+      openDiscussion: 'Abrir la conversación',
+      stars: (n, repo) => `${n} estrellas en ${repo}`,
+      forks: (n, repo) => `${n} bifurcaciones de ${repo}`,
+      theme: {auto: 'Automático', light: 'Claro', dark: 'Oscuro'},
+      switchTheme: (current, next) => `Tema: ${current}. Cambiar a ${next}`,
+    },
     nav: {
       home: 'Inicio',
       posts: 'Artículos',
@@ -623,7 +764,7 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
     listing: {
       publishedOn: date => `Publicado el ${date}`,
       modifiedOn: date => `Actualizado el ${date}`,
-      readingTime: label => `Tiempo de lectura: ${label}`,
+      readingTime: n => (n <= 1 ? 'Tiempo de lectura: menos de 1 minuto' : `Tiempo de lectura: ${n} minutos`),
       emptyPosts: 'Aún no hay artículos publicados.',
       source: 'Código',
       liveDemo: 'Demo',
@@ -644,6 +785,8 @@ const MESSAGES: Record<LocaleKey, SiteMessages> = {
       noPostsInYear: year => `No hay artículos publicados en ${year}.`,
       noPostsInPeriod: 'No hay artículos en el período seleccionado.',
       publishedAPost: 'Publicó un artículo',
+      addedTranslation: 'Añadió una traducción',
+      translations: count => `${count} ${count === 1 ? 'traducción' : 'traducciones'}`,
       postsInYear: (count, year) => `${count} ${count === 1 ? 'artículo' : 'artículos'} en ${year}`,
       postsInLastYear: count => `${count} ${count === 1 ? 'artículo' : 'artículos'} en el último año`,
       cellPostsOn: (count, date) =>
@@ -686,12 +829,14 @@ export function getMessages(lang?: string): SiteMessages {
   return MESSAGES[resolveLocaleKey(lang)]
 }
 
-export function defaultSectionTitle(name: string, lang?: string): string {
-  const messages = getMessages(lang)
+export function defaultSectionKey(name: string): keyof SiteMessages['nav'] | undefined {
   const lower = name.toLowerCase()
-  if (lower === 'posts') return messages.nav.posts
-  if (lower === 'notes') return messages.nav.notes
-  if (lower === 'projects') return messages.nav.projects
+  if (lower === 'posts' || lower === 'notes' || lower === 'projects') return lower
+}
+
+export function defaultSectionTitle(name: string, lang?: string): string {
+  const key = defaultSectionKey(name)
+  if (key) return getMessages(lang).nav[key]
   return (name.charAt(0).toUpperCase() + name.slice(1)).replace(/[-_]/g, ' ')
 }
 
@@ -701,7 +846,7 @@ function toUtcDate(ymd: string): Date {
 }
 
 export function formatLocalizedDate(ymd: string, lang?: string): string {
-  const locale = resolveLocaleKey(lang) === 'en' ? 'en-US' : lang!
+  const locale = !lang || lang === 'en' ? 'en-US' : lang
   const dt = toUtcDate(ymd)
   try {
     return new Intl.DateTimeFormat(locale, {
@@ -722,7 +867,7 @@ export function formatLocalizedDate(ymd: string, lang?: string): string {
 
 export function formatLocalizedHumanDate(ymd: string, lang?: string): string {
   const dt = toUtcDate(ymd)
-  if (resolveLocaleKey(lang) === 'en') {
+  if (!lang || lang === 'en' || lang === 'en-US') {
     const weekday = EN_WEEKDAY_LONG[dt.getUTCDay()] ?? ''
     const month = EN_MONTH_SHORT[dt.getUTCMonth()] ?? ''
     return `${weekday}, ${month} ${dt.getUTCDate()}, ${dt.getUTCFullYear()}`
@@ -744,7 +889,7 @@ export function formatLocalizedHumanDate(ymd: string, lang?: string): string {
 
 export function formatLocalizedShortMonthDay(ymd: string, lang?: string): string {
   const dt = toUtcDate(ymd)
-  if (resolveLocaleKey(lang) === 'en') {
+  if (!lang || lang === 'en' || lang === 'en-US') {
     return `${EN_MONTH_SHORT[dt.getUTCMonth()] ?? ''} ${dt.getUTCDate()}`
   }
   try {
@@ -761,7 +906,7 @@ export function formatLocalizedShortMonthDay(ymd: string, lang?: string): string
 export function formatLocalizedMonthYear(yearMonth: string, lang?: string): {monthName: string; year: string} {
   const [y, m] = yearMonth.split('-')
   const monthIndex = Math.max(0, Math.min(11, Number(m) - 1))
-  if (resolveLocaleKey(lang) === 'en') {
+  if (!lang || lang === 'en' || lang === 'en-US') {
     return {monthName: EN_MONTH_LONG[monthIndex] ?? '', year: y ?? ''}
   }
   const dt = new Date(Date.UTC(Number(y) || 1970, monthIndex, 1))
@@ -774,7 +919,7 @@ export function formatLocalizedMonthYear(yearMonth: string, lang?: string): {mon
 }
 
 export function getLocalizedShortMonths(lang?: string): string[] {
-  if (resolveLocaleKey(lang) === 'en') return EN_MONTH_SHORT
+  if (!lang || lang === 'en' || lang === 'en-US') return EN_MONTH_SHORT
   try {
     const fmt = new Intl.DateTimeFormat(lang, {month: 'short', timeZone: 'UTC'})
     return Array.from({length: 12}, (_, i) => fmt.format(new Date(Date.UTC(2024, i, 1))))
@@ -784,7 +929,7 @@ export function getLocalizedShortMonths(lang?: string): string[] {
 }
 
 export function getLocalizedWeekdaysShort(lang?: string): [string, string, string] {
-  if (resolveLocaleKey(lang) === 'en') return ['Mon', 'Wed', 'Fri']
+  if (!lang || lang === 'en' || lang === 'en-US') return ['Mon', 'Wed', 'Fri']
   try {
     const fmt = new Intl.DateTimeFormat(lang, {weekday: 'short', timeZone: 'UTC'})
     // 2024-01-01 is Monday, 2024-01-03 is Wednesday, 2024-01-05 is Friday

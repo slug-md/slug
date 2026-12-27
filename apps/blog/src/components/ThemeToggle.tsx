@@ -10,6 +10,7 @@ import {
   writeStoredThemePreference,
   type ThemePreference,
 } from './theme'
+import {useLanguage} from './LanguageProvider'
 import styles from './ThemeToggle.module.css'
 
 interface ThemeToggleProps {
@@ -74,16 +75,6 @@ function getEffectiveScheme(mode: ThemePreference, osDark: boolean): 'light' | '
   return osDark ? 'dark' : 'light'
 }
 
-function describeMode(mode: ThemePreference, effective: 'light' | 'dark'): string {
-  if (mode === 'auto') return `Auto (${effective})`
-  return mode === 'light' ? 'Light' : 'Dark'
-}
-
-function describeNextMode(next: ThemePreference): string {
-  if (next === 'auto') return 'Auto'
-  return next === 'light' ? 'Light' : 'Dark'
-}
-
 export function ThemeToggle({compact = false}: ThemeToggleProps) {
   const mode = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getThemeServerSnapshot)
   const osDark = useSyncExternalStore(subscribeOsDark, getOsDarkSnapshot, getOsDarkServerSnapshot)
@@ -95,7 +86,10 @@ export function ThemeToggle({compact = false}: ThemeToggleProps) {
 
   const effective = getEffectiveScheme(mode, osDark)
   const next = nextThemePreference(mode)
-  const label = `Theme: ${describeMode(mode, effective)}. Switch to ${describeNextMode(next)} theme`
+  const {controls} = useLanguage().messages
+  const {theme} = controls
+  const current = mode === 'auto' ? `${theme.auto} (${theme[effective]})` : theme[mode]
+  const label = controls.switchTheme(current, theme[next])
 
   const handleToggle = () => {
     setGlobalTheme(nextThemePreference(mode))

@@ -48,6 +48,37 @@ async function embedPage(page: Page) {
   )
 }
 
+test('changes the embedded language without losing drafts and carries it to the hosted thread', async ({
+  context,
+  page,
+}) => {
+  await embedPage(page)
+  const queries: string[] = []
+  await context.route('**/api/thread?*', route => {
+    queries.push(new URL(route.request().url()).search)
+    return route.fulfill({json: {login: 'reader', origin: 'https://blog.example', thread: null}})
+  })
+  await page.goto(article)
+  const frame = page.frameLocator('iframe')
+  await frame.getByRole('textbox', {name: 'Write a comment'}).fill('draft')
+  await page.locator('iframe').evaluate((element: HTMLIFrameElement) => {
+    element.contentWindow!.postMessage({v: 1, type: 'language', language: 'zh-Hans'}, 'https://comments.example')
+  })
+  await expect(frame.locator('html')).toHaveAttribute('lang', 'zh-Hans')
+  await expect(frame.getByRole('textbox', {name: '撰写评论'})).toHaveValue('draft')
+  await expect(frame.getByRole('button', {name: '发表评论', exact: true})).toBeVisible()
+  await expect(frame.getByRole('link', {name: '在讨论页继续'})).toHaveAttribute(
+    'href',
+    '/thread/?' + query + '&lang=zh-Hans',
+  )
+  await page.goto('/thread/?' + query + '&lang=fr')
+  await expect(page.getByRole('textbox', {name: 'Écrire un commentaire'})).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
+  await page.goto('/thread/?' + query + '&lang=invalid')
+  await expect(page.getByRole('textbox', {name: 'Write a comment'})).toBeVisible()
+  expect(new Set(queries)).toEqual(new Set(['?' + query]))
+})
+
 test('sends article metadata with the first embedded comment', async ({context, page}) => {
   await embedPage(page)
   let metadata: unknown

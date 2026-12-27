@@ -2,7 +2,7 @@
 
 Publish a Markdown blog on GitHub Pages. Slug builds your posts, profile, project pages and Atom feed into a static site. Your writing stays in your repository.
 
-**Development snapshot.** The examples below pin the publishing Action to [v0.2.0](https://github.com/slug-md/slug/tree/v0.2.0). Documentation trees, search, navigation icons and the standalone CLI are available from this checkout. The workflow created by `slug init --pages` still uses v0.2.0, so test those features locally with `slug build` and `slug preview` before choosing a release that supports them.
+**Development snapshot.** The examples below pin the publishing Action to [v0.2.0](https://github.com/slug-md/slug/tree/v0.2.0). The language picker, documentation trees, search, navigation icons and the standalone CLI are available from this checkout. The workflow created by `slug init --pages` still uses v0.2.0, so test those features locally with `slug build` and `slug preview` before choosing a release that supports them.
 
 ## Publish your first post
 
@@ -30,6 +30,33 @@ The template works without a settings file. Add a `config` block to the Slug ste
 ```
 
 The block accepts the same YAML as [slug.yml](slug.schema.json). Individual Action inputs override inline settings. Inline settings override matching file settings, including whole lists such as `pages` and `nav`. Local commands read the file only. Use a file when you want local previews to share your settings.
+
+### Write in more than one language
+
+Set `lang: zh-CN` in the site settings to open the blog in Simplified Chinese, for example. Slug uses the site's language for the static HTML, dates and Atom feed. It defaults to English. A post written in Japanese can set `lang: ja` in its own front matter. Posts in all languages share one archive and keep their original text and URLs.
+
+Readers can use the globe beside the theme control to change built-in labels, dates and comment controls. The choices are English, Simplified Chinese, Traditional Chinese, Japanese, Korean, French, German and Spanish. Other site language tags use English labels. Custom navigation labels and authored headings stay as written.
+
+The first visit uses the author's setting regardless of browser language. Slug saves an explicit choice in local storage for this blog's base path. **Site default** clears the choice and follows future changes by the author. With storage blocked, a choice lasts for the current page session. With JavaScript disabled, readers see the static site in the author's language.
+
+### Link translations of an article
+
+Write each version in its own Markdown file. Give the files the same `translationKey` and a different `lang` in front matter. The starter pairs [an English note](apps/blog/fixtures/sample-content/notes/one-sentence.md) with [its Chinese version](apps/blog/fixtures/sample-content/notes/translation.md).
+
+| File | `translationKey` | `lang` |
+| --- | --- | --- |
+| `notes/one-sentence.md` | `one-sentence` | `en` |
+| `notes/translation.md` | `one-sentence` | `zh-CN` |
+
+When at least two versions are published, a row of language links appears above each article. Selecting a version opens its URL and keeps the reader's interface preference. The links work without JavaScript. Each version keeps its own canonical URL and follows its section's Atom feed settings.
+
+Each section's archive lists the article once, at its first publication date in that section. The title and excerpt follow the reader's preferred language when available, then the author's language, then the first version. Language links let readers open any version directly.
+
+The home timeline shows the first post and a smaller **Added a translation** entry linking to each later version. Slug uses each version's publication date, so editing a translation doesn't add another entry. The calendar counts posts and translations separately. Undated pages can have language links but never appear on the timeline.
+
+Versions under `posts/` with comments enabled share the [discussion of the earliest enabled version](apps/comments/README.md#translated-posts). Setting `comments: false` on a version hides its widget. Slug leaves existing GitHub Discussions intact.
+
+Use a unique key per article across the whole blog. Omitting `lang` uses the site's language. Two files with the same key and language produce a build error. Filenames and slugs can differ, and article languages can extend beyond the eight interface languages. Leave out `translationKey` for independent posts.
 
 ### Comments
 
@@ -232,7 +259,7 @@ Keep the preview directory private. Its pages, feeds and search index can contai
 
 ### Other front matter and site settings
 
-Set `toc: false` in front matter to keep the profile sidebar instead of the table of contents, `lang` to override a post's BCP 47 language tag, or `aliases: [/old-path]` (or a single string `aliases: /old-path`, likewise `tags: notes`) to emit static HTML redirect pages. `date` is accepted as an alias for `published`, `updated` is accepted as an alias for `modified`, and most unknown front matter keys emit build warnings with typo suggestions. Dates omitted from front matter come from the file's Git history; for an uncommitted post, supply both dates. By default, the build reads the author's UTC timezone offset from Git history (falling back to `UTC`), and `SLUG_TIMEZONE` / `timezone` accepts either a fixed offset (`+08:00`) or an IANA zone (`America/New_York`). You can also store site settings (`title`, `lang`, `timezone`, `license`, `comments`, `baseUrl`) in an optional root `slug.yml`, `slug.yaml` or `slug.json` in the content repository, backed by [slug.schema.json](slug.schema.json) (`$schema` in JSON or `# yaml-language-server: $schema=...` in YAML) for editor autocomplete and validation. Setting `lang` also localizes built-in UI labels and dates for single-language sites. Under `comments:`, you can configure `{ enabled, origin, category, inputPosition, defaultCommentOrder }` (`inputPosition`: `top` or `bottom`; `defaultCommentOrder`: `oldest` or `newest`).
+Set `toc: false` in front matter to keep the profile sidebar instead of the table of contents, `lang` to override a post's BCP 47 language tag, or `aliases: [/old-path]` (or a single string `aliases: /old-path`, likewise `tags: notes`) to emit static HTML redirect pages. `date` is accepted as an alias for `published`, `updated` is accepted as an alias for `modified`, and most unknown front matter keys emit build warnings with typo suggestions. Dates omitted from front matter come from the file's Git history; for an uncommitted post, supply both dates. By default, the build reads the author's UTC timezone offset from Git history (falling back to `UTC`), and `SLUG_TIMEZONE` / `timezone` accepts either a fixed offset (`+08:00`) or an IANA zone (`America/New_York`). You can also store site settings (`title`, `lang`, `timezone`, `license`, `comments`, `baseUrl`) in an optional root `slug.yml`, `slug.yaml` or `slug.json` in the content repository, backed by [slug.schema.json](slug.schema.json) (`$schema` in JSON or `# yaml-language-server: $schema=...` in YAML) for editor autocomplete and validation. Under `comments:`, you can configure `{ enabled, origin, category, inputPosition, defaultCommentOrder }` (`inputPosition`: `top` or `bottom`; `defaultCommentOrder`: `oldest` or `newest`).
 
 ### Introduce a collection
 
@@ -246,7 +273,9 @@ title: Essays
 Experiments with small tools and publishing on the web.
 ```
 
-The index owns the section URL, such as `/posts/`. Link to it with `[Essays](posts/index.md)` from a root page. Relative links in the introduction start from its folder. The title supplies the default tab label unless `nav` provides one. Indexes need no dates and stay out of counts, feeds, homepage activity and comments. Omit `index.md` to keep the automatic list. Avoid a slug override or a draft index with published children.
+The index owns the section URL, such as `/posts/`. Link to it with `[Essays](posts/index.md)` from a root page. Relative links in the introduction start from its folder. The title supplies the default tab label unless `nav` provides one. To keep a built-in heading like **Posts** translatable, write the introduction without a `title` or H1 and leave the section title and tab label unset.
+
+Indexes need no dates and stay out of counts, feeds, homepage activity and comments. Omit `index.md` to keep the automatic list. Avoid a slug override or a draft index with published children.
 
 Both kinds share the same layout. Chronological sections order articles by publication date. Project sections allow curated entries, repository metadata and undated case studies.
 

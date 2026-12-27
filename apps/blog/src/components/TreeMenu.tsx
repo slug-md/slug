@@ -1,8 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import {useEffect, useRef} from 'react'
+import {type ReactNode, useEffect, useRef} from 'react'
 import type {MenuItem} from '../lib/tree-navigation'
+import {useLanguage} from './LanguageProvider'
 import styles from './TreePage.module.css'
 
 function Branch({item, current}: {item: MenuItem; current: string}) {
@@ -53,6 +54,19 @@ export function TreeMenu({root, current}: {root: MenuItem; current: string}) {
   return (
     <nav aria-label={root.title} className={styles.menu} ref={menu}>
       <Branch key={current} item={root} current={current} />
+    </nav>
+  )
+}
+
+export function TreeLabel({name}: {name: 'contents' | 'previous' | 'next'}) {
+  return useLanguage().messages.tree[name]
+}
+
+export function TreeNav({label, children}: {label: 'breadcrumbs' | 'contents'; children: ReactNode}) {
+  const {messages} = useLanguage()
+  return (
+    <nav className={label === 'breadcrumbs' ? styles.crumbs : styles.pager} aria-label={messages.tree[label]}>
+      {children}
     </nav>
   )
 }

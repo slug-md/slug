@@ -1,3 +1,4 @@
+import {useCommentMessages} from './i18n'
 import {startTransition, useEffect, useOptimistic, useRef, useState} from 'react'
 import {ArrowUpIcon, SmileyIcon} from '@primer/octicons-react'
 import type {ReactionContent} from '@slug/contract'
@@ -5,15 +6,15 @@ import clsx from 'clsx'
 import type {Reaction} from './types'
 import styles from './Reactions.module.css'
 
-export const REACTION_ITEMS: ReadonlyArray<{content: ReactionContent; label: string; emoji: string}> = [
-  {content: 'THUMBS_UP', label: '+1', emoji: '👍'},
-  {content: 'THUMBS_DOWN', label: '-1', emoji: '👎'},
-  {content: 'LAUGH', label: 'Laugh', emoji: '😄'},
-  {content: 'HOORAY', label: 'Hooray', emoji: '🎉'},
-  {content: 'CONFUSED', label: 'Confused', emoji: '😕'},
-  {content: 'HEART', label: 'Heart', emoji: '❤️'},
-  {content: 'ROCKET', label: 'Rocket', emoji: '🚀'},
-  {content: 'EYES', label: 'Eyes', emoji: '👀'},
+export const REACTION_ITEMS: ReadonlyArray<{content: ReactionContent; emoji: string}> = [
+  {content: 'THUMBS_UP', emoji: '👍'},
+  {content: 'THUMBS_DOWN', emoji: '👎'},
+  {content: 'LAUGH', emoji: '😄'},
+  {content: 'HOORAY', emoji: '🎉'},
+  {content: 'CONFUSED', emoji: '😕'},
+  {content: 'HEART', emoji: '❤️'},
+  {content: 'ROCKET', emoji: '🚀'},
+  {content: 'EYES', emoji: '👀'},
 ]
 
 function toggleReactionGroups(groups: Reaction[], content: ReactionContent): Reaction[] {
@@ -50,6 +51,12 @@ export function Reactions({
   onToggleReaction,
   position = 'top',
 }: ReactionsProps) {
+  const messages = useCommentMessages()
+  function reactionLabel(content: ReactionContent) {
+    if (content === 'THUMBS_UP') return '+1'
+    if (content === 'THUMBS_DOWN') return '-1'
+    return messages.reactions[content]
+  }
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const menuContainerRef = useRef<HTMLDivElement>(null)
@@ -122,7 +129,7 @@ export function Reactions({
         <button
           type="button"
           className={styles.upvoteButton}
-          aria-label={`Upvote (${optimisticUpvote.upvoteCount})`}
+          aria-label={`${messages.upvote} (${optimisticUpvote.upvoteCount})`}
           aria-pressed={optimisticUpvote.viewerHasUpvoted}
           disabled={!canUpvote || pending}
           onClick={handleUpvote}
@@ -145,7 +152,7 @@ export function Reactions({
           ref={triggerRef}
           type="button"
           className={styles.reactionToggle}
-          aria-label="Add reaction"
+          aria-label={messages.addReaction}
           aria-haspopup="menu"
           aria-expanded={open}
           disabled={!canReact || pending}
@@ -175,7 +182,7 @@ export function Reactions({
         {open && (
           <div
             role="menu"
-            aria-label="Pick a reaction"
+            aria-label={messages.pickReaction}
             className={clsx(styles.dropdownMenu, position === 'bottom' && styles.dropdownMenuBottom)}
           >
             {REACTION_ITEMS.map((item, index) => {
@@ -189,7 +196,7 @@ export function Reactions({
                   type="button"
                   role="menuitemcheckbox"
                   aria-checked={hasReacted}
-                  aria-label={item.label}
+                  aria-label={reactionLabel(item.content)}
                   tabIndex={-1}
                   disabled={!canReact || pending}
                   className={styles.dropdownItem}
@@ -228,7 +235,7 @@ export function Reactions({
           key={item.content}
           type="button"
           className={styles.reactionButton}
-          aria-label={`${item.label} (${group.reactors.totalCount})`}
+          aria-label={`${reactionLabel(item.content)} (${group.reactors.totalCount})`}
           aria-pressed={group.viewerHasReacted}
           disabled={!canReact || pending}
           onClick={() => handleSelectReaction(item.content, false)}

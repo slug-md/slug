@@ -26,6 +26,7 @@ const KNOWN_FRONT_MATTER_KEYS = [
   'comments',
   'toc',
   'lang',
+  'translationKey',
   'aliases',
   'projects',
   'repo',
@@ -366,6 +367,20 @@ export function extractAndValidateFrontMatter(
     }
   }
 
+  let translationKey: string | undefined
+  if (data.translationKey !== undefined) {
+    if (typeof data.translationKey !== 'string' || !data.translationKey.trim()) {
+      recordVFileDiagnostic(file, {
+        code: 'INVALID_FRONT_MATTER',
+        field: 'translationKey',
+        message: 'translationKey must be a non-empty string shared by the translations of one article',
+        place: findYamlFieldPlace(yamlLines, 'translationKey'),
+      })
+    } else {
+      translationKey = data.translationKey.trim().normalize('NFC')
+    }
+  }
+
   let aliases: string[] | undefined
   if (data.aliases !== undefined && data.aliases !== null) {
     const rawAliases = typeof data.aliases === 'string' ? [data.aliases] : data.aliases
@@ -610,6 +625,7 @@ export function extractAndValidateFrontMatter(
     ...(typeof data.comments === 'boolean' ? { comments: data.comments } : {}),
     ...(toc !== undefined ? { toc } : {}),
     ...(lang !== undefined ? { lang } : {}),
+    ...(translationKey !== undefined ? { translationKey } : {}),
     ...(aliases !== undefined ? { aliases } : {}),
     draft,
   }

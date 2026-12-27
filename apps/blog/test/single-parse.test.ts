@@ -103,15 +103,15 @@ describe('Single-parse regression guarantees', () => {
 
     fs.writeFileSync(
       path.join(dir, 'posts', 'post-one.md'),
-      '---\ntitle: One\npublished: 2024-05-01\nmodified: 2024-05-01\n---\n# One\n\nBody 1.\n',
+      '---\ntitle: One\ntranslationKey: one\npublished: 2024-05-01\nmodified: 2024-05-01\n---\n# One\n\nBody 1.\n',
     )
     fs.writeFileSync(
       path.join(dir, 'posts', 'post-two.md'),
-      '---\ntitle: Two\npublished: 2024-05-02\nmodified: 2024-05-02\n---\n# Two\n\nBody 2.\n',
+      '---\ntitle: Un\nlang: fr\ntranslationKey: one\npublished: 2024-05-02\nmodified: 2024-05-02\n---\n# Un\n\nTexte.\n',
     )
     fs.writeFileSync(
       path.join(dir, 'posts', 'draft-post.md'),
-      '---\ndraft: true\ntitle: Draft\n---\n# Draft\n\nShould never be parsed.\n',
+      '---\ndraft: true\nlang: de\ntranslationKey: one\ntitle: Draft\n---\n# Draft\n\nShould never be parsed.\n',
     )
     fs.writeFileSync(path.join(dir, 'slug.yml'), 'pages: [README.md]')
     fs.writeFileSync(path.join(dir, 'README.md'), '---\ntitle: Root\n---\n# Root README\n')
@@ -132,6 +132,9 @@ describe('Single-parse regression guarantees', () => {
     )
 
     expect(result.model.articles).toHaveLength(2)
+    for (const article of result.model.articles) {
+      expect(article.translations?.map(version => version.lang)).toEqual(['en', 'fr'])
+    }
     expect(result.model.pages[0]?.sourcePath).toBe('README.md')
     expect(result.model.profileReadme).toBeNull()
     // Exactly 2 admitted posts + 1 README = 3 full Markdown parses; 0 parses for the draft

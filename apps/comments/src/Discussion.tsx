@@ -7,6 +7,7 @@ import {CommentCard} from './CommentCard'
 import {LoadMore} from './LoadMore'
 import {Reactions} from './Reactions'
 import {signInInTab} from './embedLogin'
+import {CommentLanguage, commentMessages, localizedQuery} from './i18n'
 import {useEmbed} from './useEmbed'
 import {request, type Payload} from './api'
 import type {Comment, Entry, PageInfo, ThreadView, SubjectUpdate} from './types'
@@ -56,7 +57,20 @@ function mergeCommentsById(existing: Comment[], incoming: Comment[]): Comment[] 
 }
 
 export function Discussion() {
-  const {metadata, postMetadata, postError} = useEmbed()
+  const embed = useEmbed()
+  return (
+    <CommentLanguage.Provider value={embed.language}>
+      <Thread {...embed} />
+    </CommentLanguage.Provider>
+  )
+}
+
+function Thread({language, metadata, postMetadata, postError}: ReturnType<typeof useEmbed>) {
+  const messages = commentMessages[language]
+  useEffect(() => {
+    document.documentElement.lang = language
+    document.title = messages.title + ' · Slug'
+  }, [language, messages])
   const [view, setView] = useState<ThreadView | null>(null)
   const [query, setQuery] = useState('')
   const [threadSearch, setThreadSearch] = useState('')
@@ -147,6 +161,7 @@ export function Discussion() {
     const initialInputPos: CommentInputPosition = params.get('inputPosition') === 'top' ? 'top' : 'bottom'
     const initialOrder: CommentOrder = params.get('order')?.toLowerCase() === 'newest' ? 'NEWEST' : 'OLDEST'
     params.delete('embed')
+    params.delete('lang')
     const fullSearch = params.toString()
     params.delete('inputPosition')
     params.delete('order')
@@ -203,7 +218,7 @@ export function Discussion() {
     }
   }, [busy, query, load])
 
-  const threadUrl = '/thread/?' + (threadSearch || query)
+  const threadUrl = '/thread/?' + localizedQuery(threadSearch || query, language)
   const thread = view?.thread ?? null
   const canWrite = Boolean(view?.login) && !thread?.locked
   const canReactThread = canWrite
@@ -212,7 +227,7 @@ export function Discussion() {
   const totalCount =
     thread?.comments.totalCount ??
     (gapClosed ? frontComments.length + backComments.length : frontComments.length + backComments.length + 1)
-  const countLabel = totalCount === 1 ? '1 comment' : `${totalCount} comments`
+  const countLabel = messages.comments(totalCount)
 
   const uniqueCommentsMap = new Map<string, Comment>()
   for (const c of frontComments) uniqueCommentsMap.set(c.id, c)
@@ -409,7 +424,7 @@ export function Discussion() {
 
   const composerSection = view && (
     <div className={inputPosition === 'top' ? styles.composerTop : undefined}>
-      <h2 className={styles.newCommentHeading}>Add a comment</h2>
+      <h2 className={styles.newCommentHeading}>{messages.add}</h2>
       <Composer
         metadata={view.thread ? undefined : metadata}
         query={query}
@@ -427,12 +442,9 @@ export function Discussion() {
         }
         onSignIn={() =>
           void runAction(async () => {
-            const exchanged = await signInInTab(query)
+            const exchanged = await signInInTab(localizedQuery(query, language), messages.allowTabs)
             const result = await load(query, true)
-            if (exchanged && !result.login)
-              throw new Error(
-                'Your browser blocked the embedded session. Use your signed-in session or continue on the thread page.',
-              )
+            if (exchanged && !result.login) throw new Error(messages.blocked)
           })
         }
         onUseSession={() =>
@@ -457,7 +469,7 @@ export function Discussion() {
           <div className={styles.errorActions}>
             {embed && (
               <a className={styles.attributionLink} href={threadUrl} target="_blank" rel="noreferrer">
-                Continue on the thread page
+                {messages.continueThread}
               </a>
             )}
             <Button
@@ -469,7 +481,7 @@ export function Discussion() {
                 })
               }
             >
-              Retry loading
+              {messages.retry}
             </Button>
           </div>
         </div>
@@ -493,7 +505,7 @@ export function Discussion() {
             width={48}
             height={48}
           />
-          <p>Loading comments...</p>
+          <p>{messages.loadingComments}</p>
         </div>
       )}
 
@@ -538,11 +550,11 @@ export function Discussion() {
               {replyCount > 0 && (
                 <span className={styles.replySummary}>
                   {' · '}
-                  {replyCount === 1 ? '1 reply' : `${replyCount} replies`}
+                  {messages.replies(replyCount)}
                 </span>
               )}{' '}
               <em className={styles.attribution}>
-                - powered by{' '}
+                - {messages.poweredBy}{' '}
                 <a className={styles.attributionLink} href="https://slug.md/" target="_blank" rel="noreferrer">
                   slug.md
                 </a>
@@ -550,11 +562,11 @@ export function Discussion() {
             </h1>
 
             <SegmentedControl
-              aria-label="Sort comments"
+              aria-label={messages.sort}
               onChange={(index: number) => setOrderBy(index === 0 ? 'OLDEST' : 'NEWEST')}
             >
-              <SegmentedControl.Button selected={orderBy === 'OLDEST'}>Oldest</SegmentedControl.Button>
-              <SegmentedControl.Button selected={orderBy === 'NEWEST'}>Newest</SegmentedControl.Button>
+              <SegmentedControl.Button selected={orderBy === 'OLDEST'}>{messages.oldest}</SegmentedControl.Button>
+              <SegmentedControl.Button selected={orderBy === 'NEWEST'}>{messages.newest}</SegmentedControl.Button>
             </SegmentedControl>
           </header>
 
@@ -592,7 +604,7 @@ export function Discussion() {
             </div>
           )}
 
-          {thread?.locked && <p className={styles.lockedNotice}>This discussion is locked.</p>}
+          {thread?.locked && <p className={styles.lockedNotice}>{messages.locked}</p>}
 
           {inputPosition === 'bottom' && composerSection}
         </>

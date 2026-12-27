@@ -143,6 +143,8 @@ describe('Site settings, slug.yml, CNAME, LICENSE detection, aliases, sitemap & 
     expect(draftHtml).toContain('lang="ja"')
     expect(draftHtml).not.toContain('https://comments.example.org/thread/')
     expect(migratedHtml).toContain('https://comments.example.org/thread/')
+    expect(migratedHtml).toMatch(/<iframe\b[^>]*title="评论"/)
+    expect(migratedHtml).toContain('lang=zh-Hans')
     const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'comments.json'), 'utf8'))
     expect(Object.keys(manifest.articles)).toEqual(['/posts/migrated-post'])
 

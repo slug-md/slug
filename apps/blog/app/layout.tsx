@@ -1,9 +1,11 @@
 import {MarkdownNavigation} from '../src/components/MarkdownNavigation'
 import type {Metadata} from 'next'
 import type {ReactNode} from 'react'
+import {LanguageProvider} from '../src/components/LanguageProvider'
+import {NavigationBar} from '../src/components/NavigationBar'
 import {BlogShell} from '../src/components/BlogShell'
 import {THEME_INIT_SCRIPT} from '../src/components/theme'
-import {getPublication, siteHref} from '../src/lib/publication'
+import {buildExportAliases, getPublication, siteHref} from '../src/lib/publication'
 import './globals.css'
 
 export function generateMetadata(): Metadata {
@@ -52,7 +54,23 @@ export default function RootLayout({children}: Readonly<{children: ReactNode}>) 
       </head>
       <body>
         <MarkdownNavigation basePath={site.encodedBasePath} />
-        <BlogShell publication={publication}>{children}</BlogShell>
+        <LanguageProvider siteLang={siteLang} basePath={site.encodedBasePath}>
+          <BlogShell
+            authorName={authorName || siteTitle || 'Blog'}
+            profile={site.profile}
+            navigation={
+              <NavigationBar
+                authorName={authorName || siteTitle || 'Blog'}
+                avatarUrl={site.profile.avatarUrl}
+                encodedBasePath={site.encodedBasePath}
+                exportAliases={buildExportAliases(publication)}
+                items={publication.nav}
+              />
+            }
+          >
+            {children}
+          </BlogShell>
+        </LanguageProvider>
       </body>
     </html>
   )

@@ -202,6 +202,20 @@ async function login() {
     .split(';')[0]!
   return callback
 }
+it.each(['fr', 'zh-Hant', 'invalid'])('keeps only a supported thread language through sign-in (%s)', async lang => {
+  const start = await worker.fetch(new Request(origin + '/auth/login?' + params + '&lang=' + lang), env)
+  const state = new URL(start.headers.get('location')!).searchParams.get('state')
+  const signed = await worker.fetch(
+    new Request(origin + '/auth/callback?code=ok&state=' + state, {
+      headers: {cookie: start.headers.get('set-cookie')!.split(';')[0]!},
+    }),
+    env,
+  )
+  const destination = new URL(signed.headers.get('location')!, origin)
+  expect(destination.pathname).toBe('/thread/')
+  expect(destination.searchParams.get('lang')).toBe(lang === 'invalid' ? null : lang)
+})
+
 it('caches repository configuration but validates every article URL without fetching opt-in records', async () => {
   const res = await worker.fetch(new Request(endpoint), env)
   expect(await res.json()).toMatchObject({login: null, thread: null})

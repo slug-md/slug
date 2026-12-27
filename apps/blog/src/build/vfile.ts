@@ -18,6 +18,7 @@ export interface ParsedFrontMatter {
   comments?: boolean
   toc?: boolean
   lang?: string
+  translationKey?: string
   aliases?: string[]
 }
 
@@ -41,12 +42,13 @@ declare module 'vfile' {
     fallbackTitle?: string
     hasBody?: boolean
     headingOnly?: boolean
+    hasAuthoredTitle?: boolean
     /** Resolved display title. */
     title?: string
     /** Resolved plain-text description / excerpt. */
     description?: string
-    /** Formatted reading-time label (e.g. "under 1 minute", "3 min read"). */
-    readingTime?: string
+    /** Estimated reading time in minutes, localized at render time. */
+    readingTime?: number
     /** Content-root-relative POSIX asset paths referenced by this document. */
     assets?: string[]
     /** Relative Markdown links that did not resolve to any published document. */

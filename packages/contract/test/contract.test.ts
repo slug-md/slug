@@ -116,6 +116,16 @@ describe('Pages base URL & egress safety', () => {
 })
 
 describe('frame protocol v1 guards', () => {
+  it('only accepts supported interface languages from a v1 parent', () => {
+    const message = {v: 1, type: 'language', language: 'zh-Hant'}
+    expect(parseFrameParentMessage(message)).toEqual(message)
+    expect(parseFrameChildMessage(message)).toBeNull()
+    expect(parseFrameParentMessage({...message, v: 2})).toBeNull()
+    for (const language of ['zh-Hant-TW', 'constructor', '', null, ['fr']]) {
+      expect(parseFrameParentMessage({...message, language})).toBeNull()
+    }
+  })
+
   it('validates ready, resize, and theme messages while ignoring invalid shapes', () => {
     expect(parseFrameChildMessage({v: 1, type: 'ready'})).toEqual({v: 1, type: 'ready'})
     expect(parseFrameChildMessage({v: 1, type: 'resize', height: 420.2})).toEqual({

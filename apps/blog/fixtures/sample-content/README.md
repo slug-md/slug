@@ -7,3 +7,5 @@ This sample doubles as a starter. Copy the contents of this directory to your co
 3. For a smaller site, remove the Notes section and its tab together. Remove unused pages from both `pages` and `nav`, then update links to them.
 
 The homepage uses your GitHub profile. This file stays in the repository unless you add it to `pages`. You can replace it with your own repository instructions or remove it.
+
+[One sentence after each read](notes/one-sentence.md) and [读完一篇，记下一句](notes/translation.md) share a `translationKey`. Each note has its own `lang` and URL. The Notes archive lists them together. The home timeline shows the original Chinese note and the English translation added the next day.

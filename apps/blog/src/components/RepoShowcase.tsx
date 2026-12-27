@@ -1,20 +1,21 @@
+'use client'
+
 import {RepoForkedIcon, RepoIcon, StarIcon} from '@primer/octicons-react'
 import {Label, Link} from '@primer/react'
 import type {ShowcaseRecord} from '../build/types'
-import {getMessages} from '../lib/i18n'
+import {useLanguage} from './LanguageProvider'
 import styles from './RepoShowcase.module.css'
 
 interface RepoShowcaseProps {
   showcase: ShowcaseRecord
-  lang?: string
 }
 
-export function RepoShowcase({showcase, lang}: RepoShowcaseProps) {
+export function RepoShowcase({showcase}: RepoShowcaseProps) {
+  const {messages, siteLang} = useLanguage()
   if (showcase.mode === 'empty' || showcase.items.length === 0) {
     return null
   }
 
-  const messages = getMessages(lang)
   const heading = showcase.mode === 'pinned' ? messages.showcase.pinned : messages.showcase.popular
 
   return (
@@ -47,7 +48,11 @@ export function RepoShowcase({showcase, lang}: RepoShowcaseProps) {
               </p>
             )}
 
-            {repo.description && <p className={styles.description}>{repo.description}</p>}
+            {repo.description && (
+              <p className={styles.description} lang={siteLang}>
+                {repo.description}
+              </p>
+            )}
 
             <div className={styles.meta}>
               {repo.primaryLanguage && (
@@ -63,7 +68,7 @@ export function RepoShowcase({showcase, lang}: RepoShowcaseProps) {
 
               {repo.stargazerCount > 0 && (
                 <Link
-                  aria-label={`${repo.stargazerCount} stars on ${repo.name}`}
+                  aria-label={messages.controls.stars(repo.stargazerCount, repo.name)}
                   className={styles.metaLink}
                   href={`${repo.url}/stargazers`}
                   muted
@@ -77,7 +82,7 @@ export function RepoShowcase({showcase, lang}: RepoShowcaseProps) {
 
               {repo.forkCount > 0 && (
                 <Link
-                  aria-label={`${repo.forkCount} forks of ${repo.name}`}
+                  aria-label={messages.controls.forks(repo.forkCount, repo.name)}
                   className={styles.metaLink}
                   href={`${repo.url}/forks`}
                   muted

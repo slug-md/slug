@@ -202,6 +202,7 @@ Published at 00:30 Asia/Shanghai on May 12.
   fs.writeFileSync(
     path.join(FIXTURE_CONTENT_DIR, 'posts', 'rich-article.MD'),
     `---
+lang: ja
 slug: "猫 100%"
 title: "猫 100% Rich Article"
 description: 'Authored "quoted" & Unicode 猫 description'
@@ -280,15 +281,47 @@ export default async function globalSetup() {
   )
 
   const mixed = fs.mkdtempSync(path.join(APP_ROOT, '.slug-build', 'sections-'))
+  fs.mkdirSync(path.join(mixed, 'posts'))
+  fs.writeFileSync(
+    path.join(mixed, 'posts/discussion.md'),
+    '---\npublished: 2026-01-01\nmodified: 2026-01-01\n---\n# Discussion',
+  )
+  for (const [name, lang, slug, title, published, modified] of [
+    ['walk', 'en', '%41', 'A walk by the lake', '2025-12-30', '2025-12-30'],
+    ['lake', 'zh-CN', '湖边 100%', '湖边散步', '2026-02-12', '2026-03-01'],
+  ] as const) {
+    fs.writeFileSync(
+      path.join(mixed, 'posts', name + '.md'),
+      `---
+translationKey: lakeside
+lang: ${lang}
+slug: "${slug}"
+published: ${published}
+modified: ${modified}
+comments: false
+---
+# ${title}
+`,
+    )
+  }
   fs.mkdirSync(path.join(mixed, 'blog'))
   fs.mkdirSync(path.join(mixed, 'assets'))
   fs.writeFileSync(path.join(mixed, 'assets/queue.csv'), 'title,minutes\nStory,12\n')
   fs.writeFileSync(path.join(mixed, 'assets/unlinked.csv'), 'ignored')
   fs.writeFileSync(
     path.join(mixed, 'slug.yml'),
-    'sections: {blog: {kind: posts}, projects: {kind: projects}, docs: tree}\npages: [uses.md, work.md]\nnav: [/, {path: /blog, label: Writing, icon: telescope}, /uses, /projects, /work, /posts]',
+    'sections: {blog: {kind: posts}, projects: {kind: projects}, docs: tree}\npages: [uses.md, uses-de.md, uses-fr.md, uses-ja.md, uses-zh.md, work.md]\nnav: [/, {path: /blog, label: Writing, icon: telescope}, /uses, /projects, /work, /posts]',
   )
-  fs.writeFileSync(path.join(mixed, 'uses.md'), '# Uses\n\n[Story](blog/story.md) · [Manual](docs/index.md)')
+  fs.writeFileSync(
+    path.join(mixed, 'uses.md'),
+    '---\ntranslationKey: uses\n---\n# Uses\n\n[Story](blog/story.md) · [Manual](docs/index.md)',
+  )
+  for (const [lang, title] of Object.entries({de: 'Werkzeuge', fr: 'Outils', ja: '道具', zh: '工具'})) {
+    fs.writeFileSync(
+      path.join(mixed, 'uses-' + lang + '.md'),
+      `---\ntranslationKey: uses\nlang: ${lang}\n---\n# ${title}`,
+    )
+  }
   fs.writeFileSync(
     path.join(mixed, 'blog/story.md'),
     '---\npublished: 2026-01-01\nmodified: 2026-01-01\n---\n# First story\n\n[Tools](../uses.md)\n\n[Sample queue](../assets/queue.csv)',
@@ -322,6 +355,8 @@ export default async function globalSetup() {
       repo: 'journal',
       sha: 'HEAD',
       timezone: 'UTC',
+      comments: true,
+      commentsOrigin: 'https://comments.example.org',
     },
     {rawProfileFixture: buildFixtureProfile()},
   )
@@ -330,6 +365,7 @@ export default async function globalSetup() {
     contentDir: path.join(APP_ROOT, 'fixtures/docs-content'),
     outputDir: docsOutput,
     baseUrl: 'https://octo.github.io',
+    lang: 'zh-CN',
     owner: 'octo', repo: 'octo.github.io', sha: 'HEAD', timezone: 'UTC',
   }, {rawProfileFixture: buildFixtureProfile()})
   const docs = await startPagesLikeServer({rootDir: docsOutput, basePath: '', port: ports.docsTest})

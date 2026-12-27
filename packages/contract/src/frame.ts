@@ -1,3 +1,4 @@
+import {isInterfaceLanguage, type InterfaceLanguage} from './language'
 import {EMBED_PROTOCOL_VERSION, type ThemeMode} from './constants'
 
 export interface FrameReadyMessage {
@@ -55,7 +56,9 @@ export function parseArticleMetadata(value: unknown): ArticleMetadata | undefine
 }
 
 export type FrameParentMessage =
-  FrameThemeMessage | {v: typeof EMBED_PROTOCOL_VERSION; type: 'article'; metadata: ArticleMetadata}
+  | FrameThemeMessage
+  | {v: typeof EMBED_PROTOCOL_VERSION; type: 'language'; language: InterfaceLanguage}
+  | {v: typeof EMBED_PROTOCOL_VERSION; type: 'article'; metadata: ArticleMetadata}
 export type FrameMessage = FrameChildMessage | FrameParentMessage
 
 export const FRAME_MIN_HEIGHT_PX = 160
@@ -143,6 +146,9 @@ export function parseFrameParentMessage(data: unknown): FrameParentMessage | nul
   if (msg.type === 'article') {
     const metadata = parseArticleMetadata(msg.metadata)
     return metadata ? {v: EMBED_PROTOCOL_VERSION, type: 'article', metadata} : null
+  }
+  if (msg.type === 'language' && isInterfaceLanguage(msg.language)) {
+    return {v: EMBED_PROTOCOL_VERSION, type: 'language', language: msg.language}
   }
   if (msg.type === 'theme' && (msg.theme === 'light' || msg.theme === 'dark')) {
     return {v: EMBED_PROTOCOL_VERSION, type: 'theme', theme: msg.theme}

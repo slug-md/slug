@@ -1,42 +1,33 @@
-import type {ArticleSummary, PublicationModel} from '../build/types'
+import type {PublicationModel} from '../build/types'
 import {formatSiteLocalDate} from '../build/dates'
-import {OverviewArchive} from './OverviewArchive'
+import {OverviewArchive, type TimelineEntry} from './OverviewArchive'
 import {ProfileReadme} from './ProfileReadme'
 import {RepoShowcase} from './RepoShowcase'
 
 export function HomeContent({publication}: {publication: PublicationModel}) {
-  const summaries: ArticleSummary[] = publication.articles.map(article => ({
-    sourcePath: article.sourcePath,
-    filename: article.filename,
+  const summaries: TimelineEntry[] = publication.articles.map(article => ({
+    lang: article.lang,
     section: article.section,
     stem: article.stem,
     encodedPath: article.encodedPath,
-    decodedPath: article.decodedPath,
-    canonicalUrl: article.canonicalUrl,
-    discussionTitle: article.discussionTitle,
     title: article.title,
-    description: article.description,
+    description: article.translationOf ? undefined : article.description,
+    translationLabel: article.translationOf
+      ? article.translations?.find(version => version.canonicalUrl === article.canonicalUrl)?.label
+      : undefined,
     publishedAt: article.publishedAt,
     publishedLocalDate: article.publishedLocalDate,
-    publishedProvenance: article.publishedProvenance,
-    modifiedAt: article.modifiedAt,
-    modifiedLocalDate: article.modifiedLocalDate,
-    modifiedProvenance: article.modifiedProvenance,
-    author: article.author,
-    tags: article.tags,
-    readingTime: article.readingTime,
   }))
 
   const initialTodayLocalDate = formatSiteLocalDate(publication.commitInstant, publication.site.timezone)
 
   return (
     <div data-route="home">
-      <ProfileReadme readme={publication.profileReadme} />
-      <RepoShowcase lang={publication.site.lang} showcase={publication.showcase} />
+      <ProfileReadme lang={publication.site.lang} readme={publication.profileReadme} />
+      <RepoShowcase showcase={publication.showcase} />
       <OverviewArchive
         articles={summaries}
         initialTodayLocalDate={initialTodayLocalDate}
-        lang={publication.site.lang}
         timezone={publication.site.timezone}
       />
     </div>

@@ -1,8 +1,23 @@
 import {embedOrigin} from './embedOrigin'
-import {useCallback, useEffect, useRef, useState} from 'react'
-import {parseFrameParentMessage, type ArticleMetadata, type DiscussionMetadata} from '@slug/contract'
+import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react'
+import {
+  isInterfaceLanguage,
+  type InterfaceLanguage,
+  parseFrameParentMessage,
+  type ArticleMetadata,
+  type DiscussionMetadata,
+} from '@slug/contract'
+
+// The Worker serves a static thread page. Its URL is fixed for the lifetime of the page.
+const subscribe = () => () => {}
+function threadLanguage(): InterfaceLanguage {
+  const lang = new URLSearchParams(location.search).get('lang')
+  return isInterfaceLanguage(lang) ? lang : 'en'
+}
 
 export function useEmbed() {
+  const initial = useSyncExternalStore(subscribe, threadLanguage, () => 'en' as const)
+  const [language, setLanguage] = useState<InterfaceLanguage>()
   const [metadata, setMetadata] = useState<ArticleMetadata>()
   const targetRef = useRef<{parent: Window; origin: string} | null>(null)
 
@@ -22,6 +37,11 @@ export function useEmbed() {
       if (event.source !== parent || event.origin !== origin) return
       const message = parseFrameParentMessage(event.data)
       if (message?.type === 'article') setMetadata(message.metadata)
+      if (message?.type === 'language') {
+        setLanguage(message.language)
+        // A newly hydrated parent may have missed the first resize.
+        postHeight()
+      }
       if (message?.type === 'theme') document.documentElement.dataset.colorMode = message.theme
     }
     const postHeight = () =>
@@ -51,5 +71,5 @@ export function useEmbed() {
     target.parent.postMessage({v: 1, type: 'error', message: trimmed.slice(0, 500)}, target.origin)
   }, [])
 
-  return {metadata, postMetadata, postError}
+  return {language: language ?? initial, metadata, postMetadata, postError}
 }

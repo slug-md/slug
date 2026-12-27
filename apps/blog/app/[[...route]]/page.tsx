@@ -1,6 +1,7 @@
 import {TreePage} from '../../src/components/TreePage'
 import {HomeContent} from '../../src/components/HomeContent'
-import {Listing, ProjectLinks} from '../../src/components/Listing'
+import {Listing} from '../../src/components/Listing'
+import {ProjectLinks} from '../../src/components/ListingFrame'
 import type {ArticleRecord, PageRecord} from '../../src/build/types'
 import type {Metadata} from 'next'
 import {notFound} from 'next/navigation'
@@ -70,6 +71,9 @@ export async function generateMetadata({params}: PageProps): Promise<Metadata> {
     authors: article.author ? [{name: article.author}] : undefined,
     alternates: {
       canonical: article.canonicalUrl,
+      languages: article.translations
+        ? Object.fromEntries(article.translations.map(version => [version.lang, version.canonicalUrl]))
+        : undefined,
     },
     openGraph: {
       type: dated(article) ? 'article' : 'website',
@@ -92,9 +96,7 @@ export default async function PublicationPage({params}: PageProps) {
   const entry = lookup(route)
   if (!entry) notFound()
   const siteLang = publication.site.lang
-  const profileRail = (
-    <ProfileRail lang={siteLang} license={publication.site.license} profile={publication.site.profile} />
-  )
+  const profileRail = <ProfileRail license={publication.site.license} profile={publication.site.profile} />
   if ('home' in entry)
     return (
       <BlogShellBody rail={profileRail}>
@@ -111,22 +113,32 @@ export default async function PublicationPage({params}: PageProps) {
         {'section' in entry && entry.section.kind === 'posts' ? (
           <Listing
             kind="posts"
+            titleKey={entry.section.titleKey}
             intro={intro}
             lang={siteLang}
             title={title}
             items={publication.articles.filter(a => a.section === entry.section.name)}
           />
         ) : (
-          <Listing kind="projects" intro={intro} lang={siteLang} title={title} items={intro?.projects ?? []} />
+          <Listing
+            kind="projects"
+            titleKey={'section' in entry ? entry.section.titleKey : undefined}
+            intro={intro}
+            lang={siteLang}
+            title={title}
+            items={intro?.projects ?? []}
+          />
         )}
       </BlogShellBody>
     )
   }
   const article: PageRecord = entry.article
+  const discussion = article.sharedDiscussion ?? article
   const toc = article.toc ?? []
+  const contentLang = article.lang ?? siteLang
   const rail =
     toc.length > 0 ? (
-      <PostToc entries={toc} footer={<LicenseFooter lang={siteLang} license={publication.site.license} />} lang={siteLang} />
+      <PostToc entries={toc} contentLang={contentLang} footer={<LicenseFooter license={publication.site.license} />} />
     ) : (
       profileRail
     )
@@ -134,17 +146,18 @@ export default async function PublicationPage({params}: PageProps) {
   return (
     <BlogShellBody rail={rail}>
       <div data-route={dated(article) ? 'post-detail' : article.project ? 'project' : 'page'}>
-        <MobilePostToc entries={toc} lang={siteLang} />
-        {article.project && <ProjectLinks lang={siteLang} project={article.project} />}
+        <MobilePostToc entries={toc} contentLang={contentLang} />
+        {article.project && <ProjectLinks project={article.project} />}
         <ArticlePanel
           dataAttributes={{
             'data-article-stem': article.stem,
             'data-canonical-url': article.canonicalUrl,
-            'data-discussion-title': article.discussionTitle,
+            'data-discussion-title': discussion.discussionTitle,
             ...(dated(article) ? {'data-published-local': article.publishedLocalDate} : {}),
           }}
           html={article.html}
-          lang={article.lang && article.lang !== publication.site.lang ? article.lang : undefined}
+          lang={contentLang}
+          translations={article.translations}
         />
 
         {article.comments && publication.site.commentsOrigin && (
@@ -152,10 +165,10 @@ export default async function PublicationPage({params}: PageProps) {
             origin={publication.site.commentsOrigin}
             owner={publication.site.owner}
             repo={publication.site.repo}
-            article={article.canonicalUrl}
+            article={discussion.canonicalUrl}
             category={publication.site.discussionCategory}
-            title={article.title}
-            description={article.description}
+            title={discussion.title}
+            description={discussion.description}
             inputPosition={publication.site.commentsInputPosition}
             defaultCommentOrder={publication.site.commentsDefaultOrder}
           />

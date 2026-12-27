@@ -1,4 +1,4 @@
-import {decodePathSegmentStrict} from '@slug/contract'
+import {decodePathSegmentStrict, encodePathSegment} from '@slug/contract'
 import {documentRoute, exportSection} from './export-slug'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -116,4 +116,25 @@ export function contentRoutes() {
     indexes.set(model, routes)
   }
   return routes
+}
+
+export function buildExportAliases(publication: PublicationModel): Record<string, string> | undefined {
+  const aliases: Record<string, string> = {}
+  const navPaths = new Set(publication.nav.map(item => item.path))
+  for (const section of publication.sections) {
+    const exported = exportSection(section.name)
+    const canonical = '/' + encodePathSegment(section.name)
+    if (exported !== section.name) {
+      aliases['/' + exported] = canonical
+    }
+  }
+  for (const doc of [...publication.articles, ...publication.pages.filter(p => !p.sectionIndex)]) {
+    const canonical = doc.encodedPath.slice(publication.site.encodedBasePath.length).replace(/\/$/, '')
+    if (!navPaths.has(canonical)) continue
+    const exportedPath = '/' + documentRoute(doc, true).join('/')
+    if (exportedPath !== canonical) {
+      aliases[exportedPath] = canonical
+    }
+  }
+  return Object.keys(aliases).length > 0 ? aliases : undefined
 }

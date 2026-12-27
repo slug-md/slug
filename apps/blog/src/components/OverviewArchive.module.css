@@ -396,12 +396,12 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--base-size-8);
-  margin-block-end: var(--base-size-16);
   font-size: var(--text-title-size-small);
   font-weight: var(--base-text-weight-normal);
 }
 
 .eventLabel {
+  overflow-wrap: anywhere;
   color: var(--fgColor-default);
 }
 
@@ -411,7 +411,16 @@
   white-space: nowrap;
 }
 
+.translationTitle {
+  align-self: flex-start;
+  margin-block-start: var(--base-size-4);
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
 .postCard {
+  margin-block-start: var(--base-size-16);
   display: flex;
   align-items: flex-start;
   gap: var(--base-size-8);

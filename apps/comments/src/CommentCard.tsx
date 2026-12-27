@@ -1,4 +1,5 @@
-import {Activity, useRef, useState} from 'react'
+import {CommentLanguage, useCommentMessages} from './i18n'
+import {Activity, useContext, useRef, useState} from 'react'
 import {Avatar, Button, Label, Link, RelativeTime, Timeline} from '@primer/react'
 import clsx from 'clsx'
 import type {Comment, Entry, Page, SubjectUpdate} from './types'
@@ -12,19 +13,6 @@ const GHOST_USER = {
   login: 'ghost',
   avatarUrl: 'https://avatars.githubusercontent.com/u/10137?s=64&v=4',
   url: 'https://github.com/ghost',
-}
-
-const ASSOCIATION_LABELS: Record<string, string> = {
-  OWNER: 'Author',
-  MEMBER: 'Member',
-  COLLABORATOR: 'Collaborator',
-  CONTRIBUTOR: 'Contributor',
-  FIRST_TIME_CONTRIBUTOR: 'First-time contributor',
-  FIRST_TIMER: 'First timer',
-}
-
-function associationLabel(association?: string): string | null {
-  return association ? (ASSOCIATION_LABELS[association] ?? null) : null
 }
 
 function isViewerEntry(entry: Entry, viewerLogin?: string | null): boolean {
@@ -42,16 +30,17 @@ function resolveAuthor(entry: Entry) {
 }
 
 function EntryTimestamp({entry}: {entry: Entry}) {
+  const language = useContext(CommentLanguage)
   if (entry.url) {
     return (
       <Link className={styles.timeLink} href={entry.url} muted inline target="_blank" rel="noreferrer">
-        <RelativeTime datetime={entry.createdAt} />
+        <RelativeTime key={language} lang={language} datetime={entry.createdAt} />
       </Link>
     )
   }
   return (
     <span className={styles.timeMuted}>
-      <RelativeTime datetime={entry.createdAt} />
+      <RelativeTime key={language} lang={language} datetime={entry.createdAt} />
     </span>
   )
 }
@@ -75,6 +64,11 @@ export function CommentCard({
   onReplyAdded?: (parentId: string, reply: Entry) => void
   onError?: (message: string) => void
 }) {
+  const messages = useCommentMessages()
+  function associationLabel(association?: string) {
+    const labels = messages.badges
+    return association && Object.hasOwn(labels, association) ? labels[association as keyof typeof labels] : null
+  }
   const [replyOpen, setReplyOpen] = useState(false)
   const [replyMounted, setReplyMounted] = useState(false)
   const replyTriggerRef = useRef<HTMLButtonElement>(null)
@@ -157,7 +151,7 @@ export function CommentCard({
         data-viewer-authored={!isDeleted && isViewerEntry(comment, viewerLogin) ? 'true' : undefined}
       >
         {isDeleted ? (
-          <p className={clsx(styles.commentBody, styles.deleted)}>This comment was deleted.</p>
+          <p className={clsx(styles.commentBody, styles.deleted)}>{messages.deleted}</p>
         ) : (
           <>
             <header className={styles.commentHeader}>
@@ -178,8 +172,8 @@ export function CommentCard({
                   </a>
                   <EntryTimestamp entry={comment} />
                   {!comment.isMinimized && comment.lastEditedAt && (
-                    <span className={styles.edited} title={`Edited ${comment.lastEditedAt}`}>
-                      • edited
+                    <span className={styles.edited} title={`${messages.edited} ${comment.lastEditedAt}`}>
+                      • {messages.edited}
                     </span>
                   )}
                   {badge && <Label className={styles.authorLabel}>{badge}</Label>}
@@ -188,7 +182,7 @@ export function CommentCard({
             </header>
 
             {comment.isMinimized ? (
-              <p className={clsx(styles.commentBody, styles.minimized)}>This comment has been minimized on GitHub.</p>
+              <p className={clsx(styles.commentBody, styles.minimized)}>{messages.minimized}</p>
             ) : (
               <SafeHtml className={clsx(styles.commentBody, 'markdown-body')} html={comment.bodyHTML} />
             )}
@@ -207,9 +201,7 @@ export function CommentCard({
                   await onMutate({action: 'reaction', target: comment.id, content, add: nextReacted})
                 }}
               />
-              {replyCount > 0 && (
-                <span className={styles.replyCount}>{replyCount === 1 ? '1 reply' : `${replyCount} replies`}</span>
-              )}
+              {replyCount > 0 && <span className={styles.replyCount}>{messages.replies(replyCount)}</span>}
             </footer>
           </>
         )}
@@ -224,11 +216,7 @@ export function CommentCard({
                   disabled={loadingReplies}
                   onClick={() => void loadEarlierReplies()}
                 >
-                  {loadingReplies
-                    ? 'Loading replies...'
-                    : hiddenRepliesCount === 1
-                      ? 'Show 1 previous reply'
-                      : `Show ${hiddenRepliesCount} previous replies`}
+                  {loadingReplies ? messages.loadingReplies : messages.previous(hiddenRepliesCount)}
                 </Button>
               </div>
             )}
@@ -240,7 +228,7 @@ export function CommentCard({
                     return (
                       <Timeline.Item className={styles.reply} key={reply.id}>
                         <Timeline.Body>
-                          <p className={styles.deleted}>This reply was deleted.</p>
+                          <p className={styles.deleted}>{messages.deletedReply}</p>
                         </Timeline.Body>
                       </Timeline.Item>
                     )
@@ -273,15 +261,15 @@ export function CommentCard({
                             </a>
                             <EntryTimestamp entry={reply} />
                             {!reply.isMinimized && reply.lastEditedAt && (
-                              <span className={styles.edited} title={`Edited ${reply.lastEditedAt}`}>
-                                • edited
+                              <span className={styles.edited} title={`${messages.edited} ${reply.lastEditedAt}`}>
+                                • {messages.edited}
                               </span>
                             )}
                             {replyBadge && <Label className={styles.authorLabel}>{replyBadge}</Label>}
                           </span>
                         </h3>
                         {reply.isMinimized ? (
-                          <p className={styles.minimized}>This comment has been minimized on GitHub.</p>
+                          <p className={styles.minimized}>{messages.minimized}</p>
                         ) : (
                           <SafeHtml className={clsx(styles.replyBody, 'markdown-body')} html={reply.bodyHTML} />
                         )}
@@ -324,7 +312,7 @@ export function CommentCard({
                   disabled={loadingReplies}
                   onClick={() => void loadMoreReplies()}
                 >
-                  {loadingReplies ? 'Loading replies...' : 'Load more replies'}
+                  {loadingReplies ? messages.loadingReplies : messages.moreReplies}
                 </Button>
               </div>
             )}
@@ -349,7 +337,7 @@ export function CommentCard({
                   setReplyOpen(true)
                 }}
               >
-                Write a reply
+                {messages.writeReply}
               </button>
             )}
             {replyMounted && (

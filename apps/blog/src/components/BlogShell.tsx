@@ -1,12 +1,11 @@
-import {encodePathSegment} from '@slug/contract'
+'use client'
+
 import {SmileyIcon} from '@primer/octicons-react'
 import {Avatar} from '@primer/react'
 import Link from 'next/link'
 import type {ReactNode} from 'react'
-import type {ProfileStatusRecord, PublicationModel} from '../build/types'
-import {documentRoute, exportSection} from '../lib/export-slug'
-import {getMessages} from '../lib/i18n'
-import {NavigationBar} from './NavigationBar'
+import type {ProfileStatusRecord, ProfileRecord} from '../build/types'
+import {useLanguage} from './LanguageProvider'
 import {OctofaceIcon} from './OctofaceIcon'
 import styles from './BlogShell.module.css'
 
@@ -39,49 +38,27 @@ function firstInitial(name: string): string {
 }
 
 interface BlogShellProps {
-  publication: PublicationModel
+  profile: ProfileRecord
+  authorName: string
+  navigation: ReactNode
   children: ReactNode
 }
 
-function buildExportAliases(publication: PublicationModel): Record<string, string> | undefined {
-  const aliases: Record<string, string> = {}
-  const navPaths = new Set(publication.nav.map(item => item.path))
-  for (const section of publication.sections) {
-    const exported = exportSection(section.name)
-    const canonical = '/' + encodePathSegment(section.name)
-    if (exported !== section.name) {
-      aliases['/' + exported] = canonical
-    }
-  }
-  for (const doc of [...publication.articles, ...publication.pages.filter(p => !p.sectionIndex)]) {
-    const canonical = doc.encodedPath.slice(publication.site.encodedBasePath.length).replace(/\/$/, '')
-    if (!navPaths.has(canonical)) continue
-    const exportedPath = '/' + documentRoute(doc, true).join('/')
-    if (exportedPath !== canonical) {
-      aliases[exportedPath] = canonical
-    }
-  }
-  return Object.keys(aliases).length > 0 ? aliases : undefined
-}
-
-export function BlogShell({publication, children}: BlogShellProps) {
-  const {site} = publication
-  const messages = getMessages(site.lang)
-  const authorName = site.profile.name || site.profile.login || site.title || 'Blog'
-  const status = site.profile.status
+export function BlogShell({profile, authorName, navigation, children}: BlogShellProps) {
+  const {messages, siteLang} = useLanguage()
+  const status = profile.status
   const statusDisplay = status ? resolveStatusDisplayMessage(status, messages.profile.busy) : null
-  const exportAliases = buildExportAliases(publication)
 
   return (
     <div className={styles.root} data-shell-grid="true">
       <div className={styles.avatar} data-identity-rail="true">
         <Link className={styles.avatarLink} data-profile-avatar-sentinel="true" href="/">
-          {site.profile.avatarUrl ? (
+          {profile.avatarUrl ? (
             <Avatar
               alt={messages.profile.avatarAlt(authorName)}
               className={styles.avatarImage}
               size={296}
-              src={site.profile.avatarUrl}
+              src={profile.avatarUrl}
             />
           ) : (
             <span
@@ -119,14 +96,18 @@ export function BlogShell({publication, children}: BlogShellProps) {
           <Link className={styles.identityLink} href="/">
             <span className={styles.displayName}>{authorName}</span>
           </Link>
-          {site.profile.pronouns && (
+          {profile.pronouns && (
             <span className={styles.pronouns} data-profile-pronouns="true">
               <span aria-hidden="true">·</span>
-              <span>{site.profile.pronouns}</span>
+              <span>{profile.pronouns}</span>
             </span>
           )}
         </div>
-        {site.profile.bio && <p className={styles.bio}>{site.profile.bio}</p>}
+        {profile.bio && (
+          <p className={styles.bio} lang={siteLang}>
+            {profile.bio}
+          </p>
+        )}
         {status && statusDisplay && (
           <div
             className={styles.mobileStatus}
@@ -148,15 +129,7 @@ export function BlogShell({publication, children}: BlogShellProps) {
 
       <div aria-hidden="true" className={styles.navSentinel} data-nav-sentinel="true" />
 
-      <div className={styles.nav}>
-        <NavigationBar
-          authorName={authorName}
-          avatarUrl={site.profile.avatarUrl}
-          encodedBasePath={site.encodedBasePath}
-          exportAliases={exportAliases}
-          items={publication.nav}
-        />
-      </div>
+      <div className={styles.nav}>{navigation}</div>
 
       {children}
     </div>

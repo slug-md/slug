@@ -11,6 +11,16 @@ The next Pages build checks `GET https://comments.slug.md/api/status/{owner}/{re
 
 Use `comments: false` in a post's front matter to omit its widget. For a self-hosted service, set `comments-origin` to its HTTPS origin and install its GitHub App. Override the default discussion category with `discussion-category`.
 
+### Interface language
+
+The blog sends its [selected language](../../README.md#write-in-more-than-one-language) to the iframe in a version 1 `language` message. The frame accepts messages from its expected parent and updates controls in place so an unfinished comment stays in the editor. The hosted thread carries the selection through sign-in using the optional `lang` query parameter. Missing or unsupported values use English. Changing language leaves the article URL, discussion mapping and reader-written comments unchanged.
+
+### Translated posts
+
+Posts with the same [`translationKey`](../../README.md#link-translations-of-an-article) share one Discussion. The generator points the iframe and the full-page thread link to the earliest published version under `posts/` with comments enabled. If dates tie, the first encoded path in ascending order wins. Only that post's decoded path and metadata appear in `comments.json` for the group. Each article keeps its own canonical URL.
+
+Changing the interface language or adding a later translation keeps the same thread. Removing, renaming, backdating or disabling comments on a version can change the shared destination. Slug doesn't move comments between pre-existing Discussions. Their original links continue to work.
+
 ### How thread creation works
 
 A comments-enabled build publishes `comments.json` at the Pages base path. This public file contains version 1, the category slug (default `general`) and a map of enabled decoded article paths to their titles and descriptions. The paths include the project base path. The build and Worker enforce a 4 MiB limit. Disabling comments site-wide omits the file.

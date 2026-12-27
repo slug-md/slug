@@ -148,6 +148,7 @@ function remarkExtractMetaAndMermaid(options: { insertMissingH1: boolean }) {
     })
 
     const resolvedTitle = frontMatter?.title ?? firstH1Text ?? file.data.fallbackTitle ?? humanizeStemForDisplayTitle(stem)
+    file.data.hasAuthoredTitle = Boolean(frontMatter?.title || firstH1Text)
     file.data.title = resolvedTitle
     file.data.headingOnly = tree.children.every(node=>node.type==='yaml'||(node.type==='heading'&&node.depth===1))
 
@@ -280,19 +281,9 @@ function rehypeInjectMermaid(mermaidRenderer: LazyMermaidRenderer, fallbackInval
   }
 }
 
-function formatReadingTimeLabel(rawMeta: unknown): string {
-  if (typeof rawMeta === 'number' && Number.isFinite(rawMeta)) {
-    if (rawMeta <= 1) return 'under 1 minute'
-    return `${Math.ceil(rawMeta)} min read`
-  }
-  if (Array.isArray(rawMeta) && rawMeta.length > 0) {
-    const upper = Number(rawMeta[rawMeta.length - 1])
-    if (Number.isFinite(upper)) {
-      if (upper <= 1) return 'under 1 minute'
-      return `${Math.ceil(upper)} min read`
-    }
-  }
-  return 'under 1 minute'
+function readingMinutes(raw: unknown): number {
+  const minutes = Array.isArray(raw) ? Number(raw.at(-1)) : raw
+  return typeof minutes === 'number' && Number.isFinite(minutes) ? Math.max(1, Math.ceil(minutes)) : 1
 }
 
 export interface MarkdownTransformOptions {
@@ -379,7 +370,7 @@ function rehypeExtractToc() {
 export interface CompiledMarkdownDocument {
   title: string
   description: string
-  readingTime: string
+  readingTime: number
   html: string
   assets: string[]
   unresolvedMarkdownLinks: string[]
@@ -480,7 +471,7 @@ export async function compileMarkdownDocument(
 
   await htmlProcessor.process(file)
 
-  const readingTime = formatReadingTimeLabel(file.data.meta?.readingTime)
+  const readingTime = readingMinutes(file.data.meta?.readingTime)
   file.data.readingTime = readingTime
 
   return {

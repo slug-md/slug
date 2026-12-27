@@ -4,10 +4,11 @@ import {MermaidPanZoom} from './MermaidPanZoom'
 import styles from './ProfileReadme.module.css'
 
 interface ProfileReadmeProps {
+  lang: string
   readme: ProfileReadmeRecord | null
 }
 
-export function ProfileReadme({readme}: ProfileReadmeProps) {
+export function ProfileReadme({readme, lang}: ProfileReadmeProps) {
   if (!readme) {
     return null
   }
@@ -17,6 +18,7 @@ export function ProfileReadme({readme}: ProfileReadmeProps) {
   return (
     <article
       className={styles.root}
+      lang={lang}
       data-profile-readme="true"
       data-profile-readme-repo={`${readme.owner}/${readme.repo}`}
     >

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import {COMMENTS_MANIFEST, serializeCommentsManifest} from '@slug/contract'
+import {COMMENTS_MANIFEST} from '@slug/contract'
+import {commentsManifest} from './article-groups'
 import {resolveAliasTarget} from './aliases'
 import {treeSearchFiles} from './tree-search'
 import {publicationAssetOutputPath} from './assets'
@@ -139,6 +140,32 @@ export function verifyPagesArtifact(outputDir: string, model: PublicationModel):
     }
 
     // 2. All three description meta tags must round-trip to the exact resolved plain-text description
+    if (article.translations) {
+      const alternates = (html.match(/<link\b[^>]*\bhreflang=[^>]*>/gi) ?? []).filter(
+        tag => extractAttr(tag, 'rel') === 'alternate',
+      )
+      const links = html.match(/<a\b[^>]*\bhreflang=[^>]*>/gi) ?? []
+      for (const version of article.translations) {
+        const current = version.canonicalUrl === article.canonicalUrl
+        const alternate = alternates.some(
+          tag => extractAttr(tag, 'hreflang') === version.lang && extractAttr(tag, 'href') === version.canonicalUrl,
+        )
+        const linked = links.some(
+          tag =>
+            extractAttr(tag, 'hreflang') === version.lang &&
+            extractAttr(tag, 'href') === model.site.encodedBasePath + version.href &&
+            (extractAttr(tag, 'aria-current') === 'page') === current,
+        )
+        if (!alternate || !linked) {
+          diagnostics.push({
+            file: articleRel,
+            code: 'INVALID_TRANSLATION_LINK',
+            message: `Expected a ${version.lang} article link and alternate for "${version.canonicalUrl}"`,
+          })
+        }
+      }
+    }
+
     const metaDesc = findMetaContent(html, 'name', 'description')
     const ogDesc = findMetaContent(html, 'property', 'og:description')
     const twDesc = findMetaContent(html, 'name', 'twitter:description')
@@ -234,8 +261,11 @@ export function verifyPagesArtifact(outputDir: string, model: PublicationModel):
       }
     }
 
-    const embedded = /<iframe\b[^>]*\btitle="Comments"/i.test(html)
-    if (embedded !== article.comments) {
+    const embeds = html.match(/<iframe\b[^>]*\bdata-comment-embed="true"[^>]*>/gi) ?? []
+    const src = embeds[0] && extractAttr(embeds[0], 'src')
+    const thread = src ? URL.parse(src)?.searchParams.get('article') : undefined
+    const expectedThread = article.sharedDiscussion?.canonicalUrl ?? article.canonicalUrl
+    if (embeds.length !== Number(article.comments) || (article.comments && thread !== expectedThread)) {
       diagnostics.push({
         file: articleRel,
         code: 'INVALID_COMMENT_EMBED',
@@ -244,9 +274,7 @@ export function verifyPagesArtifact(outputDir: string, model: PublicationModel):
     }
   }
   const manifest = path.join(outputDir, COMMENTS_MANIFEST)
-  const expected = model.site.comments
-    ? serializeCommentsManifest(model.articles, model.site.discussionCategory)
-    : undefined
+  const expected = model.site.comments ? commentsManifest(model) : undefined
   if ((fs.existsSync(manifest) ? fs.readFileSync(manifest, 'utf8') : undefined) !== expected) {
     diagnostics.push({
       file: COMMENTS_MANIFEST,
