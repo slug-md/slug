@@ -277,7 +277,28 @@ The index owns the section URL, such as `/posts/`. Link to it with `[Essays](pos
 
 Indexes need no dates and stay out of counts, feeds, homepage activity and comments. Omit `index.md` to keep the automatic list. Avoid a slug override or a draft index with published children.
 
-Both kinds share the same layout. Chronological sections order articles by publication date. Project sections allow curated entries, repository metadata and undated case studies.
+Use **Search this site** in the navigation bar or press **⌘K** on Mac or **Ctrl+K** on Windows and Linux. The dialog searches articles, notes, docs, standalone pages and projects by relevance. Use the arrow keys to move between results, Enter to open one and Escape to close the dialog. Links to external projects lead to the entry on the local project list.
+
+Slug builds one [Pagefind](https://pagefind.app/) index alongside the static site. It requires no hosted search service or configuration. Keep the generated `__slug_search/` directory in the Pages artifact. Slug uses a content hash in the URL for `pagefind-entry.json` so browsers can reuse the cached file across pages and tabs. The host's cache headers determine how long the file stays fresh.
+
+If a deployment removes an index file that an open page still needs, a 404 triggers one automatic refresh of `pagefind-entry.json`. Slug repeats the search with the current query, filters and sort order. If the file is still missing, readers can choose **Retry**.
+
+Global search and full-text searches in posts, notes and docs put phrases first by default. For example, `longest piece` favors those words together and still finds pages where they appear separately. Use double quotes (`"longest piece"`) to require the words together. Pagefind can match related forms such as `piece` and `pieces`.
+
+Global search and docs group matching sections under each page title. The strongest match comes first. Choose a section to open its passage, or press Enter in the search box to open the best match on the first page. Counts and **Show more** refer to pages. Post and note listings show a single best excerpt per article.
+
+Slug links to the highlighted words using [Text Fragments](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment/Text_fragments). Links can include nearby words to distinguish repeated matches. If the browser cannot locate the text, it opens the matching heading when available or the page itself.
+
+Search and filter an individual collection from its own page.
+
+- **Projects** start in the order you chose. Search titles, descriptions, repository names, topics and languages. Filter by type, primary language or repository topic, or sort by name, last repository update or stars. A project with a local write-up and GitHub source appears under both Pages and Repositories. Projects without repository data come last when sorting by update or stars.
+- **Posts and notes** show the newest articles first when browsing or filtering by tag or publication year in the site's timezone. Enter a query to search the full text, title, summary, author, tags and slug. Matches in the body appear as highlighted excerpts. Searches default to **Best match**. If you sort by publication date, last update or title, that choice persists as you edit the query. Select **Best match** to restore automatic sorting.
+
+Choose a tag from **Tags** or click one on an entry. The list highlights the selected tag wherever it appears. Choosing another tag replaces it. Click the selected tag again or choose **All** to remove the tag filter while keeping your search and other filters. On projects, tags come from GitHub repository topics.
+
+Each filter menu shows how many results you would get by choosing an option. The count keeps the current query and selections in other menus. **All** counts each matching entry once, including entries beyond the first page of results. Options with no matches stay visible but are disabled unless already selected. You can always choose **All** to clear that filter.
+
+**Clear filters** resets the entire search and restores the original order. Opening global search loads the Pagefind engine. Focusing the search box in posts, notes or docs also preloads the filter indexes for menu counts. Results and excerpts load only after a query or docs folder selection. Project search and browsing article lists by tag, year or sort order work locally. Without JavaScript, readers still see the complete list.
 
 ### Publish a documentation tree
 
@@ -317,7 +338,9 @@ This publishes Markdown at every depth in `docs/`, including README files. Slug 
 
 #### Search and publishing checks
 
-Search runs in the reader's browser. The first query loads a static JSON file for the current tree. Matches cover page titles, paths and text, with title matches first. Press Enter to open the top result. Each published tree has its own index under `__slug_search/`. Keep this directory in the Pages artifact. Readers without JavaScript can still use the folder listings, sidebar, breadcrumbs and previous/next links.
+Typing a query searches titles, paths and full text within the current documentation tree. Use **Folder** to browse a top-level folder and its descendants or narrow the results. Each folder count includes its landing page and nested pages that match your query. A page with several matching sections counts once. Sections appear under each page title in order of relevance. Select a section to jump to its passage, or press Enter in the search box to open the first match.
+
+The browser prepares Pagefind when you focus the search box or select a folder. It fetches the index chunks needed for the search and loads excerpts for ten pages at a time. Readers without JavaScript can still use the folder listings, sidebar, breadcrumbs and previous/next links.
 
 Run `pnpm check -- --routes` before moving a folder. It prints the source or generated folder, canonical URL, active tab, Atom inclusion and comment status for each published route. Update source links and add aliases for old URLs when moving pages. A link from a tree document to a missing or unpublished Markdown file fails the build. The optional `modified` or `updated` field sets that page's sitemap modification date. Leave it out when unknown.
 

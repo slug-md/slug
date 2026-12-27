@@ -11,6 +11,7 @@ export interface TreeItem {
   menu: MenuItem
   title: string
   href: string
+  pageCount: number
   parent?: TreeItem
   children: TreeItem[]
   previous?: TreeItem
@@ -47,6 +48,7 @@ function buildTree(model: PublicationModel) {
       name,
       order,
       generated: page.generated,
+      pageCount: 1,
       children: [],
       title: page.title,
       href,
@@ -64,7 +66,11 @@ function buildTree(model: PublicationModel) {
     const sequence: Node[] = []
     function visit(item: Node) {
       sequence.push(item)
-      item.children.sort(compare).forEach(visit)
+      // Folder indexes, including generated ones, are searchable pages too.
+      for (const child of item.children.sort(compare)) {
+        visit(child)
+        item.pageCount += child.pageCount
+      }
       if (item.children.length) item.menu.children = item.children.map(child => child.menu)
     }
     visit(root)

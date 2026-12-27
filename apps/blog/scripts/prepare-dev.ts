@@ -1,4 +1,5 @@
 import {copyPublicationAssets} from './copy-assets'
+import {buildSearchIndex, writeSearchFiles} from '../src/build/search-index'
 import {resolveBuildConfig} from './build-config'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -30,6 +31,9 @@ export async function prepareDevPublication(
   fs.rmSync(stagingPublicDir, {recursive: true, force: true})
   fs.mkdirSync(stagingPublicDir, {recursive: true})
   copyPublicationAssets(compiled.model, contentDir, stagingPublicDir)
+  const search = await buildSearchIndex(compiled.model)
+  compiled.model.searchCacheTag = search.cacheTag
+  writeSearchFiles(search.files, stagingPublicDir)
   fs.rmSync(publicDir, {recursive: true, force: true})
   fs.renameSync(stagingPublicDir, publicDir)
 

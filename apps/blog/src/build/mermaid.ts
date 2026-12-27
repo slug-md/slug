@@ -70,16 +70,15 @@ export class LazyMermaidRenderer {
       })
       await mermaid.parse(code)
       const { svg } = await mermaid.render(`mermaid-diagram-${index}-${suffix}`, code)
-      return svg
+      // Mermaid 11 auto-runs on .mermaid, including v13's finished SVGs.
+      // Mark them before first paint so injected renderers skip both themes.
+      return sanitizeMermaidSvg(svg).replace(/^<svg\b/, '<svg data-processed="true"')
     }
 
     const lightSvg = await renderWithTheme('default', 'light')
     const darkSvg = await renderWithTheme('dark', 'dark')
 
-    return {
-      lightSvg: sanitizeMermaidSvg(lightSvg),
-      darkSvg: sanitizeMermaidSvg(darkSvg),
-    }
+    return { lightSvg, darkSvg }
   }
 
   async close(): Promise<void> {

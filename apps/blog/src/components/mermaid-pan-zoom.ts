@@ -97,18 +97,10 @@ function clamp(value: number, min: number, max: number): number {
 
 export function attachMermaidPanZoom(figure: HTMLElement, signal?: AbortSignal): void {
   if (figure.dataset.mermaidInteractive === 'true') return
+  const viewport = figure.querySelector<HTMLElement>('.mermaid-diagram-viewport')
+  const stage = viewport?.querySelector<HTMLElement>('.mermaid-diagram-stage')
+  if (!viewport || !stage) return
   figure.dataset.mermaidInteractive = 'true'
-
-  const stage = document.createElement('div')
-  stage.className = 'mermaid-diagram-stage'
-  stage.dataset.dragging = 'false'
-  while (figure.firstChild) {
-    stage.append(figure.firstChild)
-  }
-
-  const viewport = document.createElement('div')
-  viewport.className = 'mermaid-diagram-viewport'
-  viewport.append(stage)
 
   const controls = document.createElement('div')
   controls.className = 'mermaid-diagram-controls'
@@ -122,7 +114,7 @@ export function attachMermaidPanZoom(figure: HTMLElement, signal?: AbortSignal):
     controls.append(btn)
   }
 
-  figure.append(viewport, controls)
+  figure.append(controls)
 
   let scale = 1
   let tx = 0
@@ -135,12 +127,12 @@ export function attachMermaidPanZoom(figure: HTMLElement, signal?: AbortSignal):
 
   const apply = (animate: boolean) => {
     stage.dataset.dragging = animate ? 'false' : 'true'
-    stage.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`
+    const isDefault = Math.abs(scale - 1) < 0.001 && Math.abs(tx) < 0.5 && Math.abs(ty) < 0.5
+    stage.style.transform = isDefault ? '' : `translate(${tx}px, ${ty}px) scale(${scale})`
     figure.dataset.mermaidZoom = String(Number(scale.toFixed(2)))
     figure.dataset.mermaidPan = `${Math.round(tx)},${Math.round(ty)}`
     viewport.dataset.zoomed = scale > 1 ? 'true' : 'false'
 
-    const isDefault = Math.abs(scale - 1) < 0.001 && Math.abs(tx) < 0.5 && Math.abs(ty) < 0.5
     const resetBtn = buttons.get('reset')
     if (resetBtn) resetBtn.disabled = isDefault
     const zoomInBtn = buttons.get('zoom-in')
@@ -291,12 +283,11 @@ export function attachMermaidPanZoom(figure: HTMLElement, signal?: AbortSignal):
     signal.addEventListener(
       'abort',
       () => {
-        if (!figure.isConnected) return
-        while (stage.firstChild) {
-          figure.append(stage.firstChild)
-        }
         controls.remove()
-        viewport.remove()
+        delete stage.dataset.dragging
+        stage.style.removeProperty('transform')
+        delete viewport.dataset.grabbing
+        delete viewport.dataset.zoomed
         delete figure.dataset.mermaidInteractive
         delete figure.dataset.mermaidZoom
         delete figure.dataset.mermaidPan

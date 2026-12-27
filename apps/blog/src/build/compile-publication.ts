@@ -28,6 +28,7 @@ import {generateAtomFeed} from './atom'
 import {formatSiteLocalDate, resolveIsoTimestamp, validateTimezone} from './dates'
 import {discoverContent, resolveEffectiveContentSettings, type DiscoveredPostFile} from './discover'
 import {articleLanguageName, defaultSectionKey, defaultSectionTitle} from '../lib/i18n'
+import {searchKeywords} from '../lib/search-words'
 import {extractAndValidateFrontMatter} from './front-matter'
 import {fetchGitHubProfileAndProjects, type OctokitLike, type RawGitHubProfilePayload} from './github-profile'
 import {
@@ -813,9 +814,10 @@ export async function compilePublication(
       const listing = sectionIndex || fields.get(discovered.sourcePath)?.projects !== undefined
       const assetDir = discovered.bundleDir ?? discovered.treeDir
       const bundleDirReal = assetDir ? fs.realpathSync(path.join(contentDirReal, ...assetDir.split('/'))) : undefined
-      let searchText = ''
+      let keywords = ''
+      const needsWords = !/^(zh|ja|th)(-|$)/i.test(siteLang)
       const compiled = await compileMarkdownDocument(file, {
-        captureText: directory ? text => { searchText = text } : undefined,
+        captureText: needsWords ? text => { keywords = searchKeywords(text) } : undefined,
         stem: discovered.sourceStem,
         fallbackTitle:
           section?.title ?? (index && directory ? defaultSectionTitle(path.posix.basename(directory), siteLang) : undefined),
@@ -845,7 +847,7 @@ export async function compilePublication(
         ...(discovered.generated ? {generated: true} : {}),
         ...(treeModified.has(discovered.sourcePath) ? {sitemapModifiedAt: treeModified.get(discovered.sourcePath)} : {}),
         ...(directory
-          ? {tree: {directory, searchText, order: fields.get(discovered.sourcePath)?.order}}
+          ? {tree: {directory, order: fields.get(discovered.sourcePath)?.order}}
           : {}),
         ...(listing && file.data.headingOnly ? {headingOnly: true} : {}),
         section: discovered.section,
@@ -869,6 +871,7 @@ export async function compilePublication(
         tags: frontMatter.tags,
         readingTime: compiled.readingTime,
         html: compiled.html,
+        ...(keywords ? {searchKeywords: keywords} : {}),
         assets: compiled.assets,
         toc: frontMatter.toc === false ? undefined : compiled.toc,
         ...(frontMatter.aliases ? {aliases: frontMatter.aliases} : {}),

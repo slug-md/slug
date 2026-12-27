@@ -6,8 +6,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {compilePublication} from '../src/build/compile-publication'
 import {archiveGroups, countPosts} from '../src/build/article-groups'
 import {previewRoutes} from '../scripts/check'
-import {treeSearchFiles} from '../src/build/tree-search'
-import {searchTree} from '../src/lib/search'
+import {buildSearchIndex, searchDocuments} from '../src/build/search-index'
 import {treeNavigation} from '../src/lib/tree-navigation'
 import {verifyPagesArtifact} from '../src/build/verify-artifact'
 import {BuildDiagnosticsError} from '../src/build/types'
@@ -185,7 +184,7 @@ it('prunes empty trees and diagnoses missing links and navigation targets', asyn
   const {model, warnings} = await compilePublication(config())
   expect(model.pages).toHaveLength(0)
   expect(warnings).toContain('No published entries in manual/')
-  expect([...treeSearchFiles(model)]).toHaveLength(0)
+  expect([...searchDocuments(model)]).toHaveLength(0)
   write('slug.yml', 'sections: {manual: tree}\nnav: [/manual/api/auth]')
   await expect(compilePublication(config())).rejects.toThrow('INVALID_NAV_TARGET')
   write('slug.yml', 'sections: {manual: tree}')
@@ -198,7 +197,36 @@ it('prunes empty trees and diagnoses missing links and navigation targets', asyn
   expect(preview.model.pages.find(page => page.stem === 'start')?.html).toContain('/journal/manual/api/auth#login')
 })
 
-it('keeps deep search and navigation stable across discovery order and never indexes other sections or drafts', async () => {
+it('keeps Pagefind folder filters exact for nested documents with encoded filenames', async () => {
+  write('slug.yml', 'sections: {docs: tree}')
+  write('docs/api/ref/%41.md', '# Literal escape')
+  write('docs/api-v2/index.md', '# Version two')
+  const {model} = await compilePublication(config())
+  const docs = [...searchDocuments(model)]
+  const field = 'data-pagefind-filter="folder[content]" content="/docs/api/"'
+  expect(docs.filter(doc => doc.content.includes(field)).map(doc => doc.url)).toEqual([
+    '/docs/api/', '/docs/api/ref/', '/docs/api/ref/%2541',
+  ])
+})
+
+it('indexes articles, project pages and standalone pages without drafts or post indexes', async () => {
+  write('slug.yml', 'sections: {projects: projects}\npages: [uses.md]')
+  write('projects/index.md', '---\nprojects: [{page: writeup.md}, {url: https://example.org, title: "One & two"}]\n---\n# Projects')
+  write('projects/writeup.md', '# Portfolio')
+  write('uses.md', '# Uses')
+  write('posts/index.md', '# Introduction')
+  write('posts/draft.md', '---\ndraft: true\n---\n# Draft')
+  write('posts/hello.md', dated + '# A "quote" & more\n\nSearch this body.')
+  const {model} = await compilePublication(config())
+  const docs = [...searchDocuments(model)]
+  expect(docs.map(doc => doc.url)).toEqual(['/posts/hello', '/projects/', '/projects/writeup', '/uses'])
+  expect(docs[1]?.content).toContain('One &amp; two')
+  expect(docs[1]?.content).not.toContain('Portfolio')
+  expect(docs[0]?.content).toContain('content="A &quot;quote&quot; &amp; more"')
+  expect(docs[0]?.content).toContain('Search this body.')
+})
+
+it('keeps Pagefind inputs stable, scopes sections and excludes scripts and drafts', async () => {
   write('slug.yml', 'sections: {docs: tree, wiki: tree}')
   const branch = 'docs/' + 'level/'.repeat(12)
   write(branch + 'intro.md', '# Intro\n\nA quick setup\n\n<script>privateToken</script>')
@@ -206,17 +234,33 @@ it('keeps deep search and navigation stable across discovery order and never ind
   write(branch + 'draft.md', '---\ndraft: true\n---\nSecret')
   write('wiki/readme.md', '# Unrelated')
   const {model} = await compilePublication(config())
-  const index = [...treeSearchFiles(model)].find(entry => entry.file.includes('/docs/'))!.json
-  expect(index).not.toMatch(/Unrelated|Secret|privateToken|draft/)
-  expect(searchTree(JSON.parse(index), 'setup').map(item => item.title)).toEqual(['Setup','Intro'])
-  expect(searchTree(JSON.parse(index), 'cafe\u0301 猫')[0]?.title).toBe('Setup')
+  const index = [...searchDocuments(model)]
+  const docs = index.filter(doc => doc.url.startsWith('/docs/'))
+  expect(JSON.stringify(docs)).not.toMatch(/Unrelated|Secret|privateToken|draft/)
+  expect(docs.every(doc => doc.content.includes('data-pagefind-filter="section[content]" content="docs"'))).toBe(true)
+  expect(docs.find(doc => doc.url.endsWith('/other'))?.content).toContain('Café 猫')
+  expect(index.find(doc => doc.url === '/wiki/readme')?.content).toContain('Unrelated')
   const reversed = {...model, pages: [...model.pages].reverse()}
   const page = model.pages.find(p => p.stem === 'intro')!
   const {trail, current} = treeNavigation(model, page)
   expect(trail).toHaveLength(14)
   expect(current.next?.title).toBe('Setup')
   expect(treeNavigation(reversed, page).trail[0]?.menu).toEqual(trail[0]?.menu)
-  expect([...treeSearchFiles(reversed)].find(entry => entry.file.includes('/docs/'))?.json).toBe(index)
+  expect([...searchDocuments(reversed)]).toEqual(index)
+})
+
+it('keeps the Pagefind entry URL stable until indexed content changes', async () => {
+  write('posts/story.md', dated + '# Story\n\nOriginal paragraph')
+  const buildTag = async () => {
+    const {model} = await compilePublication(config())
+    return (await buildSearchIndex(model)).cacheTag
+  }
+  const initial = await buildTag()
+  expect(initial).toMatch(/^[0-9a-f]{16}$/)
+  write('posts/draft.md', '---\ndraft: true\n---\n# Unpublished')
+  expect(await buildTag()).toEqual(initial)
+  write('posts/story.md', dated + '# Story\n\nUpdated paragraph')
+  expect(await buildTag()).not.toEqual(initial)
 })
 
 it('exports deep tree indexes and literal percent segments at the site root', async () => {
@@ -233,10 +277,14 @@ it('exports deep tree indexes and literal percent segments at the site root', as
   expect(read('猫/A.html')).toContain('>Letter</h1>')
   expect(read('猫.txt')).toEqual(read('猫/index.txt'))
   expect(model.nav.map(n => n.label)).toEqual(['Home', 'Posts', 'Manual'])
-  const index = path.join(root, 'out/__slug_search/docs/index.json')
-  expect(fs.readFileSync(index,'utf8')).toContain('/docs/API%20100%25/%E7%8C%AB/%2541')
+  const index = path.join(root, 'out/__slug_search/pagefind-entry.json')
+  expect([...searchDocuments(model)].map(doc => doc.url)).toContain('/docs/API%20100%25/%E7%8C%AB/%2541')
+  const entry = fs.readFileSync(index, 'utf8')
+  expect(JSON.parse(entry).languages.en.page_count).toBe(model.pages.length)
+  fs.writeFileSync(index, entry + '\n')
+  expect(() => verifyPagesArtifact(config().outputDir, model)).toThrow('Pagefind cache tag mismatch')
   fs.writeFileSync(index, '[]')
-  expect(() => verifyPagesArtifact(config().outputDir, model)).toThrow('INVALID_TREE_SEARCH')
+  expect(() => verifyPagesArtifact(config().outputDir, model)).toThrow('INVALID_SEARCH_INDEX')
 }, 120000)
 
 it.each([

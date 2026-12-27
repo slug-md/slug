@@ -114,6 +114,13 @@
   --borderColor-muted: transparent;
 }
 
+/* Leave room for both search and the language picker beside the narrow profile rail. */
+@media (min-width: 768px) and (max-width: 1011px) {
+  .tabs {
+    --stack-gap-condensed: var(--base-size-2);
+  }
+}
+
 .tabsHost[data-nav-all-fit='true'] > .tabs > :not([role='list']) {
   display: none;
 }

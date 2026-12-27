@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {compilePublication, type CompilePublicationOptions} from '../src/build/compile-publication'
+import {buildSearchIndex} from '../src/build/search-index'
 import type {BuildConfig, PublicationModel} from '../src/build/types'
 import {assemblePagesArtifact, assertSafeOutputDirectory, type AssemblePagesSummary} from './assemble-pages'
 import {emitGitHubActionsDiagnostics, emitGitHubActionsWarnings} from './github-actions-diagnostics'
@@ -100,6 +101,10 @@ export async function buildStaticSite(
   }
   for (const warning of compiled.warnings) console.warn('[slug] ' + warning)
 
+  // 2. Render the cache tag into each page and stage the same index after export.
+  const search = await buildSearchIndex(compiled.model)
+  compiled.model.searchCacheTag = search.cacheTag
+
   // A dev server may refresh its own draft model while Pages is rendering.
   // Always render from a private snapshot of this build's admitted documents.
   const buildPrivateDir = path.join(APP_ROOT, '.slug-build')
@@ -136,6 +141,7 @@ export async function buildStaticSite(
         const summary = await assemblePagesArtifact({
           ...destination,
           viteOutputDir,
+          searchFiles: search.files,
           model: compiled.model,
           atomXml: compiled.atomXml,
           sitemapXml: compiled.sitemapXml,

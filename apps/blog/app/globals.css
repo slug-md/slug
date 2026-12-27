@@ -362,16 +362,28 @@ body {
   block-size: auto;
 }
 
+.markdown-body .mermaid-diagram-stage svg {
+  display: block;
+  margin-inline: auto;
+}
+
 .markdown-body .mermaid-diagram[data-mermaid-interactive='true'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   padding: 0;
   overflow: hidden;
 }
 
+@media (max-width: 767px) {
+  .markdown-body .mermaid-diagram[data-mermaid-interactive='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .markdown-body .mermaid-diagram-controls {
-  position: absolute;
-  inset-block-end: var(--base-size-8);
-  inset-inline-end: var(--base-size-8);
-  z-index: 1;
+  place-self: end;
+  margin: var(--base-size-8);
   display: grid;
   grid-template-columns: repeat(3, var(--control-small-size));
   grid-template-rows: repeat(3, var(--control-small-size));
@@ -444,11 +456,7 @@ body {
   cursor: default;
 }
 
-.markdown-body .mermaid-diagram-viewport {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-block-size: calc(var(--control-small-size) * 3 + var(--control-small-gap) * 2 + var(--base-size-16));
+.markdown-body [data-mermaid-interactive='true'] .mermaid-diagram-viewport {
   padding: var(--base-size-16);
   overflow: hidden;
   cursor: grab;
@@ -462,12 +470,6 @@ body {
 
 .markdown-body .mermaid-diagram-viewport[data-zoomed='true'] {
   touch-action: none;
-}
-
-.markdown-body .mermaid-diagram-stage {
-  inline-size: 100%;
-  transform-origin: center center;
-  will-change: transform;
 }
 
 @media (prefers-reduced-motion: no-preference) {

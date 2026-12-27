@@ -1,4 +1,6 @@
 import {copyPublicationAssets} from './copy-assets'
+import type {IndexFile} from 'pagefind'
+import {writeSearchFiles} from '../src/build/search-index'
 import {documentRoute, exportSlug, exportSection} from '../src/lib/export-slug'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -19,6 +21,7 @@ export interface AssemblePagesInput {
   contentDir: string
   outputDir: string
   model: PublicationModel
+  searchFiles: IndexFile[]
   atomXml: string
   sitemapXml?: string
 }
@@ -246,7 +249,8 @@ export async function assemblePagesArtifact(input: AssemblePagesInput): Promise<
     if (input.draftPreview) fs.writeFileSync(path.join(stagingDir, DRAFT_MARKER), '')
 
     // 9. Verify the complete staged artifact BEFORE replacing outputDir.
-    verifyPagesArtifact(stagingDir, input.model)
+    writeSearchFiles(input.searchFiles, stagingDir)
+    verifyPagesArtifact(stagingDir, input.model, input.searchFiles)
 
     // 10. Atomically swap stagingDir into outputDir.
     assertSafeOutputDirectory(input)

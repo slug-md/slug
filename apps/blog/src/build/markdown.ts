@@ -260,23 +260,24 @@ function rehypeInjectMermaid(mermaidRenderer: LazyMermaidRenderer, fallbackInval
         return
       }
 
-      const figureNode = h(
+      // Keep both inline SVGs in the same DOM subtree from first paint through
+      // hydration. Pan/zoom only needs to attach controls and listeners.
+      const stage = h('div.mermaid-diagram-stage', [
+        h('div.mermaid-diagram-light', [
+          { type: 'raw', value: rendered.lightSvg } as unknown as ElementContent,
+        ]),
+        h('div.mermaid-diagram-dark', [
+          { type: 'raw', value: rendered.darkSvg } as unknown as ElementContent,
+        ]),
+      ])
+      parent.children[index] = h(
         'figure',
         {
           className: ['mermaid-diagram'],
           'data-mermaid-diagram': 'true',
         },
-        [
-          h('div', { className: ['mermaid-diagram-light'] }, [
-            { type: 'raw', value: rendered.lightSvg } as unknown as ElementContent,
-          ]),
-          h('div', { className: ['mermaid-diagram-dark'] }, [
-            { type: 'raw', value: rendered.darkSvg } as unknown as ElementContent,
-          ]),
-        ],
+        [h('div.mermaid-diagram-viewport', [stage])],
       )
-
-      parent.children[index] = figureNode
     })
   }
 }
@@ -419,12 +420,7 @@ export async function createMarkdownTransformProcessor(options: MarkdownTransfor
     // Sanitize all publisher-authored Markdown & raw HTML BEFORE trusted compiler transforms
     .use(rehypeSanitize, SANITIZE_SCHEMA)
     .use(() => (tree: HastRoot) => {
-      // Collect searchable prose before syntax highlighting and SVG rendering.
-      if (options.captureText) {
-        const parts: string[] = []
-        visit(tree, 'text', node => { parts.push(node.value) })
-        options.captureText(parts.join(' ').replace(/\s+/g, ' ').trim())
-      }
+      if (options.captureText) options.captureText(hastToString(tree))
     })
     // Trusted compiler transforms:
     .use(rehypePublicationLinks, options)

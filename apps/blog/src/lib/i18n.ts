@@ -41,12 +41,39 @@ export interface SiteMessages {
     avatarAlt: (authorName: string) => string
   }
   search: {
+    site: string
+    close: string
     label: (title: string) => string
     count: (n: number) => string
     loading: string
     error: string
     retry: string
     more: string
+    introduction: string
+  }
+  filters: {
+    findProject: string
+    all: string
+    type: string
+    language: string
+    sort: string
+    tag: string
+    year: string
+    folder: string
+    repositories: string
+    forks: string
+    pages: string
+    external: string
+    defaultOrder: string
+    updated: string
+    name: string
+    stars: string
+    bestMatch: string
+    newest: string
+    oldest: string
+    title: string
+    clear: string
+    noMatches: string
   }
   tree: {contents: string; breadcrumbs: string; previous: string; next: string}
   toc: {
@@ -149,12 +176,39 @@ const MESSAGES: Record<InterfaceLanguage, SiteMessages> = {
       avatarAlt: name => `${name}'s avatar`,
     },
     search: {
+      site: 'Search this site',
+      close: 'Close search',
       label: title => 'Search ' + title,
       count: n => (n === 1 ? '1 result' : n + ' results'),
       loading: 'Searching…',
       error: 'Search unavailable.',
       retry: 'Retry',
       more: 'Show more',
+      introduction: 'Introduction',
+    },
+    filters: {
+      findProject: 'Find a project…',
+      all: 'All',
+      type: 'Type',
+      language: 'Language',
+      sort: 'Sort',
+      tag: 'Tags',
+      year: 'Year',
+      folder: 'Folder',
+      repositories: 'Repositories',
+      forks: 'Forks',
+      pages: 'Pages',
+      external: 'External links',
+      defaultOrder: 'Default order',
+      updated: 'Last updated',
+      name: 'Name',
+      stars: 'Stars',
+      bestMatch: 'Best match',
+      newest: 'Newest first',
+      oldest: 'Oldest first',
+      title: 'Title',
+      clear: 'Clear filters',
+      noMatches: 'Try a different search or clear your filters.',
     },
     tree: {contents: 'Contents', breadcrumbs: 'Breadcrumbs', previous: 'Previous', next: 'Next'},
     toc: {
@@ -235,12 +289,39 @@ const MESSAGES: Record<InterfaceLanguage, SiteMessages> = {
       avatarAlt: name => `${name} 的头像`,
     },
     search: {
+      site: '全站搜索',
+      close: '关闭搜索',
       label: title => '搜索' + title,
       count: n => n + ' 条结果',
       loading: '正在搜索…',
       error: '搜索暂时不可用。',
       retry: '重试',
       more: '显示更多',
+      introduction: '引言',
+    },
+    filters: {
+      findProject: '查找项目…',
+      all: '全部',
+      type: '类型',
+      language: '语言',
+      sort: '排序',
+      tag: '标签',
+      year: '年份',
+      folder: '文件夹',
+      repositories: '仓库',
+      forks: '复刻',
+      pages: '站内页面',
+      external: '外部链接',
+      defaultOrder: '默认顺序',
+      updated: '最近更新',
+      name: '名称',
+      stars: '星标数',
+      bestMatch: '最佳匹配',
+      newest: '最新发布',
+      oldest: '最早发布',
+      title: '标题',
+      clear: '清除筛选',
+      noMatches: '请尝试其他关键词或清除筛选条件。',
     },
     tree: {contents: '目录', breadcrumbs: '面包屑导航', previous: '上一篇', next: '下一篇'},
     toc: {
@@ -320,12 +401,39 @@ const MESSAGES: Record<InterfaceLanguage, SiteMessages> = {
       avatarAlt: name => `${name} 的頭像`,
     },
     search: {
+      site: '全站搜尋',
+      close: '關閉搜尋',
       label: title => '搜尋' + title,
       count: n => n + ' 筆結果',
       loading: '搜尋中…',
       error: '搜尋暫時無法使用。',
       retry: '重試',
       more: '顯示更多',
+      introduction: '引言',
+    },
+    filters: {
+      findProject: '尋找專案…',
+      all: '全部',
+      type: '類型',
+      language: '語言',
+      sort: '排序',
+      tag: '標籤',
+      year: '年份',
+      folder: '資料夾',
+      repositories: '儲存庫',
+      forks: '分支專案',
+      pages: '站內頁面',
+      external: '外部連結',
+      defaultOrder: '預設順序',
+      updated: '最近更新',
+      name: '名稱',
+      stars: '星號數',
+      bestMatch: '最佳匹配',
+      newest: '最新發佈',
+      oldest: '最早發佈',
+      title: '標題',
+      clear: '清除篩選',
+      noMatches: '請嘗試其他關鍵字或清除篩選條件。',
     },
     tree: {contents: '目錄', breadcrumbs: '麵包屑導覽', previous: '上一篇', next: '下一篇'},
     toc: {
@@ -405,12 +513,39 @@ const MESSAGES: Record<InterfaceLanguage, SiteMessages> = {
       avatarAlt: name => `${name} のアバター`,
     },
     search: {
+      site: 'サイト内検索',
+      close: '検索を閉じる',
       label: title => '検索 · ' + title,
       count: n => n + ' 件',
       loading: '検索中…',
       error: '検索できません。',
       retry: '再試行',
       more: 'もっと見る',
+      introduction: 'はじめに',
+    },
+    filters: {
+      findProject: 'プロジェクトを検索…',
+      all: 'すべて',
+      type: '種類',
+      language: '言語',
+      sort: '並べ替え',
+      tag: 'タグ',
+      year: '年',
+      folder: 'フォルダー',
+      repositories: 'リポジトリ',
+      forks: 'フォーク',
+      pages: 'サイト内のページ',
+      external: '外部リンク',
+      defaultOrder: '既定の順序',
+      updated: '更新日順',
+      name: '名前順',
+      stars: 'スター数順',
+      bestMatch: '関連度順',
+      newest: '新しい順',
+      oldest: '古い順',
+      title: 'タイトル順',
+      clear: '絞り込みを解除',
+      noMatches: '別のキーワードを試すか、絞り込みを解除してください。',
     },
     tree: {contents: '目次', breadcrumbs: 'パンくずリスト', previous: '前へ', next: '次へ'},
     toc: {
@@ -490,12 +625,39 @@ const MESSAGES: Record<InterfaceLanguage, SiteMessages> = {
       avatarAlt: name => `${name}의 아바타`,
     },
     search: {
+      site: '사이트 전체 검색',
+      close: '검색 닫기',
       label: title => '검색 · ' + title,
       count: n => n + '개 결과',
       loading: '검색 중…',
       error: '검색할 수 없습니다.',
       retry: '다시 시도',
       more: '더 보기',
+      introduction: '소개',
+    },
+    filters: {
+      findProject: '프로젝트 찾기…',
+      all: '전체',
+      type: '유형',
+      language: '언어',
+      sort: '정렬',
+      tag: '태그',
+      year: '연도',
+      folder: '폴더',
+      repositories: '저장소',
+      forks: '포크',
+      pages: '사이트 내 페이지',
+      external: '외부 링크',
+      defaultOrder: '기본 순서',
+      updated: '최근 업데이트순',
+      name: '이름순',
+      stars: '스타 수순',
+      bestMatch: '관련도순',
+      newest: '최신순',
+      oldest: '오래된 순',
+      title: '제목순',
+      clear: '필터 지우기',
+      noMatches: '다른 검색어를 입력하거나 필터를 지워 보세요.',
     },
     tree: {contents: '목차', breadcrumbs: '탐색 경로', previous: '이전', next: '다음'},
     toc: {
@@ -575,12 +737,39 @@ const MESSAGES: Record<InterfaceLanguage, SiteMessages> = {
       avatarAlt: name => `Avatar de ${name}`,
     },
     search: {
+      site: 'Rechercher sur ce site',
+      close: 'Fermer la recherche',
       label: title => 'Rechercher dans ' + title,
       count: n => (n === 1 ? '1 résultat' : n + ' résultats'),
       loading: 'Recherche…',
       error: 'Recherche indisponible.',
       retry: 'Réessayer',
       more: 'Afficher plus',
+      introduction: 'Introduction',
+    },
+    filters: {
+      findProject: 'Rechercher un projet…',
+      all: 'Tout',
+      type: 'Type',
+      language: 'Langage',
+      sort: 'Trier',
+      tag: 'Étiquettes',
+      year: 'Année',
+      folder: 'Dossier',
+      repositories: 'Dépôts',
+      forks: 'Forks',
+      pages: 'Pages',
+      external: 'Liens externes',
+      defaultOrder: 'Ordre par défaut',
+      updated: 'Dernière mise à jour',
+      name: 'Nom',
+      stars: 'Étoiles',
+      bestMatch: 'Pertinence',
+      newest: 'Plus récents',
+      oldest: 'Plus anciens',
+      title: 'Titre',
+      clear: 'Effacer les filtres',
+      noMatches: 'Essayez une autre recherche ou effacez les filtres.',
     },
     tree: {contents: 'Sommaire', breadcrumbs: 'Fil d’Ariane', previous: 'Précédent', next: 'Suivant'},
     toc: {
@@ -662,12 +851,39 @@ const MESSAGES: Record<InterfaceLanguage, SiteMessages> = {
       avatarAlt: name => `Avatar von ${name}`,
     },
     search: {
+      site: 'Website durchsuchen',
+      close: 'Suche schließen',
       label: title => 'Suche in ' + title,
       count: n => n + ' Treffer',
       loading: 'Suche läuft…',
       error: 'Suche nicht verfügbar.',
       retry: 'Erneut versuchen',
       more: 'Mehr anzeigen',
+      introduction: 'Einleitung',
+    },
+    filters: {
+      findProject: 'Projekt suchen…',
+      all: 'Alle',
+      type: 'Typ',
+      language: 'Sprache',
+      sort: 'Sortieren',
+      tag: 'Schlagwörter',
+      year: 'Jahr',
+      folder: 'Ordner',
+      repositories: 'Repositorys',
+      forks: 'Forks',
+      pages: 'Seiten',
+      external: 'Externe Links',
+      defaultOrder: 'Standardreihenfolge',
+      updated: 'Zuletzt aktualisiert',
+      name: 'Name',
+      stars: 'Sterne',
+      bestMatch: 'Beste Übereinstimmung',
+      newest: 'Neueste zuerst',
+      oldest: 'Älteste zuerst',
+      title: 'Titel',
+      clear: 'Filter löschen',
+      noMatches: 'Versuche eine andere Suche oder lösche die Filter.',
     },
     tree: {contents: 'Inhalt', breadcrumbs: 'Brotkrumennavigation', previous: 'Zurück', next: 'Weiter'},
     toc: {
@@ -749,12 +965,39 @@ const MESSAGES: Record<InterfaceLanguage, SiteMessages> = {
       avatarAlt: name => `Avatar de ${name}`,
     },
     search: {
+      site: 'Buscar en este sitio',
+      close: 'Cerrar búsqueda',
       label: title => 'Buscar en ' + title,
       count: n => (n === 1 ? '1 resultado' : n + ' resultados'),
       loading: 'Buscando…',
       error: 'Búsqueda no disponible.',
       retry: 'Reintentar',
       more: 'Mostrar más',
+      introduction: 'Introducción',
+    },
+    filters: {
+      findProject: 'Buscar un proyecto…',
+      all: 'Todos',
+      type: 'Tipo',
+      language: 'Lenguaje',
+      sort: 'Ordenar',
+      tag: 'Etiquetas',
+      year: 'Año',
+      folder: 'Carpeta',
+      repositories: 'Repositorios',
+      forks: 'Bifurcaciones',
+      pages: 'Páginas',
+      external: 'Enlaces externos',
+      defaultOrder: 'Orden predeterminado',
+      updated: 'Última actualización',
+      name: 'Nombre',
+      stars: 'Estrellas',
+      bestMatch: 'Relevancia',
+      newest: 'Más recientes',
+      oldest: 'Más antiguos',
+      title: 'Título',
+      clear: 'Borrar filtros',
+      noMatches: 'Prueba otra búsqueda o borra los filtros.',
     },
     tree: {contents: 'Contenido', breadcrumbs: 'Ruta de navegación', previous: 'Anterior', next: 'Siguiente'},
     toc: {

@@ -1,0 +1,104 @@
+.search {
+  margin-block-end: var(--base-size-16);
+  min-inline-size: 0;
+}
+
+.results {
+  margin-block-start: var(--base-size-8);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  max-block-size: 50dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.modal .results {
+  max-block-size: min(60dvh, 80dvh - var(--base-size-128));
+}
+
+.result,
+.more {
+  display: block;
+  padding: var(--base-size-12) var(--base-size-16);
+  color: var(--fgColor-accent);
+  overflow-wrap: anywhere;
+}
+
+.page + .page,
+.page + .more {
+  border-block-start: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.result:not(:last-child) {
+  padding-block-end: var(--base-size-8);
+}
+
+.result + .result {
+  padding-block-start: var(--base-size-8);
+}
+
+.section {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--base-size-4) var(--base-size-8);
+}
+
+.path + .section {
+  margin-block-start: var(--base-size-12);
+}
+
+.section > :last-child {
+  grid-column: 2;
+  min-block-size: 0;
+  color: var(--fgColor-default);
+}
+
+.icon {
+  margin-block-start: var(--base-size-2);
+  color: var(--fgColor-muted);
+}
+
+.more {
+  inline-size: 100%;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.more:hover,
+.result:hover,
+.result:focus-visible {
+  background-color: var(--bgColor-muted);
+  text-decoration: none;
+}
+
+.result:focus-visible {
+  outline-offset: calc(-1 * var(--borderWidth-thick));
+}
+
+.title,
+.path {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result:not(:only-child) .title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--text-title-size-small);
+  white-space: normal;
+}
+
+.path {
+  color: var(--fgColor-muted);
+  font-size: var(--text-body-size-small);
+}
+
+.path + :not(.section) {
+  margin-block-start: var(--base-size-4);
+  color: var(--fgColor-default);
+}

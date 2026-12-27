@@ -1,6 +1,5 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import {treeSearchFiles} from '../src/build/tree-search'
 import {publicationAssetOutputPath} from '../src/build/assets'
 import type {PublicationModel} from '../src/build/types'
 
@@ -39,10 +38,5 @@ export function copyPublicationAssets(model: PublicationModel, contentDir: strin
     fs.copyFileSync(srcPath, destPath)
   }
 
-  for (const {file, json} of treeSearchFiles(model)) {
-    const target = path.join(destination, file)
-    fs.mkdirSync(path.dirname(target), {recursive: true})
-    fs.writeFileSync(target, json)
-  }
   return referencedAssets.size
 }

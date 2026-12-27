@@ -10,6 +10,7 @@ import type {Section} from '../build/sections'
 import type {ReactNode} from 'react'
 import {MermaidPanZoom} from './MermaidPanZoom'
 import {NextPrimerLink} from './NextPrimerLink'
+import {ListingText, useListingMatches} from './ListingResults'
 import {TopicPill} from './TopicPill'
 import styles from './Listing.module.css'
 
@@ -60,20 +61,16 @@ export function PostRow({
   links?: Pick<ArticleTranslation, 'href' | 'lang' | 'label'>[]
 }) {
   const {lang, siteLang, messages} = useLanguage()
-  const post =
+  const matches = useListingMatches()
+  const preferred =
     versions.length === 1 ? versions[0] : (versionFor(versions, lang) ?? versionFor(versions, siteLang) ?? versions[0])
+  const post =
+    matches && !matches.has(preferred.href)
+      ? (versions.find(version => matches.has(version.href)) ?? preferred)
+      : preferred
   return (
     <li className={styles.item} data-post-row={stem}>
-      <h2 className={styles.title} lang={post.lang}>
-        <NextPrimerLink className={styles.titleLink} href={post.href}>
-          {post.title}
-        </NextPrimerLink>
-      </h2>
-      {post.description && (
-        <p className={styles.summary} lang={post.lang}>
-          {post.description}
-        </p>
-      )}
+      <ListingText href={post.href} title={post.title} description={post.description} lang={post.lang} />
       {post.tags.length > 0 && (
         <div className={styles.tags} lang={post.lang}>
           {post.tags.map(tag => (

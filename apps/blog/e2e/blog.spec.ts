@@ -369,7 +369,7 @@ test.describe('U4 · Theme persistence, zero first-paint flash, OS Auto tracking
     // Cycle Auto -> Light -> Dark
     const toggle = page.locator('[data-theme-toggle="true"]')
     await expect(toggle).not.toHaveAttribute('title')
-    await expect(page.locator('[data-component="Tooltip"]')).toHaveCount(1)
+    await expect(page.locator('[data-component="Tooltip"]').filter({hasText: 'Theme:'})).toHaveCount(1)
     await toggle.click()
     await expect(page.locator('html')).toHaveAttribute('data-color-mode', 'light')
     await toggle.click()
@@ -528,7 +528,7 @@ test('project listings link to the case study, source and demo separately', asyn
   await page.goto(`${sectionsOrigin}/journal/`)
   await page.locator('[data-nav-tab="projects"]').click()
   const rows = page.locator('[data-project-row]')
-  await expect(rows).toHaveCount(2)
+  await expect(rows).toHaveCount(4)
   await expect(rows.first().getByRole('link', {name: 'Source'})).toHaveAttribute(
     'href',
     'https://github.com/octo/awesome-project-01',
@@ -549,6 +549,9 @@ test.describe('static portfolio', () => {
   test('renders a frontmatter-only list without an empty Markdown panel', async ({page}) => {
     await page.goto(`${sectionsOrigin}/journal/work`)
     const list = page.locator('[data-route="projects"]')
+    await expect(list.getByRole('search')).toHaveCount(0)
+    await expect(list.getByText('primer', {exact: true})).toBeVisible()
+    await expect(list.getByRole('button')).toHaveCount(0)
     await expect(list.locator('h1')).toHaveText('Work')
     await expect(list.locator('article')).toHaveCount(0)
     await expect(list.locator('[data-project-row] h2 a')).toHaveAttribute(

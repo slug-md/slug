@@ -1,19 +1,29 @@
 .root {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  padding-block: 0;
   padding-inline: var(--base-size-12);
-  block-size: 24px;
+  min-block-size: var(--base-size-24);
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
   border-radius: var(--borderRadius-full);
   border: var(--borderWidth-thin) solid transparent;
   background-color: var(--bgColor-accent-muted);
   color: var(--fgColor-accent);
+  font-family: inherit;
   font-size: var(--text-body-size-small);
   font-weight: var(--base-text-weight-medium);
   line-height: var(--text-body-lineHeight-small);
 }
 
-.root:hover {
+.root[aria-pressed] {
   cursor: pointer;
+}
+
+.root[aria-pressed='true'],
+.root[aria-pressed]:hover,
+.root[aria-pressed]:active {
   color: var(--fgColor-onEmphasis);
   background-color: var(--bgColor-accent-emphasis);
 }

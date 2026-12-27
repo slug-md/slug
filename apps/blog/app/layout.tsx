@@ -44,6 +44,7 @@ export default function RootLayout({children}: Readonly<{children: ReactNode}>) 
       data-dark-theme="dark"
       data-light-theme="light"
       data-visual-mode="auto-light"
+      data-search-cache-tag={publication.searchCacheTag}
       lang={siteLang}
       suppressHydrationWarning
     >
@@ -65,6 +66,7 @@ export default function RootLayout({children}: Readonly<{children: ReactNode}>) 
                 encodedBasePath={site.encodedBasePath}
                 exportAliases={buildExportAliases(publication)}
                 items={publication.nav}
+                searchEnabled={Boolean(publication.searchCacheTag)}
               />
             }
           >

@@ -1,0 +1,28 @@
+.button {
+  flex-shrink: 0;
+  margin-inline-start: var(--base-size-8);
+}
+
+.dialog {
+  inline-size: min(40rem, 100% - var(--base-size-24));
+  max-inline-size: none;
+  max-block-size: 80dvh;
+  margin-block: min(10dvh, var(--base-size-80)) auto;
+  margin-inline: auto;
+  padding: var(--base-size-16);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-large);
+  color: var(--fgColor-default);
+  background-color: var(--overlay-bgColor);
+  box-shadow: var(--shadow-floating-large);
+}
+
+.dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.dialog::backdrop {
+  background-color: var(--overlay-backdrop-bgColor);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

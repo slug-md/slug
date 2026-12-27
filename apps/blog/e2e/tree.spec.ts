@@ -36,7 +36,9 @@ test.describe('mobile tree without JavaScript', () => {
   })
 })
 
-test('loads only the section index on demand and follows a body match under a project prefix', async ({page}) => {
+test('loads Pagefind on demand and links a body match to the section heading under a project prefix', async ({
+  page,
+}) => {
   const requests: string[] = []
   page.on('request', request => {
     if (request.url().includes('__slug_search')) requests.push(request.url())
@@ -45,15 +47,30 @@ test('loads only the section index on demand and follows a body match under a pr
   const search = page.getByRole('searchbox', {name: 'Search Manual'})
   await expect(search).toBeVisible()
   expect(requests).toHaveLength(0)
+  await search.focus()
+  await expect.poll(() => requests.some(url => url.endsWith('.pf_filter'))).toBe(true)
+  expect(requests.some(url => /\.pf_(index|fragment)$/.test(url))).toBe(false)
   await search.fill('first steps')
   const results = page.getByRole('search')
   await expect(results.getByRole('link')).toHaveCount(1)
-  await expect(results.getByRole('link')).toHaveAttribute('href', '/journal/docs/guides/tools/start')
+  await expect(results.getByRole('link')).toHaveAttribute(
+    'href',
+    '/journal/docs/guides/tools/start#install:~:text=First%20steps',
+  )
+  await expect(results.locator('mark')).toHaveText(['First', 'steps.'])
+  await expect(results.getByRole('link')).not.toContainText('Install. First steps.')
   await search.fill('octo blogger')
   await expect(results.getByRole('status')).toHaveText('0 results')
   await search.fill('testing')
-  await expect(results.getByRole('link')).toContainText('Testing')
-  expect(requests).toEqual([`${sectionsOrigin}/journal/__slug_search/docs/index.json`])
+  const matches = results.getByRole('group', {name: 'Testing'}).getByRole('link')
+  await expect(matches).toHaveCount(2)
+  await expect(matches.first()).toHaveAttribute('href', '/journal/docs/guides/tools/test#:~:text=Testing')
+  await expect(matches.last()).toHaveAttribute('href', /#troubleshooting:~:text=/)
+  expect(requests.filter(url => url.endsWith('/pagefind.js'))).toEqual([
+    `${sectionsOrigin}/journal/__slug_search/pagefind.js`,
+  ])
+  expect(requests.some(url => url.includes('.pf_index'))).toBe(true)
+  expect(requests.every(url => url.startsWith(`${sectionsOrigin}/journal/__slug_search/`))).toBe(true)
   await search.press('Enter')
   await expect(page.locator('main h1')).toHaveText('Testing')
   await expect(search).toHaveValue('')
@@ -84,9 +101,13 @@ test('docs-only starter highlights the deepest tab and canonicalizes nested inde
 test('search keeps literal percent escapes distinct in deep Unicode paths', async ({page}) => {
   await page.setViewportSize({width: 375, height: 740})
   await page.goto(base + '/')
-  await page.getByRole('searchbox').fill('查找示例')
+  await page.getByRole('searchbox').fill('示例')
   const result = page.getByRole('search').getByRole('link')
-  await expect(result).toHaveAttribute('href', '/journal/docs/%E5%8F%82%E8%80%83%20100%25/%2541')
+  await expect(result).toHaveAttribute(
+    'href',
+    '/journal/docs/%E5%8F%82%E8%80%83%20100%25/%2541#:~:text=' + encodeURIComponent('示例'),
+  )
+  await expect(result.locator('mark')).toHaveText('示例')
   await result.click()
   await expect(page.locator('main h1')).toContainText('发布之前')
   await page.reload()
@@ -99,15 +120,41 @@ test('search keeps literal percent escapes distinct in deep Unicode paths', asyn
 
 for (const [failure, response] of [
   ['missing', {status: 404}],
-  ['malformed', {json: [{title: 'Setup', text: 'First steps', href: '/docs/bad%'}]}],
+  ['malformed', {contentType: 'application/javascript', body: 'export const unavailable = true'}],
 ] as const) {
   test(`search can recover from a ${failure} index without losing the folder listing`, async ({page}) => {
-    await page.route('**/__slug_search/**', route => route.fulfill(response), {times: 1})
+    await page.route('**/__slug_search/**', route => route.fulfill(response))
     await page.goto(base + '/')
     await page.getByRole('searchbox').fill('Setup')
     await expect(page.getByRole('search')).toContainText('Search unavailable')
     await expect(page.getByRole('main').getByRole('link', {name: 'Guides', exact: true})).toBeVisible()
+    await page.unroute('**/__slug_search/**')
     await page.getByRole('button', {name: 'Retry'}).click()
     await expect(page.getByRole('search').getByRole('link')).toContainText('Setup')
   })
 }
+
+test('Enter can open a heading while Pagefind is loading', async ({page}) => {
+  await page.goto(base + '/')
+  const input = page.getByRole('searchbox')
+  await input.fill('testing')
+  const result = page.getByRole('search').getByRole('group', {name: 'Testing'})
+  await expect(result.getByRole('link')).toHaveCount(2)
+  const pending = Promise.withResolvers<void>()
+  const request = page.waitForRequest('**/__slug_search/fragment/*')
+  await page.route(
+    '**/__slug_search/fragment/*',
+    async route => {
+      await pending.promise
+      await route.continue()
+    },
+    {times: 1},
+  )
+  await input.fill('first steps')
+  await request
+  await expect(result.getByRole('link')).toHaveCount(2)
+  await input.press('Enter')
+  pending.resolve()
+  await expect(page).toHaveURL(/\/journal\/docs\/guides\/tools\/start#install(:~:text=First%20steps)?$/)
+  await expect(page.locator('h2#install')).toContainText('Install')
+})

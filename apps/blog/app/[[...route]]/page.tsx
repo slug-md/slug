@@ -114,6 +114,7 @@ export default async function PublicationPage({params}: PageProps) {
           <Listing
             kind="posts"
             titleKey={entry.section.titleKey}
+            basePath={publication.site.encodedBasePath}
             intro={intro}
             lang={siteLang}
             title={title}

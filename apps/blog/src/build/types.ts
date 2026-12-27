@@ -179,6 +179,7 @@ export interface ArticleRecord extends ArticleSummary {
   translationOf?: string
   /** Only present when another opted-in post hosts this version's discussion. */
   sharedDiscussion?: Pick<ArticleSummary, 'canonicalUrl' | 'discussionTitle' | 'title' | 'description'>
+  searchKeywords?: string
   comments: boolean
   html: string
   assets: string[]
@@ -200,7 +201,7 @@ export type PageRecord = {
   generated?: boolean
   sitemapModifiedAt?: string
   /** Decoded, site-relative folder containing this tree source. */
-  tree?: {directory: string; order?: number; searchText: string}
+  tree?: {directory: string; order?: number}
   projects?: ProjectEntry[]
   project?: ProjectEntry
   headingOnly?: boolean
@@ -215,6 +216,7 @@ export type PageRecord = {
 >
 
 export interface PublicationModel {
+  searchCacheTag?: string
   pages: PageRecord[]
   sections: Section[]
   nav: NavigationItem[]

@@ -1,8 +1,7 @@
 import Link from 'next/link'
 import {ArrowLeftIcon, ArrowRightIcon, FileIcon, FileDirectoryIcon} from '@primer/octicons-react'
 import type {PageRecord, PublicationModel} from '../build/types'
-import {treeSearchUrl} from '../build/tree-search'
-import {TreeSearch} from './TreeSearch'
+import {DocumentSearch} from './DocumentSearch'
 import {TreeLabel, TreeMenu, TreeNav} from './TreeMenu'
 import {treeNavigation} from '../lib/tree-navigation'
 import {ArticlePanel} from './ArticlePanel'
@@ -15,6 +14,7 @@ export function TreePage({page, publication}: {page: PageRecord; publication: Pu
   const {current, trail} = treeNavigation(publication, page)
   const root = trail[0]!
   const {lang, license} = publication.site
+  const folders = root.children.filter(item => item.href.endsWith('/'))
   const toc = page.toc ?? []
   const menu = <TreeMenu root={root.menu} current={current.href} />
   const rail = (
@@ -27,10 +27,13 @@ export function TreePage({page, publication}: {page: PageRecord; publication: Pu
   return (
     <BlogShellBody rail={rail}>
       <div className={styles.page} data-route="tree">
-        <TreeSearch
+        <DocumentSearch
           key={current.href}
           title={root.title}
-          url={treeSearchUrl(publication.site.encodedBasePath, page.section)}
+          folders={folders.map(item => ({value: item.href, label: item.title, count: item.pageCount}))}
+          pageCount={root.pageCount}
+          basePath={publication.site.encodedBasePath}
+          section={page.section}
         />
         <details className={styles.mobile}>
           <summary className={styles.summary}>

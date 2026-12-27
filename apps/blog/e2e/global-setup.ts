@@ -310,11 +310,11 @@ comments: false
   fs.writeFileSync(path.join(mixed, 'assets/unlinked.csv'), 'ignored')
   fs.writeFileSync(
     path.join(mixed, 'slug.yml'),
-    'sections: {blog: {kind: posts}, projects: {kind: projects}, docs: tree}\npages: [uses.md, uses-de.md, uses-fr.md, uses-ja.md, uses-zh.md, work.md]\nnav: [/, {path: /blog, label: Writing, icon: telescope}, /uses, /projects, /work, /posts]',
+    'sections: {blog: {kind: posts}, notes: posts, projects: {kind: projects}, docs: tree}\npages: [uses.md, uses-de.md, uses-fr.md, uses-ja.md, uses-zh.md, work.md]\nnav: [/, {path: /blog, label: Writing, icon: telescope}, /uses, /projects, /work, /posts]',
   )
   fs.writeFileSync(
     path.join(mixed, 'uses.md'),
-    '---\ntranslationKey: uses\n---\n# Uses\n\n[Story](blog/story.md) · [Manual](docs/index.md)',
+    '---\ntranslationKey: uses\n---\n# Uses\n\n[Story](blog/story.md) · [Manual](docs/index.md) · [Notes](notes/index.md)',
   )
   for (const [lang, title] of Object.entries({de: 'Werkzeuge', fr: 'Outils', ja: '道具', zh: '工具'})) {
     fs.writeFileSync(
@@ -324,21 +324,68 @@ comments: false
   }
   fs.writeFileSync(
     path.join(mixed, 'blog/story.md'),
-    '---\npublished: 2026-01-01\nmodified: 2026-01-01\n---\n# First story\n\n[Tools](../uses.md)\n\n[Sample queue](../assets/queue.csv)',
+    '---\npublished: 2026-01-01\nmodified: 2026-01-01\ntags: [Hiking]\n---\n# First story\n\n[Tools](../uses.md) for the mountains.\n\n[Sample queue](../assets/queue.csv)',
   )
   fs.writeFileSync(path.join(mixed, 'blog/index.md'), '# Dispatches\n\nRecent stories from the field.')
+  fs.mkdirSync(path.join(mixed, 'notes'))
+  fs.writeFileSync(path.join(mixed, 'notes/index.md'), '# Notes')
+  for (let i = 1; i <= 12; i++) {
+    const date = (i <= 4 ? '2025-01-' : '2026-01-') + String(i).padStart(2, '0')
+    fs.writeFileSync(
+      path.join(mixed, `notes/piece-${i}.md`),
+      `---
+description: A note
+published: ${date}
+modified: ${date}
+tags: [${i % 2 ? 'Walking' : 'Hiking'}]
+---
+# Note ${i}
+
+First steps in the mountains.
+
+I picked two short pieces and saved the longest article for later.
+${i === 4 ? `
+### Reading queue
+
+> [!NOTE]
+> On Saturday I start with the longest piece left in the queue.
+` : ''}
+`,
+    )
+  }
   fs.mkdirSync(path.join(mixed, 'docs/guides/tools'), {recursive: true})
   fs.writeFileSync(path.join(mixed, 'docs/index.md'), '# Manual')
   fs.writeFileSync(path.join(mixed, 'docs/guides/index.md'), '# Guides\n\nChoose a topic.')
   fs.writeFileSync(path.join(mixed, 'docs/guides/tools/start.md'), '# Setup\n\n## Install\n\nFirst steps.')
-  fs.writeFileSync(path.join(mixed, 'docs/guides/tools/test.md'), '# Testing')
+  fs.writeFileSync(path.join(mixed, 'docs/guides/tools/test.md'), `# Testing
+
+Review the cache first.
+
+## Troubleshooting
+
+> Otherwise the short test fails. Clear the cache before trying again.
+
+## Maintenance
+
+Archive the cache after each release.
+`)
   fs.mkdirSync(path.join(mixed, 'docs/参考 100%'))
   fs.writeFileSync(path.join(mixed, 'docs/参考 100%/%41.md'), '# 发布之前检查文档目录和永久链接的完整操作指南\n\n查找示例。')
   fs.writeFileSync(path.join(mixed, 'docs/参考 100%/A.md'), '# Letter A')
   fs.mkdirSync(path.join(mixed, 'projects'))
   fs.writeFileSync(
     path.join(mixed, 'projects/index.md'),
-    '---\ntitle: Projects\nprojects:\n  - page: story.md\n  - page: ../uses.md\n---\nSelected work.',
+    `---
+title: Projects
+projects:
+  - page: story.md
+  - page: ../uses.md
+  - repo: awesome-project-02
+    title: Café tools
+  - url: https://example.org/reference
+    title: Reference
+---
+Selected work.`,
   )
   fs.writeFileSync(
     path.join(mixed, 'projects/story.md'),

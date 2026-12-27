@@ -3,7 +3,9 @@ import path from 'node:path'
 import {COMMENTS_MANIFEST} from '@slug/contract'
 import {commentsManifest} from './article-groups'
 import {resolveAliasTarget} from './aliases'
-import {treeSearchFiles} from './tree-search'
+import {searchCacheTag} from './search-index'
+import {searchablePage} from '../lib/search'
+import type {IndexFile} from 'pagefind'
 import {publicationAssetOutputPath} from './assets'
 import {BuildDiagnosticsError, type BuildDiagnostic, type PublicationModel} from './types'
 
@@ -49,7 +51,7 @@ function findCanonicalHref(html: string): string | null {
  * Post-build verifier asserting output completeness, metadata round-trip parity,
  * asset existence, and comment embeds before publishing the artifact.
  */
-export function verifyPagesArtifact(outputDir: string, model: PublicationModel): void {
+export function verifyPagesArtifact(outputDir: string, model: PublicationModel, searchFiles: IndexFile[] = []): void {
   const diagnostics: BuildDiagnostic[] = []
 
   const requiredFiles = [
@@ -69,10 +71,39 @@ export function verifyPagesArtifact(outputDir: string, model: PublicationModel):
     }
   }
 
-  for (const {file, json} of treeSearchFiles(model)) {
+  const searchCount = model.articles.length + model.pages.filter(searchablePage).length
+  if (searchCount) {
+    const file = '__slug_search/pagefind-entry.json'
+    try {
+      const bytes = fs.readFileSync(path.join(outputDir, file))
+      const entry = JSON.parse(bytes.toString('utf8'))
+      const tag = searchCacheTag(bytes)
+      const root = fs.readFileSync(path.join(outputDir, 'index.html'), 'utf8').match(/<html\b[^>]*>/i)?.[0] ?? ''
+      if (model.searchCacheTag !== tag || extractAttr(root, 'data-search-cache-tag') !== tag) {
+        diagnostics.push({file: 'index.html', code: 'INVALID_SEARCH_INDEX', message: 'Pagefind cache tag mismatch'})
+      }
+      const languages = Object.values<{page_count: number; hash: string; wasm?: string}>(entry.languages)
+      const language = languages[0]
+      if (languages.length !== 1 || language?.page_count !== searchCount) throw new Error('Invalid page count')
+      const core = [
+        'pagefind.js',
+        'pagefind-worker.js',
+        'pagefind.' + language.hash + '.pf_meta',
+        'wasm.' + (language.wasm || 'unknown') + '.pagefind',
+      ]
+      for (const name of core) {
+        const stat = fs.statSync(path.join(outputDir, '__slug_search', name))
+        if (!stat.isFile() || !stat.size) throw new Error('Missing search asset')
+      }
+    } catch {
+      diagnostics.push({file, code: 'INVALID_SEARCH_INDEX', message: 'Missing or incomplete Pagefind index'})
+    }
+  }
+  for (const {path: name, content} of searchFiles) {
+    const file = '__slug_search/' + name
     const target = path.join(outputDir, file)
-    if (!fs.statSync(target, {throwIfNoEntry: false})?.isFile() || fs.readFileSync(target, 'utf8') !== json) {
-      diagnostics.push({file, code: 'INVALID_TREE_SEARCH', message: 'Missing or outdated document search index'})
+    if (!fs.statSync(target, {throwIfNoEntry: false})?.isFile() || !fs.readFileSync(target).equals(content)) {
+      diagnostics.push({file, code: 'INVALID_SEARCH_INDEX', message: 'Missing or outdated Pagefind file'})
     }
   }
 

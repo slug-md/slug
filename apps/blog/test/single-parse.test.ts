@@ -1,3 +1,4 @@
+import {buildSearchIndex} from '../src/build/search-index'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -65,7 +66,7 @@ afterEach(() => {
 })
 
 describe('Single-parse regression guarantees', () => {
-  it('collects searchable tree prose during the normal Markdown pass', async () => {
+  it('builds Pagefind from already compiled documents without parsing Markdown again', async () => {
     const dir = makeTempDir('slug-tree-parse-')
     fs.mkdirSync(path.join(dir, 'docs'))
     fs.writeFileSync(path.join(dir, 'slug.yml'), 'sections: {docs: tree}')
@@ -76,7 +77,8 @@ describe('Single-parse regression guarantees', () => {
       contentDir: dir, outputDir: path.join(dir, 'out'), baseUrl: 'https://octo.github.io',
       owner: 'octo', repo: 'octo.github.io', sha: 'HEAD', timezone: 'UTC',
     }, {rawProfileFixture: MINIMAL_PROFILE})
-    expect(model.pages.find(page => page.stem === 'entry')?.tree?.searchText).toContain('Searchable prose')
+    const {files} = await buildSearchIndex(model)
+    expect(files.some(file => file.path.endsWith('.pf_index'))).toBe(true)
     expect(parseCounter.count).toBe(2)
   })
 

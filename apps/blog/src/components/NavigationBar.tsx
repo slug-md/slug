@@ -17,6 +17,7 @@ import {
 import {normalizeNavRoute} from '../lib/href'
 import {languageNames, resolveLocaleKey} from '../lib/i18n'
 import {useLanguage} from './LanguageProvider'
+import {SiteSearch} from './SiteSearch'
 import {ThemeToggle} from './ThemeToggle'
 import styles from './NavigationBar.module.css'
 
@@ -26,6 +27,7 @@ export interface NavigationBarProps {
   items: import('../build/sections').NavigationItem[]
   authorName: string
   avatarUrl: string
+  searchEnabled: boolean
 }
 
 /**
@@ -51,7 +53,14 @@ function getMobileServerSnapshot(): boolean {
   return false
 }
 
-export function NavigationBar({encodedBasePath, exportAliases, items, authorName, avatarUrl}: NavigationBarProps) {
+export function NavigationBar({
+  encodedBasePath,
+  exportAliases,
+  items,
+  authorName,
+  avatarUrl,
+  searchEnabled,
+}: NavigationBarProps) {
   const {messages, siteLang, lang, preference, choose} = useLanguage()
   const pathname = usePathname() || '/'
   const route = normalizeNavRoute(pathname, encodedBasePath, exportAliases)
@@ -261,6 +270,7 @@ export function NavigationBar({encodedBasePath, exportAliases, items, authorName
         </UnderlineNav>
       </div>
 
+      {searchEnabled && <SiteSearch basePath={encodedBasePath} lang={lang} />}
       {preference !== undefined && (
         <label className={styles.language} title={messages.controls.language}>
           <GlobeIcon size={16} />

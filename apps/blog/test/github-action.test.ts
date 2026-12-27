@@ -293,6 +293,10 @@ describe('GitHub Action · action-prepare.mjs', () => {
     const release = await runActionBuild({...env, SLUG_UPLOAD: 'true'}, {rawProfileFixture: SAMPLE_PROFILE})
     expect(release.outputs.path).toBe(out)
     expect(release.outputs.total_posts).toBe('0')
+    const indexed = (dir: string) =>
+      JSON.parse(fs.readFileSync(path.join(dir, '__slug_search/pagefind-entry.json'), 'utf8')).languages.en.page_count
+    expect(indexed(preview.outputs.path)).toBe(3)
+    expect(indexed(out)).toBe(1)
     for (const file of ['posts/wip.html', 'posts/wip.txt', 'docs/secret.html', 'docs/secret.txt', 'unreleased.html']) {
       expect(fs.existsSync(path.join(out, file))).toBe(false)
     }
@@ -301,7 +305,7 @@ describe('GitHub Action · action-prepare.mjs', () => {
       'index.txt',
       'posts/index.html',
       'docs/index.html',
-      '__slug_search/docs/index.json',
+      '__slug_search/pagefind-entry.json',
       'feed.xml',
       'sitemap.xml',
       'comments.json',
@@ -484,6 +488,9 @@ describe('GitHub Action · action-build.ts, annotations & DOM-free Mermaid v13',
     expect(renderer.renderCount).toBe(1)
     expect(rendered.lightSvg).toContain('<svg')
     expect(rendered.lightSvg).toContain('data-mermaid-version="13.')
+    for (const svg of [rendered.lightSvg, rendered.darkSvg]) {
+      expect(svg).toMatch(/^<svg\b[^>]* data-processed="true"/)
+    }
     expect(rendered.lightSvg).toContain('>Source<')
     expect(rendered.lightSvg).not.toContain('<foreignObject')
     expect(rendered.darkSvg).toContain('<svg')

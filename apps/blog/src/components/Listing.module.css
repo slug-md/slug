@@ -93,7 +93,13 @@
   line-height: var(--base-text-lineHeight-tight);
 }
 
-.intro + .emptyPanel {
+.search {
+  padding-block: var(--base-size-16);
+  border-block-end: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.intro + .emptyPanel,
+.search + .emptyPanel {
   margin-block-start: var(--base-size-16);
 }
 
