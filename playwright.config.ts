@@ -1,4 +1,5 @@
 import {defineConfig, devices} from '@playwright/test'
+import {ports} from './scripts/worktree-ports'
 
 export default defineConfig({
   testDir: './apps/blog/e2e',
@@ -8,7 +9,7 @@ export default defineConfig({
   reporter: 'list',
   globalSetup: './apps/blog/e2e/global-setup.ts',
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: `http://127.0.0.1:${ports.blogTest}`,
     trace: 'retain-on-failure',
   },
   projects: [

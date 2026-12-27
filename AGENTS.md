@@ -15,9 +15,15 @@ The Vinext UI in `apps/comments/app/` and `apps/comments/src/` serves both the i
 
 The legacy projects are references for product ideas. Their interfaces and behavior can change freely during the rewrite. Use the local D1 tests for sessions and concurrent writes, and run `pnpm exec playwright test -c apps/comments/playwright.config.ts` for the comments browser flows.
 
+## Working in parallel
+
+For concurrent tasks, prefer separate worktrees. The Slug local environment in Codex runs `pnpm install --frozen-lockfile` for new worktrees. Run it in a fresh manual checkout too. Leave `.env.local`, `.dev.vars`, `.wrangler/` and generated files in their own checkout. The sample blog and browser tests work without credentials.
+
+Use the root commands `pnpm dev`, `pnpm dev:comments` and `pnpm preview` so linked worktrees get separate ports. Check `pnpm ports` for the assignments. If another process already uses one, set the same `SLUG_PORT_BASE` in all terminals for this checkout. Stop servers you started for testing before finishing.
+
 ## Checking changes
 
-Run commands from the workspace root. Choose checks that exercise the changed path.
+Run commands from the workspace root. Choose checks that exercise the changed path. `pnpm verify` runs typechecking, lint and Vitest. `pnpm test:e2e` installs missing browser binaries and runs both Playwright suites in sequence.
 
 | Change                                               | Check                                                                             |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------- |

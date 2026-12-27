@@ -1,6 +1,8 @@
 import {expect, test} from '@playwright/test'
+import {ports} from '../../../scripts/worktree-ports'
 
 const BASE = '/journal'
+const sectionsOrigin = `http://127.0.0.1:${ports.sectionsTest}`
 
 test.describe('B4 & B6 · JS-disabled static rendering, routing, and metadata', () => {
   test.use({javaScriptEnabled: false})
@@ -8,6 +10,7 @@ test.describe('B4 & B6 · JS-disabled static rendering, routing, and metadata', 
   test('serves /posts directory, slashless leaf Unicode/%2F/%41/A articles, 404, Mermaid, MathJax, and exact meta tags with JS disabled', async ({
     page,
     request,
+    baseURL,
   }) => {
     // Track every request to guarantee zero Worker or GitHub API calls when comments: false
     const requests: string[] = []
@@ -60,7 +63,7 @@ test.describe('B4 & B6 · JS-disabled static rendering, routing, and metadata', 
     expect(await page.locator('meta[name="twitter:description"]').getAttribute('content')).toBe(expectedDesc)
 
     // Zero external API or Worker requests
-    expect(requests.every(u => u.startsWith('http://127.0.0.1:4173/'))).toBe(true)
+    expect(requests.every(u => u.startsWith(`${baseURL}/`))).toBe(true)
   })
 })
 
@@ -159,7 +162,7 @@ test.describe('U1 & U2 · Responsive shell (390/768/1012/1280), sticky identity,
     const overflowOverview390 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
     expect(overflowOverview390).toBe(true)
 
-    await page.goto('http://127.0.0.1:4174/journal/')
+    await page.goto(`${sectionsOrigin}/journal/`)
     // Narrow More overflow menu keyboard interaction + Escape focus restoration (U2)
     const moreBtn = page.locator('button[data-component="overflow-menu-button"]')
     await expect(moreBtn).toBeVisible()
@@ -205,7 +208,7 @@ test.describe('U1 & U2 · Responsive shell (390/768/1012/1280), sticky identity,
     page,
   }) => {
     await page.setViewportSize({width: 1280, height: 800})
-    await page.goto('http://127.0.0.1:4174/journal/')
+    await page.goto(`${sectionsOrigin}/journal/`)
 
     const artworkRoot = page.locator('[data-theme-artwork="true"]')
     const artworkSvg = page.locator('[data-theme-artwork="true"] > svg')
@@ -503,7 +506,7 @@ test('opens an encoded filename through the hydrated posts index', async ({page}
 })
 
 test('custom tabs, archive, article and standalone page work under a project prefix', async ({page}) => {
-  await page.goto('http://127.0.0.1:4174/journal/')
+  await page.goto(`${sectionsOrigin}/journal/`)
   const tabs = page.locator('nav[aria-label="Primary"] a[data-nav-tab]')
   await expect(tabs).toHaveCount(6)
   await expect(tabs.nth(1)).toContainText('Writing')
@@ -522,7 +525,7 @@ test('custom tabs, archive, article and standalone page work under a project pre
 })
 
 test('project listings link to the case study, source and demo separately', async ({page}) => {
-  await page.goto('http://127.0.0.1:4174/journal/')
+  await page.goto(`${sectionsOrigin}/journal/`)
   await page.locator('[data-nav-tab="projects"]').click()
   const rows = page.locator('[data-project-row]')
   await expect(rows).toHaveCount(2)
@@ -544,7 +547,7 @@ test('project listings link to the case study, source and demo separately', asyn
 test.describe('static portfolio', () => {
   test.use({javaScriptEnabled: false})
   test('renders a frontmatter-only list without an empty Markdown panel', async ({page}) => {
-    await page.goto('http://127.0.0.1:4174/journal/work')
+    await page.goto(`${sectionsOrigin}/journal/work`)
     const list = page.locator('[data-route="projects"]')
     await expect(list.locator('h1')).toHaveText('Work')
     await expect(list.locator('article')).toHaveCount(0)
@@ -559,7 +562,7 @@ test('post and project lists share aligned intros and mobile row styling', async
   await page.setViewportSize({width: 390, height: 844})
   const results = []
   for (const folder of ['blog', 'projects']) {
-    await page.goto('http://127.0.0.1:4174/journal/' + folder + '/')
+    await page.goto(`${sectionsOrigin}/journal/${folder}/`)
     const list = page.locator('[data-route] section, section[data-route]').first()
     const heading = await list.locator('header h1').boundingBox()
     const row = await list.locator('li h2').first().boundingBox()
@@ -595,8 +598,7 @@ test('static tabs, listing and Markdown links keep the document while CSV links 
   page,
   request,
 }) => {
-  const origin = 'http://127.0.0.1:4174'
-  await page.goto(origin + '/journal/', {waitUntil: 'networkidle'})
+  await page.goto(sectionsOrigin + '/journal/', {waitUntil: 'networkidle'})
   const documents: string[] = []
   page.on('request', req => {
     if (req.resourceType() === 'document' && req.frame() === page.mainFrame()) documents.push(req.url())
@@ -606,11 +608,11 @@ test('static tabs, listing and Markdown links keep the document while CSV links 
   const csv = page.getByRole('link', {name: 'Sample queue'})
   await expect(csv).toHaveAttribute('href', '/journal/assets/queue.csv')
   expect(await csv.getAttribute('data-slug-page')).toBeNull()
-  const response = await request.get(origin + '/journal/assets/queue.csv')
+  const response = await request.get(sectionsOrigin + '/journal/assets/queue.csv')
   expect(response.status()).toBe(200)
   expect(response.headers()['content-type']).toContain('text/csv')
   expect(await response.text()).toBe('title,minutes\nStory,12\n')
-  expect((await request.get(origin + '/journal/assets/unlinked.csv')).status()).toBe(404)
+  expect((await request.get(sectionsOrigin + '/journal/assets/unlinked.csv')).status()).toBe(404)
   await page.getByRole('link', {name: 'Tools'}).click()
   await expect(page.locator('[data-route="page"]')).toBeVisible()
   await page.locator('.markdown-body a[href="/journal/blog/story"]').click()

@@ -1,0 +1,30 @@
+version = 1
+name = "Slug"
+
+[setup]
+script = "pnpm install --frozen-lockfile"
+
+[[actions]]
+name = "Run blog"
+icon = "run"
+command = "pnpm dev"
+
+[[actions]]
+name = "Verify"
+icon = "test"
+command = "pnpm verify"
+
+[[actions]]
+name = "Preview Pages"
+icon = "run"
+command = "pnpm --filter blog build:pages && pnpm preview"
+
+[[actions]]
+name = "Browser tests"
+icon = "test"
+command = "pnpm test:e2e"
+
+[[actions]]
+name = "Run comments"
+icon = "run"
+command = "pnpm dev:comments"

@@ -1,6 +1,8 @@
 import {expect, test} from '@playwright/test'
+import {ports} from '../../../scripts/worktree-ports'
 
-const base = 'http://127.0.0.1:4174/journal/docs'
+const sectionsOrigin = `http://127.0.0.1:${ports.sectionsTest}`
+const base = `${sectionsOrigin}/journal/docs`
 
 test('tree navigation follows folder routes under the Pages prefix', async ({page}) => {
   await page.goto(base + '/guides')
@@ -51,14 +53,14 @@ test('loads only the section index on demand and follows a body match under a pr
   await expect(results.getByRole('status')).toHaveText('0 results')
   await search.fill('testing')
   await expect(results.getByRole('link')).toContainText('Testing')
-  expect(requests).toEqual(['http://127.0.0.1:4174/journal/__slug_search/docs/index.json'])
+  expect(requests).toEqual([`${sectionsOrigin}/journal/__slug_search/docs/index.json`])
   await search.press('Enter')
   await expect(page.locator('main h1')).toHaveText('Testing')
   await expect(search).toHaveValue('')
 })
 
 test('docs-only starter highlights the deepest tab and canonicalizes nested indexes at the root', async ({page}) => {
-  const root = 'http://127.0.0.1:4175'
+  const root = `http://127.0.0.1:${ports.docsTest}`
   await page.goto(root + '/docs/reference?preview=1')
   await expect(page).toHaveURL(root + '/docs/reference/?preview=1')
   const reference = page.locator('[data-nav-tab="docs/reference"]')

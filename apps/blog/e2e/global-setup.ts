@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import {ports} from '../../../scripts/worktree-ports'
 import {buildStaticSite} from '../scripts/build-site'
 import type {RawGitHubProfilePayload, RawGitHubRepoNode} from '../src/build/github-profile'
 import {startPagesLikeServer} from '../scripts/pages-server'
@@ -94,8 +95,8 @@ function buildFixtureProfile(): RawGitHubProfilePayload {
 
 Welcome to my GitHub profile README! Read my [notes](./notes.md).
 
-![Light theme emblem](http://127.0.0.1:4173/journal/assets/diagram.png#gh-light-mode-only)
-![Dark theme emblem](http://127.0.0.1:4173/journal/assets/avatar.png#gh-dark-mode-only)
+![Light theme emblem](http://127.0.0.1:${ports.blogTest}/journal/assets/diagram.png#gh-light-mode-only)
+![Dark theme emblem](http://127.0.0.1:${ports.blogTest}/journal/assets/avatar.png#gh-dark-mode-only)
 `,
     },
   }
@@ -331,13 +332,13 @@ export default async function globalSetup() {
     baseUrl: 'https://octo.github.io',
     owner: 'octo', repo: 'octo.github.io', sha: 'HEAD', timezone: 'UTC',
   }, {rawProfileFixture: buildFixtureProfile()})
-  const docs = await startPagesLikeServer({rootDir: docsOutput, basePath: '', port: 4175})
-  const sections = await startPagesLikeServer({rootDir: outputDir, basePath: '/journal', port: 4174})
+  const docs = await startPagesLikeServer({rootDir: docsOutput, basePath: '', port: ports.docsTest})
+  const sections = await startPagesLikeServer({rootDir: outputDir, basePath: '/journal', port: ports.sectionsTest})
 
   const handle = await startPagesLikeServer({
     rootDir: FIXTURE_OUTPUT_DIR,
     basePath: '/journal',
-    port: 4173,
+    port: ports.blogTest,
   })
 
   return async () => {

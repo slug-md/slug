@@ -5,7 +5,10 @@
   "description": "Publish Markdown blogs on GitHub Pages.",
   "license": "MIT",
   "scripts": {
-    "dev": "pnpm --filter blog dev",
+    "dev": "node scripts/serve.mjs blog",
+    "dev:comments": "node scripts/serve.mjs comments",
+    "preview": "node scripts/serve.mjs preview",
+    "ports": "node scripts/worktree-ports.ts",
     "build": "pnpm --filter blog build",
     "check": "pnpm --filter blog check",
     "lint": "pnpm run lint:js && pnpm run lint:css",
@@ -16,6 +19,8 @@
     "format:check": "prettier --check .",
     "typecheck": "pnpm --filter @slug/contract exec tsc --noEmit && pnpm --filter blog exec tsc --noEmit && pnpm --filter comments typecheck",
     "test": "vitest run",
+    "test:e2e": "playwright install --no-remove && playwright test && playwright test -c apps/comments/playwright.config.ts",
+    "verify": "pnpm typecheck && pnpm lint && pnpm test",
     "pack:cli": "node packages/cli/pack.mjs"
   },
   "prettier": "@github/prettier-config",

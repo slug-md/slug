@@ -68,7 +68,7 @@ Run `pnpm install --frozen-lockfile` and `pnpm pack:cli` in the Slug workspace. 
 
 ## Try the generator
 
-From the workspace root, use pnpm 12.26.0 and run the following commands.
+Use Node.js 24 or newer with pnpm 12.26.0. Run these commands from the workspace root.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -81,11 +81,30 @@ Open the URL printed by Vite. On a fresh checkout, local development uses the [s
 pnpm --filter blog build:pages
 ```
 
-To preview the assembled site locally, run `pnpm --filter blog start` after `build:pages` or its alias `build:site`. The preview serves the last successful CLI build at its configured Pages prefix. Use `pnpm --filter blog start --port 4173` to choose a port. Both the HTML files and the adjacent `.txt` navigation payloads belong in the deployment. During `pnpm dev`, Vite watches the content directory and automatically reloads edits to Markdown, front matter, `slug.yml`, and referenced `assets/`. Run `pnpm check` (or `pnpm check -- --drafts`) for fast validation without a full static export.
+To preview the assembled site locally, run `pnpm preview` after `build:pages` or its alias `build:site`. The preview serves the last successful CLI build at its configured Pages prefix. Use `pnpm preview --port 4173` to choose a port. Both the HTML files and the adjacent `.txt` navigation payloads belong in the deployment. During `pnpm dev`, Vite watches the content directory and automatically reloads edits to Markdown, front matter, `slug.yml`, and referenced `assets/`. Run `pnpm check` (or `pnpm check -- --drafts`) for fast validation without a full static export.
 
 The default artifact directory is `apps/blog/dist/pages/`. It contains the homepage, section archives, articles, configured pages, full-content Atom feed at `/feed.xml`, `/sitemap.xml`, and assets. The root `pnpm build` runs the Vite build step alone. The Pages command also compiles the publication, assembles the output and verifies it.
 
 Use a dedicated artifact directory if you set `SLUG_OUTPUT_DIR`. Each successful Pages build replaces that directory in full. The generator rejects symlink destinations, the content and app roots, and their ancestors. Inside either root, choose a new directory, an empty directory, or a previous Pages build. The verifier checks the HTML and the adjacent navigation payloads before replacing the previous site.
+
+### Develop in parallel worktrees
+
+In Codex, select the **Slug** local environment for a new worktree. Its [setup script](.codex/environments/environment.toml) installs locked dependencies. For a manual checkout, run `git worktree add -b my-task ../slug-task main` and then `pnpm --dir ../slug-task install --frozen-lockfile`. Both use the shared pnpm store. No local secrets or databases are copied.
+
+Run these commands at the root of each checkout.
+
+| Command | Purpose |
+| --- | --- |
+| `pnpm ports` | Show the ports assigned to this checkout. |
+| `pnpm dev` | Start the standalone blog. |
+| `pnpm dev:comments` | Start the optional [local comments Worker](apps/comments/README.md). |
+| `pnpm --filter blog build:pages && pnpm preview` | Build, verify and serve the Pages artifact. |
+| `pnpm verify` | Run typechecking, lint and Vitest. |
+| `pnpm test:e2e` | Install missing browsers in the shared Playwright cache, then test the blog and comments. |
+
+Linked worktrees derive their ports from the checkout path. If a port is busy, set `SLUG_PORT_BASE` to the start of seven free consecutive ports in each shell for that worktree, for example `export SLUG_PORT_BASE=24000`. The main checkout keeps its usual defaults.
+
+After integrating the change, stop the servers and save any ignored files you need. Remove a manual checkout from the main one with `git worktree remove ../slug-task`. The branch remains available.
 
 ## Start from the sample
 
@@ -166,7 +185,7 @@ SLUG_COMMENTS_ORIGIN=http://localhost:8787
 SLUG_DISCUSSION_CATEGORY=blog-comments
 ```
 
-Start the Worker separately with `pnpm --filter comments dev`. Its credentials belong in `apps/comments/worker/.dev.vars`. Pages builds require a public HTTPS comments origin. The Worker verifies the repository and its published Pages URL. Set `comments: false` in a post’s YAML front matter to omit its widget and thread link. The Pages build also leaves that post out of `comments.json`, preventing new thread creation through Slug. Existing mapped discussions remain accessible. See the [comments guide](apps/comments/README.md) for category setup and direct thread access. For fully local iframe testing, run `pnpm exec playwright test -c apps/comments/playwright.config.ts --ui` with the provided fixtures.
+Start the Worker separately with `pnpm dev:comments`. In a linked worktree, replace `8787` above with the comments port from `pnpm ports`. Its credentials belong in `apps/comments/worker/.dev.vars`. Pages builds require a public HTTPS comments origin. The Worker verifies the repository and its published Pages URL. Set `comments: false` in a post’s YAML front matter to omit its widget and thread link. The Pages build also leaves that post out of `comments.json`, preventing new thread creation through Slug. Existing mapped discussions remain accessible. See the [comments guide](apps/comments/README.md) for category setup and direct thread access. For fully local iframe testing, run `pnpm exec playwright test -c apps/comments/playwright.config.ts --ui` with the provided fixtures.
 
 ### Moving an existing blog to Slug
 
@@ -206,7 +225,7 @@ Here is what I learned this week.
 Set `draft: true` on each unfinished page or post. Slug excludes drafts from public builds. The field takes a boolean. A blank value, `Draft` or `drafts` stops the build so a typo cannot silently publish the page.
 
 - Run `pnpm check -- --drafts` to validate drafts or `SLUG_DRAFTS=true pnpm dev` to read them locally.
-- Run `pnpm --filter blog build:pages --drafts` and then `pnpm --filter blog start` for a static preview. Slug appends `-drafts` to the output directory, giving `dist/pages-drafts` by default or `<SLUG_OUTPUT_DIR>-drafts` with a custom path.
+- Run `pnpm --filter blog build:pages --drafts` and then `pnpm preview` for a static preview. Slug appends `-drafts` to the output directory, giving `dist/pages-drafts` by default or `<SLUG_OUTPUT_DIR>-drafts` with a custom path.
 - In the GitHub Action, pair `drafts: true` with `upload: false`. With uploads enabled, the Action rejects the request before building. Remove any `drafts` key from site settings, including inline Action config.
 
 Keep the preview directory private. Its pages, feeds and search index can contain drafts. Drafts have no comment widget or comment permissions. Anyone with access to the content repository can still read the source.

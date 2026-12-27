@@ -1,10 +1,14 @@
 import {defineConfig, devices} from '@playwright/test'
+import {ports} from '../../scripts/worktree-ports'
+
+const baseURL = `http://127.0.0.1:${ports.commentsTest}`
+
 export default defineConfig({
   testDir: './e2e',
-  use: {baseURL: 'http://127.0.0.1:4183'},
+  use: {baseURL},
   webServer: {
-    command: 'pnpm build && pnpm exec wrangler dev -c worker/wrangler.jsonc --ip 127.0.0.1 --port 4183',
-    url: 'http://127.0.0.1:4183',
+    command: `pnpm -w dev:comments --ip 127.0.0.1 --port ${ports.commentsTest} --inspector-port 0 --persist-to .wrangler/test-state`,
+    url: baseURL,
     timeout: 90000,
   },
   projects: [

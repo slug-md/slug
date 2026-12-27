@@ -61,7 +61,16 @@ pnpm exec wrangler d1 migrations apply DB --remote -c worker/wrangler.jsonc
 pnpm run deploy
 ```
 
-For local development, put development credentials in the ignored `worker/.dev.vars`, register the development callback, apply migrations with `--local`, then run `pnpm dev`. The Worker serves the built UI and API together. For a local embed, open the blog at `http://localhost:5173` and run the Worker at `http://localhost:8787`. Use the same hostname for both. The preview sends its origin as a referrer. Keep `SLUG_BASE_URL` set to the published Pages URL for article verification. Restart the Worker after changing `worker/.dev.vars` or rebuilding the UI. Local browser and integration tests use fixtures and can run without GitHub credentials.
+## Local development
+
+Browser and integration tests use fixtures and run without GitHub credentials. To try real discussions, put development credentials in the ignored `apps/comments/worker/.dev.vars`. From the workspace root, run `pnpm ports` and register `http://localhost:<comments-port>/auth/callback` as the development callback. Apply migrations to this checkout's local D1 database and start the Worker.
+
+```sh
+pnpm --filter comments exec wrangler d1 migrations apply DB --local -c worker/wrangler.jsonc
+pnpm dev:comments
+```
+
+In a second terminal, set `SLUG_COMMENTS_ORIGIN` to `http://localhost:<comments-port>` and `SLUG_BASE_URL` to the published Pages URL for article verification. Run `pnpm dev` and open `http://localhost:<blog-port>`. The Worker and iframe check the preview's exact origin using its referrer. Use the same hostname for both servers. Use separate browser profiles for parallel sign-ins because cookies are shared across ports. Restart the Worker after changing its credentials or UI.
 
 ## Verify a deployment
 

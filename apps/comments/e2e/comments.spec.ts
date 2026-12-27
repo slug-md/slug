@@ -1,15 +1,42 @@
-import {expect, test, type Page, type BrowserContext} from '@playwright/test'
+import {expect, test, type Page} from '@playwright/test'
+import {ports} from '../../../scripts/worktree-ports'
 
 const article = 'https://blog.example/posts/first'
 const query = new URLSearchParams({owner: 'author', repo: 'journal', article}).toString()
 
-async function embedPage(context: BrowserContext, page: Page) {
-  const hosted = 'https://comments.example/thread/?' + query
+test.beforeEach(async ({context, baseURL}) => {
+  // Keep the iframe's load event independent of GitHub's image servers.
+  for (const url of [
+    'https://github.githubassets.com/images/mona-loading-*.gif',
+    'https://avatars.githubusercontent.com/**',
+  ]) {
+    await context.route(url, route =>
+      route.fulfill({
+        contentType: 'image/gif',
+        body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'),
+      }),
+    )
+  }
   await context.route('https://comments.example/**', async route => {
     const url = new URL(route.request().url())
-    const response = await route.fetch({url: 'http://127.0.0.1:4183' + url.pathname + url.search})
+    const response = await route.fetch({url: baseURL + url.pathname + url.search})
     return route.fulfill({response})
   })
+})
+
+test('only accepts the paired local preview as a loopback iframe parent', async ({request}) => {
+  const preview = `http://127.0.0.1:${ports.blog}`
+  for (const referrer of [preview, `http://127.0.0.1:${ports.preview}`]) {
+    const response = await request.get('/thread/?' + query + '&embed=1', {headers: {Referer: referrer + '/'}})
+    expect(response.status()).toBe(200)
+    expect(response.headers()['content-security-policy'].split('frame-ancestors ')[1]).toBe(
+      referrer === preview ? preview : new URL(article).origin,
+    )
+  }
+})
+
+async function embedPage(page: Page) {
+  const hosted = 'https://comments.example/thread/?' + query
   await page.route(article, route =>
     route.fulfill({
       contentType: 'text/html',
@@ -22,7 +49,7 @@ async function embedPage(context: BrowserContext, page: Page) {
 }
 
 test('sends article metadata with the first embedded comment', async ({context, page}) => {
-  await embedPage(context, page)
+  await embedPage(page)
   let metadata: unknown
   await context.route('**/api/thread?*', route => {
     const data = route.request().postDataJSON()
@@ -81,7 +108,7 @@ test('syncs embed theme and height, renders signed-out composer, and offers a ho
   context,
   page,
 }) => {
-  await embedPage(context, page)
+  await embedPage(page)
   await context.addInitScript(() =>
     Object.defineProperty(document, 'requestStorageAccess', {
       value: () => Promise.reject(new Error('Storage access denied')),
@@ -134,7 +161,7 @@ test('a signed-in reader can expand hidden items, sort, upvote, reply, and react
   page,
   context,
 }) => {
-  await embedPage(context, page)
+  await embedPage(page)
   let reply = ''
   let reacted = false
   let upvoted = false
@@ -314,11 +341,6 @@ test('renders GitHub Discussions math formulas and Mermaid v13 diagrams client-s
   page,
 }) => {
   const hosted = 'https://comments.example/thread/?' + query
-  await context.route('https://comments.example/**', async route => {
-    const url = new URL(route.request().url())
-    const response = await route.fetch({url: 'http://127.0.0.1:4183' + url.pathname + url.search})
-    return route.fulfill({response})
-  })
   await page.route(article, route =>
     route.fulfill({
       contentType: 'text/html',
@@ -520,7 +542,7 @@ test('renders permalink code snippets, retargeted links, email toggles, task lis
       },
     })
   })
-  await embedPage(context, page)
+  await embedPage(page)
 
   const info = {hasNextPage: false, endCursor: null}
   const richHtml = [
@@ -624,11 +646,6 @@ test('supports front/back pagination, NEWEST tail, tombstones, badges, reply exp
   page,
 }) => {
   const hosted = 'https://comments.example/thread/?' + query
-  await context.route('https://comments.example/**', async route => {
-    const url = new URL(route.request().url())
-    const response = await route.fetch({url: 'http://127.0.0.1:4183' + url.pathname + url.search})
-    return route.fulfill({response})
-  })
   await page.route(article, route =>
     route.fulfill({
       contentType: 'text/html',
@@ -833,11 +850,6 @@ test('renders <= 30 comments without a gap, respects inputPosition=top and order
   page,
 }) => {
   const hosted = 'https://comments.example/thread/?' + query + '&inputPosition=top&order=newest'
-  await context.route('https://comments.example/**', async route => {
-    const url = new URL(route.request().url())
-    const response = await route.fetch({url: 'http://127.0.0.1:4183' + url.pathname + url.search})
-    return route.fulfill({response})
-  })
   await page.route(article, route =>
     route.fulfill({
       contentType: 'text/html',
@@ -909,7 +921,7 @@ for (const blocked of [false, true]) {
       : 'signs in from a separate tab and updates only the originating iframe',
     async ({page, context, browserName}) => {
       let exchanged = false
-      await embedPage(context, page)
+      await embedPage(page)
       let challenge = ''
       const code = 'a'.repeat(43)
       await context.route('**/api/thread?*', async route => {
@@ -960,7 +972,7 @@ for (const blocked of [false, true]) {
 }
 
 test('keeps the hosted thread available if opening a sign-in tab is blocked', async ({page, context}) => {
-  await embedPage(context, page)
+  await embedPage(page)
   await context.addInitScript(() => {
     window.open = () => null
   })
@@ -979,11 +991,6 @@ test('allows parent-page mouse wheel scrolling over embedded Mermaid diagrams wh
   page,
 }) => {
   const hosted = 'https://comments.example/thread/?' + query
-  await context.route('https://comments.example/**', async route => {
-    const url = new URL(route.request().url())
-    const response = await route.fetch({url: 'http://127.0.0.1:4183' + url.pathname + url.search})
-    return route.fulfill({response})
-  })
   await page.route(article, route =>
     route.fulfill({
       contentType: 'text/html',
@@ -1048,23 +1055,35 @@ test('allows parent-page mouse wheel scrolling over embedded Mermaid diagrams wh
   await expect.poll(() => frame.locator('html').evaluate(el => el.scrollHeight <= window.innerHeight)).toBe(true)
 
   const viewport = diagram.locator('.mermaid-diagram-viewport')
-  const box = await viewport.boundingBox()
-  expect(box).not.toBeNull()
-  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2)
+  // Parent scrolling alone could also mean the wheel missed the iframe.
+  // Observe both gestures inside the frame without canceling either one.
+  await viewport.evaluate(element => {
+    window.addEventListener(
+      'wheel',
+      event => {
+        if (event.composedPath().includes(element)) {
+          element.dataset.wheel = event.defaultPrevented ? 'prevented' : 'allowed'
+        }
+      },
+      {passive: true},
+    )
+  })
+  await viewport.hover()
+  const before = await page.evaluate(() => window.scrollY)
   await page.mouse.wheel(0, 120)
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  await expect(viewport).toHaveAttribute('data-wheel', 'allowed')
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before)
+  await expect(diagram).toHaveAttribute('data-mermaid-zoom', '1')
 
-  await expect
-    .poll(async () => {
-      const currentBox = await viewport.boundingBox()
-      if (!currentBox) return 1
-      await page.mouse.move(currentBox.x + currentBox.width / 2, currentBox.y + currentBox.height / 2)
-      await page.keyboard.down('Control')
-      await page.mouse.wheel(0, -120)
-      await page.keyboard.up('Control')
-      return Number(await diagram.getAttribute('data-mermaid-zoom'))
-    })
-    .toBeGreaterThan(1)
+  await viewport.hover()
+  await page.keyboard.down('Control')
+  try {
+    await page.mouse.wheel(0, -120)
+    await expect(viewport).toHaveAttribute('data-wheel', 'prevented')
+    await expect(diagram).toHaveAttribute('data-mermaid-zoom', '1.15')
+  } finally {
+    await page.keyboard.up('Control')
+  }
 })
 
 test('shows light and dark Mona loading GIFs according to color mode', async ({page}) => {
@@ -1072,13 +1091,6 @@ test('shows light and dark Mona loading GIFs according to color mode', async ({p
   const threadGate = new Promise<void>(resolve => {
     releaseThread = resolve
   })
-  await page.route('https://github.githubassets.com/images/mona-loading-*.gif', route =>
-    route.fulfill({
-      status: 200,
-      contentType: 'image/gif',
-      body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'),
-    }),
-  )
   await page.route('**/api/thread?*', async route => {
     await threadGate
     return route.fulfill({json: {login: null, origin: 'https://blog.example', thread: null}})
