@@ -190,7 +190,11 @@ it('prunes empty trees and diagnoses missing links and navigation targets', asyn
   write('slug.yml', 'sections: {manual: tree}')
   write('manual/start.md', '[Sign in](/manual/api/auth.md#login)')
   await expect(compilePublication(config())).rejects.toThrow('UNPUBLISHED_TREE_LINK')
-  expect((await compilePublication({...config(),drafts:true})).model.pages).toHaveLength(4)
+  write('manual/start.md', '[Sign in](/manual/api/auth%2Emd#login)')
+  await expect(compilePublication(config())).rejects.toThrow('UNPUBLISHED_TREE_LINK')
+  const preview = await compilePublication({...config(), drafts: true})
+  expect(preview.model.pages).toHaveLength(4)
+  expect(preview.model.pages.find(page => page.stem === 'start')?.html).toContain('/journal/manual/api/auth#login')
 })
 
 it('keeps deep search and navigation stable across discovery order and never indexes other sections or drafts', async () => {

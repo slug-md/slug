@@ -4,6 +4,7 @@ import {SearchIcon} from '@primer/octicons-react'
 import {TextInput} from '@primer/react'
 import Link from 'next/link'
 import {useMemo, useRef, useState, useSyncExternalStore} from 'react'
+import {contentRouteKey} from '../lib/href'
 import {getMessages} from '../lib/i18n'
 import {searchTree, type SearchEntry} from '../lib/search'
 import styles from './TreeSearch.module.css'
@@ -37,7 +38,8 @@ export function TreeSearch({url, lang, title}: {url: string; lang: string; title
             typeof item.title === 'string' &&
             typeof item.text === 'string' &&
             typeof item.href === 'string' &&
-            /^\/[^/]/.test(item.href),
+            /^\/[^/]/.test(item.href) &&
+            contentRouteKey(item.href.slice(1).replace(/\/$/, '').split('/')) !== undefined,
         )
       ) {
         throw new Error('Invalid search index')

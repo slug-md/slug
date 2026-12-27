@@ -2,6 +2,8 @@
 
 Publish a Markdown blog on GitHub Pages. Slug builds your posts, profile, project pages and Atom feed into a static site. Your writing stays in your repository.
 
+**Development snapshot.** The examples below pin the publishing Action to [v0.2.0](https://github.com/slug-md/slug/tree/v0.2.0). Documentation trees, search, navigation icons and the standalone CLI are available from this checkout. The workflow created by `slug init --pages` still uses v0.2.0, so test those features locally with `slug build` and `slug preview` before choosing a release that supports them.
+
 ## Publish your first post
 
 1. [Create a blog from the template](https://github.com/new?template_owner=slug-md&template_name=template). Choose a public repository named `username.github.io`, replacing `username` with your GitHub login. A project repository also works.

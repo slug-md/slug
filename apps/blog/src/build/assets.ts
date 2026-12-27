@@ -268,8 +268,10 @@ export function rehypeResolveLocalAssets(options: ResolveLocalAssetsOptions) {
         if (options.articleRoutes && !EXTERNAL_OR_SPECIAL_SCHEME_RE.test(trimmedHref)) {
           const {pathPart, suffix} = splitUrlSuffix(trimmedHref)
           if (!pathPart) return
+          let decodedPath = pathPart
           try {
-            const source = path.posix.resolve('/', path.posix.dirname(file.path), decodeURIComponent(pathPart)).slice(1)
+            decodedPath = decodeURIComponent(pathPart)
+            const source = path.posix.resolve('/', path.posix.dirname(file.path), decodedPath).slice(1)
             const route = options.articleRoutes.get(source.normalize('NFC'))
             if (route) {
               node.properties.href = route + suffix
@@ -288,7 +290,7 @@ export function rehypeResolveLocalAssets(options: ResolveLocalAssetsOptions) {
           } catch {
             // The asset resolver below reports malformed escapes with source positions.
           }
-          if (/\.md$/i.test(pathPart)) {
+          if (/\.md$/i.test(decodedPath)) {
             unresolvedMarkdownLinks.add(trimmedHref)
           }
         }

@@ -95,12 +95,17 @@ test('search keeps literal percent escapes distinct in deep Unicode paths', asyn
   await expect(page.locator('main h1')).toHaveText('Letter A')
 })
 
-test('search can recover from a missing index without losing the folder listing', async ({page}) => {
-  await page.route('**/__slug_search/**', route => route.fulfill({status: 404}), {times: 1})
-  await page.goto(base + '/')
-  await page.getByRole('searchbox').fill('Setup')
-  await expect(page.getByRole('search')).toContainText('Search unavailable')
-  await expect(page.getByRole('main').getByRole('link', {name: 'Guides', exact: true})).toBeVisible()
-  await page.getByRole('button', {name: 'Retry'}).click()
-  await expect(page.getByRole('search').getByRole('link')).toContainText('Setup')
-})
+for (const [failure, response] of [
+  ['missing', {status: 404}],
+  ['malformed', {json: [{title: 'Setup', text: 'First steps', href: '/docs/bad%'}]}],
+] as const) {
+  test(`search can recover from a ${failure} index without losing the folder listing`, async ({page}) => {
+    await page.route('**/__slug_search/**', route => route.fulfill(response), {times: 1})
+    await page.goto(base + '/')
+    await page.getByRole('searchbox').fill('Setup')
+    await expect(page.getByRole('search')).toContainText('Search unavailable')
+    await expect(page.getByRole('main').getByRole('link', {name: 'Guides', exact: true})).toBeVisible()
+    await page.getByRole('button', {name: 'Retry'}).click()
+    await expect(page.getByRole('search').getByRole('link')).toContainText('Setup')
+  })
+}
