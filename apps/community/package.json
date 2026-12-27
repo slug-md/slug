@@ -1,0 +1,37 @@
+{
+  "name": "community",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "node scripts/local.mjs",
+    "typecheck": "tsc --noEmit",
+    "deploy": "pnpm build && wrangler deploy -c dist/server/wrangler.json"
+  },
+  "dependencies": {
+    "@primer/octicons-react": "^19.43.0",
+    "@primer/primitives": "^11.10.0",
+    "@primer/react": "^38.48.0",
+    "github-markdown-css": "^5.9.0",
+    "react": "latest",
+    "react-dom": "latest",
+    "rehype-sanitize": "^6.0.0",
+    "rehype-stringify": "^10.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.2",
+    "unified": "^11.0.5",
+    "vinext": "^1.4.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "1.72.4",
+    "@cloudflare/workers-types": "^4",
+    "@types/node": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "latest",
+    "vite": "^8.4.1",
+    "wrangler": "4.176.1"
+  }
+}

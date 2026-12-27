@@ -45,6 +45,7 @@ interface Credentials {
   access_token: string
   refresh_token?: string
   expires: number
+  githubId?: number
 }
 function key(env: Env) {
   const buffer = Buffer.from(env.SESSION_KEY ?? '', 'base64')
@@ -160,13 +161,35 @@ export async function exchangeEmbed(req: Request, env: Env) {
   )
 }
 
+function requireCommunityOrigin(url: URL, env: Env) {
+  if (url.origin !== env.COMMUNITY_ORIGIN || (url.protocol !== 'https:' && !isLoopbackHttp(url))) {
+    throw new HttpError(403, 'Community sign-in is unavailable on this origin.')
+  }
+}
+
+function loginDestination(url: URL, env: Env) {
+  const params = url.searchParams
+  if (params.has('community')) {
+    requireCommunityOrigin(url, env)
+    // Construct only known local routes. In particular, no embed challenge or return URL.
+    if (params.get('community') === '1') {
+      if (params.size === 1) return '/'
+      if (params.size === 2 && params.get('new') === '1') return '/?new=1'
+      const post = params.get('post')
+      if (params.size === 2 && post && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(post)) return '/?post=' + post
+    }
+    throw new HttpError(400, 'Invalid community sign-in request.')
+  }
+  const thread = new URLSearchParams(threadParams(url))
+  const lang = params.get('lang')
+  if (isInterfaceLanguage(lang)) thread.set('lang', lang)
+  return '/thread/?' + thread
+}
+
 export async function authorize(req: Request, env: Env) {
   const url = new URL(req.url)
   const cookies = cookieConfig(url)
-  const thread = new URLSearchParams(threadParams(url))
-  const lang = url.searchParams.get('lang')
-  if (isInterfaceLanguage(lang)) thread.set('lang', lang)
-  const destination = '/thread/?' + thread
+  const destination = loginDestination(url, env)
   // Fail before starting OAuth if this Worker cannot store the session.
   key(env)
   const challenge = url.searchParams.get('challenge')
@@ -182,7 +205,7 @@ export async function authorize(req: Request, env: Env) {
     env.DB.prepare('DELETE FROM oauth_states WHERE expires <= ?').bind(Date.now()),
     env.DB.prepare('DELETE FROM sessions WHERE expires <= ?').bind(Date.now()),
     env.DB.prepare('INSERT INTO oauth_states(id,destination,expires,challenge) VALUES (?,?,?,?)').bind(
-      digest(state + verifier),
+      digest(url.origin + '\n' + state + verifier),
       destination,
       Date.now() + 600000,
       challenge,
@@ -208,9 +231,10 @@ export async function callback(req: Request, env: Env) {
   const state = url.searchParams.get('state')
   if (!verifier || !state) throw new HttpError(400, 'Missing login state. Restart sign-in.')
   const row = await env.DB.prepare('DELETE FROM oauth_states WHERE id=? AND expires>? RETURNING destination,challenge')
-    .bind(digest(state + verifier), Date.now())
+    .bind(digest(url.origin + '\n' + state + verifier), Date.now())
     .first<{destination: string; challenge: string | null}>()
   if (!row) throw new HttpError(400, 'Login expired or already used. Restart sign-in.')
+  if (!row.destination.startsWith('/thread/?')) requireCommunityOrigin(url, env)
   const tokens = await exchange(env, {
     code: url.searchParams.get('code') ?? '',
     code_verifier: verifier,
@@ -219,7 +243,7 @@ export async function callback(req: Request, env: Env) {
   const {data: user} = await new WorkerOctokit({auth: tokens.access_token}).request('GET /user')
   const id = randomBytes(32).toString('base64url')
   await env.DB.prepare('INSERT INTO sessions(id,login,credentials,expires) VALUES (?,?,?,?)')
-    .bind(digest(id), user.login, seal(env, tokens), Date.now() + 30 * day * 1000)
+    .bind(digest(id), user.login, seal(env, {...tokens, githubId: Number(user.id)}), Date.now() + 30 * day * 1000)
     .run()
   const headers = new Headers({Location: row.destination})
   headers.append('Set-Cookie', cookie(cookies.state, '', 0, 'Lax', cookies.secure))
@@ -254,13 +278,27 @@ export async function logout(req: Request, env: Env) {
   if (getCookie(req, embedName)) headers.append('Set-Cookie', cookie(embedName, '', 0, 'None', true) + '; Partitioned')
   return Response.json({ok: true}, {headers})
 }
-export async function getViewer(req: Request, env: Env, firstPartyOnly = false) {
+async function loadSession(req: Request, env: Env, firstPartyOnly: boolean) {
   const id = await sessionId(req, env, firstPartyOnly)
   if (!id) return null
   const row = await env.DB.prepare('SELECT login,credentials FROM sessions WHERE id=? AND expires>?')
     .bind(id, Date.now())
     .first<{login: string; credentials: string}>()
+  return row && {id, ...row}
+}
+
+export async function communityViewer(req: Request, env: Env) {
+  requireCommunityOrigin(new URL(req.url), env)
+  // Forum actions need only the signed-in identity. Never refresh a GitHub access token here.
+  const row = await loadSession(req, env, true)
+  const id = row && open(env, row.credentials).githubId
+  return Response.json({viewer: id && Number.isSafeInteger(id) && id > 0 ? {id, login: row.login} : null})
+}
+
+export async function getViewer(req: Request, env: Env, firstPartyOnly = false) {
+  const row = await loadSession(req, env, firstPartyOnly)
   if (!row) return null
+  const {id} = row
   let tokens = open(env, row.credentials)
   if (tokens.expires < Date.now() + 60000) {
     if (!tokens.refresh_token) return null
@@ -272,7 +310,8 @@ export async function getViewer(req: Request, env: Env, firstPartyOnly = false) 
       .run()
     if (!claim.meta.changes) throw new HttpError(503, 'Your session is refreshing. Try again.')
     try {
-      tokens = await exchange(env, {grant_type: 'refresh_token', refresh_token: tokens.refresh_token})
+      const refreshed = await exchange(env, {grant_type: 'refresh_token', refresh_token: tokens.refresh_token})
+      tokens = {...refreshed, githubId: tokens.githubId}
       await env.DB.prepare('UPDATE sessions SET credentials=?,refresh_lock=0 WHERE id=? AND refresh_lock=?')
         .bind(seal(env, tokens), id, lease)
         .run()

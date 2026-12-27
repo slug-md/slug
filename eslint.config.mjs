@@ -26,6 +26,15 @@ export default defineConfig([
   jsxA11y.flatConfigs.recommended,
   nextPlugin.configs['core-web-vitals'],
   {
+    files: ['apps/community/src/**/*.tsx'],
+    rules: {
+      // Community uses document navigation. /_next on the shared host belongs to Comments.
+      '@next/next/no-html-link-for-pages': 'off',
+      // Both illustrations are inline SVG data URLs from Vite.
+      '@next/next/no-img-element': 'off',
+    },
+  },
+  {
     name: 'workspace/env-and-next',
     languageOptions: {
       globals: {

@@ -1,0 +1,17 @@
+{
+  "name": "slug-community",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {"binding": "ASSETS", "run_worker_first": true},
+  "services": [{"binding": "COMMENTS", "service": "slug-comments"}],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "slug-community",
+      "migrations_dir": "../migrations",
+    },
+  ],
+}

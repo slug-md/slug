@@ -1,5 +1,5 @@
 import {embedOrigin} from '../src/embedOrigin'
-import {authorize, callback, exchangeEmbed, getViewer, logout} from './session'
+import {authorize, callback, communityViewer, exchangeEmbed, getViewer, logout} from './session'
 import {githubBackoff} from './octokit'
 import {commentsStatus, resetAppCache, discussionId, verifyArticle, readThread, replies, mutate} from './github'
 import {HttpError, requireSameOrigin, threadParams, type Env} from './runtime'
@@ -75,6 +75,7 @@ async function route(request: Request, env: Env) {
   const url = new URL(request.url)
   if (url.pathname.startsWith('/api/status/') && request.method === 'GET') return commentsStatus(url, env)
   if (url.pathname === '/api/thread') return api(request, env, url)
+  if (url.pathname === '/auth/viewer' && request.method === 'GET') return communityViewer(request, env)
   if (url.pathname === '/auth/exchange' && request.method === 'POST') {
     requireSameOrigin(request)
     return exchangeEmbed(request, env)

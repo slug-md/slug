@@ -2,6 +2,8 @@
 
 The Cloudflare Worker serves a Vinext-built thread page at `/thread/` and the same page inside a blog iframe. GitHub Discussions holds every comment, reply and reaction. D1 holds the article-to-discussion mapping, short-lived OAuth state and encrypted session credentials.
 
+To share first-party sign-in with [Slug Community](../community/README.md), set `COMMUNITY_ORIGIN` to its exact HTTPS origin and register its callback with the GitHub App. Leave this variable unset for a standalone comments deployment. Only the configured origin can request the community sign-in destinations or the session's numeric GitHub ID and login at `/auth/viewer`.
+
 ## Enable comments on a blog
 
 1. In your public blog repository, enable **Settings → General → Features → Discussions**.

@@ -26,7 +26,7 @@ vi.mock('@octokit/core', () => ({
     async request(route: string, params: unknown) {
       if (route === 'POST /markdown') return github.render(params)
       expect(route).toBe('GET /user')
-      return {data: {login: 'reader'}}
+      return {data: {login: 'reader', id: 12345}}
     }
   },
 }))
@@ -216,6 +216,69 @@ it.each(['fr', 'zh-Hant', 'invalid'])('keeps only a supported thread language th
   expect(destination.searchParams.get('lang')).toBe(lang === 'invalid' ? null : lang)
 })
 
+const community = 'https://community.example'
+const postId = 'af9e0e8b-7323-4a74-9979-d9f167c66f0c'
+it.each([
+  ['', '/'],
+  ['&new=1', '/?new=1'],
+  ['&post=' + postId, '/?post=' + postId],
+])('returns to the originating community page after sign-in (%s)', async (suffix, destination) => {
+  const config = {...env, COMMUNITY_ORIGIN: community}
+  const start = await worker.fetch(new Request(community + '/auth/login?community=1' + suffix), config)
+  expect(start.status).toBe(302)
+  const query = new URL(start.headers.get('location')!).searchParams
+  expect(query.get('redirect_uri')).toBe(community + '/auth/callback')
+  const callback = (host: string) =>
+    worker.fetch(
+      new Request(host + '/auth/callback?code=ok&state=' + query.get('state'), {
+        headers: {cookie: start.headers.get('set-cookie')!.split(';')[0]!},
+      }),
+      config,
+    )
+  expect((await callback(origin)).status).toBe(400)
+  expect(oauthCalls).toBe(0)
+  const signed = await callback(community)
+  expect(signed.status).toBe(303)
+  expect(signed.headers.get('location')).toBe(destination)
+  const session = signed.headers
+    .getSetCookie()
+    .find(s => s.startsWith('__Host-slug='))!
+    .split(';')[0]!
+  const viewer = () => worker.fetch(new Request(community + '/auth/viewer', {headers: {cookie: session}}), config)
+  const identity = await viewer()
+  expect(identity.headers.get('cache-control')).toContain('no-store')
+  expect(await identity.json()).toEqual({viewer: {id: 12345, login: 'reader'}})
+  expect(oauthCalls).toBe(1)
+  expect(github.graphql).not.toHaveBeenCalled()
+  expect(github.userGraph).not.toHaveBeenCalled()
+  const logout = new Request(community + '/auth/logout', {
+    method: 'POST',
+    headers: {origin: community, cookie: session},
+  })
+  expect((await worker.fetch(logout, config)).status).toBe(200)
+  expect(await (await viewer()).json()).toEqual({viewer: null})
+})
+
+it('allows only explicitly configured community logins, identities and local destinations', async () => {
+  for (const COMMUNITY_ORIGIN of [undefined, community + '.invalid', origin]) {
+    for (const path of ['/auth/viewer', '/auth/login?community=1']) {
+      expect((await worker.fetch(new Request(community + path), {...env, COMMUNITY_ORIGIN})).status).toBe(403)
+    }
+  }
+  const config = {...env, COMMUNITY_ORIGIN: community}
+  for (const suffix of [
+    '&post=//other.example',
+    '&new=1&post=' + postId,
+    '&new=0',
+    '&challenge=' + 'v'.repeat(43),
+    '&returnTo=https://other.example/',
+  ]) {
+    const request = new Request(community + '/auth/login?community=1' + suffix)
+    expect((await worker.fetch(request, config)).status).toBe(400)
+  }
+  expect(await env.DB.prepare('SELECT 1 FROM oauth_states').first()).toBeNull()
+})
+
 it('caches repository configuration but validates every article URL without fetching opt-in records', async () => {
   const res = await worker.fetch(new Request(endpoint), env)
   expect(await res.json()).toMatchObject({login: null, thread: null})
@@ -310,7 +373,11 @@ it('binds a one-use callback, encrypts credentials, refreshes, expires and signs
     login: 'reader',
   })
   expect(oauthCalls).toBe(2)
+  const viewer = () =>
+    worker.fetch(new Request(origin + '/auth/viewer', {headers: {cookie}}), {...env, COMMUNITY_ORIGIN: origin})
+  expect(await (await viewer()).json()).toEqual({viewer: {id: 12345, login: 'reader'}})
   await env.DB.prepare('UPDATE sessions SET expires=0').run()
+  expect(await (await viewer()).json()).toEqual({viewer: null})
   expect((await post({action: 'comment', body: 'hi'})).status).toBe(401)
   await login()
   expect((await post({}, origin + '/auth/logout')).status).toBe(200)
@@ -819,6 +886,11 @@ it('binds embedded login to the initiating verifier, reuses first-party login an
   const header = issued.headers.get('set-cookie')!
   expect(header).toMatch(/^__Host-slug-embed=.*Secure; HttpOnly;.*SameSite=None; Partitioned/)
   cookie = header.split(';')[0]!
+  const communityIdentity = await worker.fetch(new Request(origin + '/auth/viewer', {headers: {cookie}}), {
+    ...env,
+    COMMUNITY_ORIGIN: origin,
+  })
+  expect(await communityIdentity.json()).toEqual({viewer: null})
   const viewer = async (value: string) =>
     (await worker.fetch(new Request(endpoint, {headers: {cookie: value}}), env)).json()
   expect(await viewer(cookie)).toMatchObject({login: 'reader'})
