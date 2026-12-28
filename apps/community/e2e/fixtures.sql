@@ -15,3 +15,7 @@ WITH RECURSIVE replies(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM replies WHER
 INSERT OR IGNORE INTO forum_comments (id, post_id, author_id, author_login, created_at, body)
 SELECT printf('cc120f3e-43ca-446d-964c-%012d', n), 'bc120f3e-43ca-446d-964c-000000000001',
        110, 'junemap', 1600000000000 + n, 'Archive comment ' || n FROM replies;
+
+-- The reply and its parent fall on opposite sides of the 30-comment boundary.
+UPDATE forum_comments SET parent_id = 'cc120f3e-43ca-446d-964c-000000000001'
+WHERE id = 'cc120f3e-43ca-446d-964c-000000000031';

@@ -11,6 +11,7 @@ import type {Env} from '../worker/runtime'
 const github = vi.hoisted(() => ({
   graphql: vi.fn(),
   render: vi.fn(),
+  user: vi.fn(),
   userGraph: vi.fn(),
   appOptions: [] as unknown[],
 }))
@@ -26,7 +27,7 @@ vi.mock('@octokit/core', () => ({
     async request(route: string, params: unknown) {
       if (route === 'POST /markdown') return github.render(params)
       expect(route).toBe('GET /user')
-      return {data: {login: 'reader', id: 12345}}
+      return {data: github.user()}
     }
   },
 }))
@@ -116,6 +117,16 @@ beforeEach(async () => {
   cookie = ''
   github.graphql.mockReset()
   github.userGraph.mockReset()
+  github.user.mockReset().mockReturnValue({
+    login: 'reader',
+    id: 12345,
+    name: 'Sam Reader',
+    bio: 'Reading and writing.',
+    blog: 'https://reader.example/',
+    avatar_url: 'https://avatars.githubusercontent.com/u/12345',
+    email: 'private@reader.example',
+    location: 'Private location',
+  })
   github.graphql.mockImplementation(async (q: string) => {
     if (q.includes('discussionCategories('))
       return {
@@ -188,13 +199,13 @@ beforeEach(async () => {
     }),
   )
 })
-async function login() {
-  const start = await worker.fetch(new Request(origin + '/auth/login?' + params), env)
+async function login(config = env) {
+  const start = await worker.fetch(new Request(origin + '/auth/login?' + params), config)
   const state = new URL(start.headers.get('location')!).searchParams.get('state')
   const callback = new Request(origin + '/auth/callback?code=ok&state=' + state, {
     headers: {cookie: start.headers.get('set-cookie')!.split(';')[0]!},
   })
-  const signed = await worker.fetch(callback, env)
+  const signed = await worker.fetch(callback, config)
   expect(signed.status).toBe(303)
   cookie = signed.headers
     .getSetCookie()
@@ -247,8 +258,18 @@ it.each([
   const viewer = () => worker.fetch(new Request(community + '/auth/viewer', {headers: {cookie: session}}), config)
   const identity = await viewer()
   expect(identity.headers.get('cache-control')).toContain('no-store')
-  expect(await identity.json()).toEqual({viewer: {id: 12345, login: 'reader'}})
+  expect(await identity.json()).toEqual({
+    viewer: {id: 12345, login: 'reader'},
+    githubProfile: {
+      name: 'Sam Reader',
+      bio: 'Reading and writing.',
+      website: 'https://reader.example/',
+      avatarUrl: 'https://avatars.githubusercontent.com/u/12345',
+      observedAt: expect.any(Number),
+    },
+  })
   expect(oauthCalls).toBe(1)
+  expect(github.user).toHaveBeenCalledTimes(1)
   expect(github.graphql).not.toHaveBeenCalled()
   expect(github.userGraph).not.toHaveBeenCalled()
   const logout = new Request(community + '/auth/logout', {
@@ -257,6 +278,26 @@ it.each([
   })
   expect((await worker.fetch(logout, config)).status).toBe(200)
   expect(await (await viewer()).json()).toEqual({viewer: null})
+})
+
+it('does not retain GitHub profile defaults for standalone Comments sessions', async () => {
+  await login()
+  const response = await worker.fetch(new Request(origin + '/auth/viewer', {headers: {cookie}}), {
+    ...env,
+    COMMUNITY_ORIGIN: origin,
+  })
+  expect(await response.json()).toEqual({viewer: {id: 12345, login: 'reader'}})
+})
+
+it('keeps absent public profile fields nullable without falling back to private account data', async () => {
+  github.user.mockReturnValueOnce({id: 12345, login: 'reader', bio: null, email: 'private@reader.example'})
+  const config = {...env, COMMUNITY_ORIGIN: origin}
+  await login(config)
+  const response = await worker.fetch(new Request(origin + '/auth/viewer', {headers: {cookie}}), config)
+  expect(await response.json()).toEqual({
+    viewer: {id: 12345, login: 'reader'},
+    githubProfile: {name: null, bio: null, website: null, avatarUrl: null, observedAt: expect.any(Number)},
+  })
 })
 
 it('allows only explicitly configured community logins, identities and local destinations', async () => {
@@ -365,17 +406,23 @@ it('creates the topic as the app in the published category and comments as the r
   expect(creates).toBe(1)
 })
 it('binds a one-use callback, encrypts credentials, refreshes, expires and signs out', async () => {
-  const callback = await login()
+  const started = Date.now()
+  const callback = await login({...env, COMMUNITY_ORIGIN: origin})
   expect((await worker.fetch(callback, env)).status).toBe(400)
   const row = await env.DB.prepare('SELECT credentials FROM sessions').first<{credentials: string}>()
   expect(row?.credentials).not.toContain('secret-access')
-  expect(await (await worker.fetch(new Request(endpoint, {headers: {cookie}}), env)).json()).toMatchObject({
-    login: 'reader',
-  })
-  expect(oauthCalls).toBe(2)
+  expect(row?.credentials).not.toContain('Sam Reader')
   const viewer = () =>
     worker.fetch(new Request(origin + '/auth/viewer', {headers: {cookie}}), {...env, COMMUNITY_ORIGIN: origin})
-  expect(await (await viewer()).json()).toEqual({viewer: {id: 12345, login: 'reader'}})
+  const beforeRefresh = await (await viewer()).json()
+  expect(beforeRefresh.githubProfile.observedAt).toBeGreaterThanOrEqual(started)
+  expect(beforeRefresh.githubProfile.observedAt).toBeLessThanOrEqual(Date.now())
+  const thread = await (await worker.fetch(new Request(endpoint, {headers: {cookie}}), env)).json()
+  expect(thread).toMatchObject({login: 'reader'})
+  expect(thread).not.toHaveProperty('githubProfile')
+  expect(oauthCalls).toBe(2)
+  expect(await (await viewer()).json()).toEqual(beforeRefresh)
+  expect(github.user).toHaveBeenCalledTimes(1)
   await env.DB.prepare('UPDATE sessions SET expires=0').run()
   expect(await (await viewer()).json()).toEqual({viewer: null})
   expect((await post({action: 'comment', body: 'hi'})).status).toBe(401)

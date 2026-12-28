@@ -9,19 +9,27 @@ import {
   XIcon,
 } from '@primer/octicons-react'
 import {LinkButton} from '@primer/react'
+import {useState} from 'react'
 import {feedUrl, postUrl} from './urls'
 import {loginUrl, type Session} from './api'
 import type {Feed, FeedEntry} from './model'
-import {Author, Like, Topic} from './shared'
+import {Author, Topic} from './shared'
+import {ForumReactions} from './ForumReactions'
 import styles from './Community.module.css'
 import garden from './garden.svg?url'
 
-function FeedRow({item, session}: {item: FeedEntry; session: Session}) {
+function FeedRow({item: initial, session}: {item: FeedEntry; session: Session}) {
+  const [item, setItem] = useState(initial)
   const discussion = item.kind === 'discussion'
   const href = discussion ? postUrl(item.id, item.title) : item.canonicalUrl
   return (
     <article className={styles.entry}>
-      <Author author={item.author} createdAt={item.createdAt} locked={discussion && item.locked} />
+      <Author
+        external={!discussion}
+        author={item.author}
+        createdAt={item.createdAt}
+        locked={discussion && item.locked}
+      />
       <h2 className={styles.title}>
         <a href={href} rel={discussion ? undefined : 'ugc noreferrer'}>
           {item.title}
@@ -38,7 +46,7 @@ function FeedRow({item, session}: {item: FeedEntry; session: Session}) {
         {item.topic && <Topic name={item.topic} />}
         {discussion ? (
           <>
-            <Like postId={item.id} item={item} locked={item.locked} session={session} />
+            <ForumReactions post={item} session={session} onChange={value => setItem({...item, ...value})} />
             <a className={styles.stat} href={href + '#comments'}>
               <CommentIcon />
               {item.commentCount} {item.commentCount === 1 ? 'comment' : 'comments'}

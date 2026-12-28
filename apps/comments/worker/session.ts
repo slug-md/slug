@@ -46,6 +46,13 @@ interface Credentials {
   refresh_token?: string
   expires: number
   githubId?: number
+  githubProfile?: {
+    name: string | null
+    bio: string | null
+    website: string | null
+    avatarUrl: string | null
+    observedAt: number
+  }
 }
 function key(env: Env) {
   const buffer = Buffer.from(env.SESSION_KEY ?? '', 'base64')
@@ -241,9 +248,22 @@ export async function callback(req: Request, env: Env) {
     redirect_uri: url.origin + '/auth/callback',
   })
   const {data: user} = await new WorkerOctokit({auth: tokens.access_token}).request('GET /user')
+  // The authenticated user response also includes private account information.
+  // Keep only the public fields needed on a shared Community origin.
+  const githubProfile =
+    url.origin === env.COMMUNITY_ORIGIN
+      ? {
+          name: typeof user.name === 'string' ? user.name : null,
+          bio: typeof user.bio === 'string' ? user.bio : null,
+          website: typeof user.blog === 'string' ? user.blog : null,
+          avatarUrl: typeof user.avatar_url === 'string' ? user.avatar_url : null,
+          observedAt: Date.now(),
+        }
+      : undefined
+  const credentials = seal(env, {...tokens, githubId: Number(user.id), githubProfile})
   const id = randomBytes(32).toString('base64url')
   await env.DB.prepare('INSERT INTO sessions(id,login,credentials,expires) VALUES (?,?,?,?)')
-    .bind(digest(id), user.login, seal(env, {...tokens, githubId: Number(user.id)}), Date.now() + 30 * day * 1000)
+    .bind(digest(id), user.login, credentials, Date.now() + 30 * day * 1000)
     .run()
   const headers = new Headers({Location: row.destination})
   headers.append('Set-Cookie', cookie(cookies.state, '', 0, 'Lax', cookies.secure))
@@ -289,10 +309,12 @@ async function loadSession(req: Request, env: Env, firstPartyOnly: boolean) {
 
 export async function communityViewer(req: Request, env: Env) {
   requireCommunityOrigin(new URL(req.url), env)
-  // Forum actions need only the signed-in identity. Never refresh a GitHub access token here.
+  // Use the snapshot from sign-in. Never refresh a GitHub access token here.
   const row = await loadSession(req, env, true)
-  const id = row && open(env, row.credentials).githubId
-  return Response.json({viewer: id && Number.isSafeInteger(id) && id > 0 ? {id, login: row.login} : null})
+  if (!row) return Response.json({viewer: null})
+  const {githubId: id, githubProfile} = open(env, row.credentials)
+  if (!id || !Number.isSafeInteger(id) || id <= 0) return Response.json({viewer: null})
+  return Response.json({viewer: {id, login: row.login}, githubProfile})
 }
 
 export async function getViewer(req: Request, env: Env, firstPartyOnly = false) {
@@ -311,7 +333,7 @@ export async function getViewer(req: Request, env: Env, firstPartyOnly = false) 
     if (!claim.meta.changes) throw new HttpError(503, 'Your session is refreshing. Try again.')
     try {
       const refreshed = await exchange(env, {grant_type: 'refresh_token', refresh_token: tokens.refresh_token})
-      tokens = {...refreshed, githubId: tokens.githubId}
+      tokens = {...refreshed, githubId: tokens.githubId, githubProfile: tokens.githubProfile}
       await env.DB.prepare('UPDATE sessions SET credentials=?,refresh_lock=0 WHERE id=? AND refresh_lock=?')
         .bind(seal(env, tokens), id, lease)
         .run()

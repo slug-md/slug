@@ -1,0 +1,24 @@
+{
+  "name": "@slug/comment-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./CommentCard": "./CommentCard.tsx",
+    "./ComposerTabs": "./ComposerTabs.tsx",
+    "./Reactions": "./Reactions.tsx"
+  },
+  "dependencies": {
+    "@slug/contract": "workspace:*",
+    "@primer/octicons-react": "^19.43.0",
+    "clsx": "^2.1.1"
+  },
+  "peerDependencies": {
+    "@primer/react": "^38.48.0",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "latest",
+    "react-dom": "latest"
+  }
+}

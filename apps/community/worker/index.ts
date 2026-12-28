@@ -1,8 +1,9 @@
 import type {D1Database} from '@cloudflare/workers-types'
-import {HttpError, type Viewer} from '../src/model'
+import {HttpError, type GitHubProfile, type Viewer} from '../src/model'
 import vinext from 'vinext/server/pages-router-entry'
 import {forum} from './forum'
 import {rendering} from './render'
+import {githubAvatarUrl, saveProfile, syncGithubProfile} from './profiles'
 import {syndication} from './syndication'
 
 type Service = {fetch(request: Request): Promise<Response>}
@@ -26,13 +27,15 @@ async function identity(request: Request, env: Env, name: string) {
     new Request(new URL('/auth/viewer', request.url), {headers: {cookie}, redirect: 'manual'}),
   )
   if (!response.ok) throw new HttpError(503, 'Sign-in is unavailable. Please try again later.')
-  const {viewer} = (await response.json()) as {viewer: Viewer | null}
+  const {viewer, githubProfile} = (await response.json()) as {viewer: Viewer | null; githubProfile?: GitHubProfile}
   if (
     viewer !== null &&
     (!Number.isSafeInteger(viewer?.id) || viewer.id <= 0 || typeof viewer.login !== 'string' || !viewer.login.trim())
   )
     throw new HttpError(503, 'Could not verify your account.')
-  return viewer ? {id: viewer.id, login: viewer.login} : null
+  if (!viewer) return null
+  const avatarUrl = githubAvatarUrl(githubProfile?.avatarUrl)
+  return {viewer: {id: viewer.id, login: viewer.login, ...(avatarUrl && {avatarUrl})}, githubProfile}
 }
 
 async function readBody(request: Request): Promise<Record<string, unknown>> {
@@ -99,7 +102,9 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
     if (path === '/robots.txt')
       return new Response(head ? null : 'User-agent: *\nAllow: /\nSitemap: ' + url.origin + '/sitemap.xml\n')
 
-    const viewer = await identity(request, env, demoCookie ?? (url.protocol === 'https:' ? '__Host-slug' : 'slug'))
+    const account = await identity(request, env, demoCookie ?? (url.protocol === 'https:' ? '__Host-slug' : 'slug'))
+    const viewer = account?.viewer ?? null
+    const github = account?.githubProfile
     if (write && !viewer) throw new HttpError(401, 'Sign in to participate.')
     const moderators = (env.MODERATOR_IDS ?? '')
       .split(',')
@@ -110,7 +115,24 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
     if (api) {
       if (!write && path === '/api/viewer') return json(session)
       const data = write ? await readBody(request) : null
-      const result = await forum(env.DB, url, viewer, data, moderators)
+      const result =
+        path === '/api/profile' && data && viewer
+          ? await saveProfile(env.DB, viewer, data, github)
+          : await forum(env.DB, url, viewer, data, moderators)
+      // Update defaults only after a successful contribution or profile change.
+      // A failed cache write must not invite a duplicate submission.
+      if (
+        data &&
+        viewer &&
+        github &&
+        (path === '/api/profile' || path === '/api/posts' || data.action === 'comment' || data.action === 'edit')
+      ) {
+        try {
+          await syncGithubProfile(env.DB, viewer, github)
+        } catch (error) {
+          console.error('Could not cache GitHub profile', error instanceof Error ? error.name : 'unknown')
+        }
+      }
       return json(write ? result : {...result, ...session})
     }
 
@@ -118,7 +140,7 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
     const nonce = btoa(crypto.randomUUID())
     const policy = `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`
     const page = new Request(url, {headers: {'Content-Security-Policy': policy}})
-    const html = await rendering.run({db: env.DB, url, session}, () => vinext.fetch(page, {ASSETS: env.ASSETS}))
+    const html = await rendering.run({db: env.DB, url, session, github}, () => vinext.fetch(page, {ASSETS: env.ASSETS}))
     const response = new Response(head ? null : html.body, html)
     response.headers.set('Cache-Control', 'private, no-store')
     response.headers.set('Referrer-Policy', 'no-referrer')

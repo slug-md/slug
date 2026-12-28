@@ -43,7 +43,17 @@ INSERT OR IGNORE INTO forum_comments (id, post_id, author_id, author_login, crea
 SELECT printf('f44b9d30-a3c3-4ded-a173-%012d', n), printf('ac120f3e-43ca-446d-964c-%012d', post),
        author, login, (unixepoch() - 60 * minutes_ago) * 1000, body FROM replies;
 
-WITH likes(post, voter) AS (VALUES
+-- A few conversations have follow-ups. Preserve any subsequent edits.
+WITH pairs(child, parent) AS (VALUES (3,2), (6,5), (8,7))
+UPDATE forum_comments
+SET parent_id = printf('f44b9d30-a3c3-4ded-a173-%012d', pairs.parent)
+FROM pairs WHERE id = printf('f44b9d30-a3c3-4ded-a173-%012d', pairs.child);
+
+INSERT OR IGNORE INTO forum_profiles (author_id, author_login, bio, updated_at)
+VALUES (101, 'ivyink', 'I write about tiny tools, unfinished drafts and the habits that help me publish.', 1),
+       (106, 'nighttype', 'Exploring typography and the small details of reading on screens.', 1);
+
+WITH hearts(post, voter) AS (VALUES
   (1,102),(1,103),(1,104),(1,106),(1,107),(1,109),(1,110),
   (2,101),(2,108),(2,109),
   (3,101),(3,102),(3,104),(3,105),(3,106),(3,107),(3,108),(3,110),(3,111),
@@ -52,13 +62,31 @@ WITH likes(post, voter) AS (VALUES
   (7,101),(7,102),(7,104),(7,108),(7,109),(7,111),
   (8,105),(8,110)
 )
-INSERT OR IGNORE INTO post_likes (post_id, user_id)
-SELECT printf('ac120f3e-43ca-446d-964c-%012d', post), voter FROM likes;
+INSERT OR IGNORE INTO post_engagement (post_id, content, user_id)
+SELECT printf('ac120f3e-43ca-446d-964c-%012d', post), 'HEART', voter FROM hearts;
 
-WITH likes(reply, voter) AS (VALUES
+WITH hearts(reply, voter) AS (VALUES
   (1,101),(1,103),(1,105),(1,110),(2,101),(2,104),(4,108),
   (5,102),(5,104),(5,109),(7,103),(8,104),(8,110),(9,103),
   (10,104),(10,106),(11,104),(12,105),(13,106),(14,107),(14,109),(15,108)
 )
-INSERT OR IGNORE INTO comment_likes (comment_id, user_id)
-SELECT printf('f44b9d30-a3c3-4ded-a173-%012d', reply), voter FROM likes;
+INSERT OR IGNORE INTO comment_engagement (comment_id, content, user_id)
+SELECT printf('f44b9d30-a3c3-4ded-a173-%012d', reply), 'HEART', voter FROM hearts;
+
+WITH activity(post, content, voter) AS (VALUES
+  (1,'UPVOTE',102),(1,'UPVOTE',109),(1,'ROCKET',104),(1,'ROCKET',108),
+  (2,'UPVOTE',101),(2,'THUMBS_UP',109),
+  (3,'UPVOTE',102),(3,'UPVOTE',104),(3,'UPVOTE',111),(3,'HOORAY',105),
+  (4,'UPVOTE',107),(5,'EYES',101),(6,'UPVOTE',108),
+  (7,'UPVOTE',101),(7,'LAUGH',104),(8,'UPVOTE',110)
+)
+INSERT OR IGNORE INTO post_engagement (post_id, content, user_id)
+SELECT printf('ac120f3e-43ca-446d-964c-%012d', post), content, voter FROM activity;
+
+WITH activity(reply, content, voter) AS (VALUES
+  (1,'UPVOTE',101),(1,'UPVOTE',110),(1,'LAUGH',102),
+  (2,'UPVOTE',101),(3,'LAUGH',106),(5,'UPVOTE',102),(8,'HOORAY',104),
+  (10,'UPVOTE',104),(12,'UPVOTE',105),(14,'LAUGH',107)
+)
+INSERT OR IGNORE INTO comment_engagement (comment_id, content, user_id)
+SELECT printf('f44b9d30-a3c3-4ded-a173-%012d', reply), content, voter FROM activity;

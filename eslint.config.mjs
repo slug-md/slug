@@ -30,7 +30,7 @@ export default defineConfig([
     rules: {
       // Community uses document navigation. /_next on the shared host belongs to Comments.
       '@next/next/no-html-link-for-pages': 'off',
-      // Both illustrations are inline SVG data URLs from Vite.
+      // Community serves inline illustrations and GitHub avatars without an image optimizer.
       '@next/next/no-img-element': 'off',
     },
   },

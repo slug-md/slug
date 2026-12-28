@@ -1,9 +1,8 @@
 import {CommentLanguage, localizedQuery, useCommentMessages} from './i18n'
-import {type FormEvent, useContext, useEffect, useId, useRef, useState} from 'react'
-import {flushSync} from 'react-dom'
-import {Button, LinkButton, Textarea} from '@primer/react'
+import {type FormEvent, useContext, useState} from 'react'
+import {Button, LinkButton} from '@primer/react'
+import {ComposerTabs} from '@slug/comment-ui/ComposerTabs'
 import {MarkGithubIcon, MarkdownIcon, SignOutIcon} from '@primer/octicons-react'
-import clsx from 'clsx'
 import {SafeHtml} from './SafeHtml'
 import {request} from './api'
 import type {Comment, Entry} from './types'
@@ -50,18 +49,11 @@ export function Composer({
   const messages = useCommentMessages()
   const language = useContext(CommentLanguage)
   const [body, setBody] = useState('')
-  const [activeTab, setActiveTab] = useState<'write' | 'preview'>('write')
+  const [previewing, setPreviewing] = useState(false)
   const [previewHtml, setPreviewHtml] = useState('')
   const [previewLoading, setPreviewLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-
-  const editorRef = useRef<HTMLTextAreaElement>(null)
-  const writeTabRef = useRef<HTMLButtonElement>(null)
-  const previewTabRef = useRef<HTMLButtonElement>(null)
-  const baseId = useId()
-  const writeTabId = `${baseId}-write-tab`
-  const previewTabId = `${baseId}-preview-tab`
 
   const isReply = Boolean(target)
   const isAuthenticated = isReply || Boolean(login)
@@ -69,17 +61,9 @@ export function Composer({
   const label = isReply ? messages.writeReply : messages.writeComment
   const placeholder = locked ? messages.locked : !isAuthenticated ? messages.signInHint : label + '...'
 
-  useEffect(() => {
-    if (!isReply) return
-    if (editorRef.current && !editorRef.current.closest('[hidden]')) {
-      editorRef.current.focus()
-    } else {
-      previewTabRef.current?.focus()
-    }
-  }, [isReply])
-
-  async function selectPreview() {
-    setActiveTab('preview')
+  async function selectPreview(show: boolean) {
+    setPreviewing(show)
+    if (!show) return
     if (!body.trim() || !canWrite) {
       setPreviewHtml('')
       setPreviewLoading(false)
@@ -100,15 +84,6 @@ export function Composer({
     }
   }
 
-  function selectWrite() {
-    flushSync(() => {
-      setActiveTab('write')
-    })
-    if (canWrite) {
-      editorRef.current?.focus()
-    }
-  }
-
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (!canWrite || busy || !body.trim()) return
@@ -123,7 +98,7 @@ export function Composer({
       })
       setBody('')
       setPreviewHtml('')
-      setActiveTab('write')
+      setPreviewing(false)
       await onPosted(result.comment)
     } catch (e) {
       const msg = (e as Error).message
@@ -134,107 +109,45 @@ export function Composer({
     }
   }
 
-  function handleTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
-    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      event.preventDefault()
-      const next = event.currentTarget === writeTabRef.current ? previewTabRef.current : writeTabRef.current
-      next?.focus()
-    } else if (event.key === 'Home') {
-      event.preventDefault()
-      writeTabRef.current?.focus()
-    } else if (event.key === 'End') {
-      event.preventDefault()
-      previewTabRef.current?.focus()
-    }
-  }
-
   const displayedError = error || authError
 
   return (
     <form onSubmit={e => void handleSubmit(e)}>
-      <div className={styles.tabs}>
-        <div className={styles.tabNav}>
-          <div role="tablist" aria-label={label} className={styles.tabList}>
-            <button
-              ref={writeTabRef}
-              id={writeTabId}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'write'}
-              tabIndex={activeTab === 'write' ? 0 : -1}
-              disabled={busy}
-              className={styles.tab}
-              onClick={selectWrite}
-              onKeyDown={handleTabKeyDown}
-            >
-              {messages.write}
-            </button>
-            <button
-              ref={previewTabRef}
-              id={previewTabId}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'preview'}
-              tabIndex={activeTab === 'preview' ? 0 : -1}
-              disabled={busy}
-              className={styles.tab}
-              onClick={() => void selectPreview()}
-              onKeyDown={handleTabKeyDown}
-            >
-              {messages.preview}
-            </button>
-          </div>
-        </div>
-
-        <div role="tabpanel" aria-labelledby={writeTabId} hidden={activeTab !== 'write'}>
-          <div className={styles.tabPanelInner}>
-            <Textarea
-              ref={editorRef}
-              block
-              rows={4}
-              aria-label={label}
-              placeholder={placeholder}
-              value={body}
-              disabled={!canWrite || busy}
-              resize={canWrite ? 'vertical' : 'none'}
-              className={styles.textarea}
-              onChange={event => setBody(event.target.value)}
-            />
-            <div className={styles.hints}>
-              <LinkButton
-                href={MARKDOWN_DOCS_URL}
-                target="_blank"
-                rel="noreferrer"
-                variant="invisible"
-                size="small"
-                leadingVisual={MarkdownIcon}
-                className={styles.hintLink}
-              >
-                {messages.markdown}
-              </LinkButton>
-            </div>
-          </div>
-        </div>
-
-        <div
-          role="tabpanel"
-          aria-labelledby={previewTabId}
-          hidden={activeTab !== 'preview'}
-          tabIndex={activeTab === 'preview' ? 0 : undefined}
-        >
-          <div className={styles.tabPanelInner}>
-            <div className={clsx(styles.preview, 'markdown-body')}>
-              {previewLoading ? (
-                <p className={styles.previewPlaceholder}>{messages.rendering}</p>
-              ) : previewHtml ? (
-                <SafeHtml html={previewHtml} className="markdown-body" />
-              ) : (
-                <p className={styles.previewPlaceholder}>{messages.emptyPreview}</p>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
+      <ComposerTabs
+        label={label}
+        writeLabel={messages.write}
+        previewLabel={messages.preview}
+        value={body}
+        onChange={setBody}
+        placeholder={placeholder}
+        disabled={busy}
+        canWrite={canWrite}
+        focusOnMount={isReply}
+        previewing={previewing}
+        onPreviewChange={selectPreview}
+        hint={
+          <LinkButton
+            href={MARKDOWN_DOCS_URL}
+            target="_blank"
+            rel="noreferrer"
+            variant="invisible"
+            size="small"
+            leadingVisual={MarkdownIcon}
+            className={styles.hintLink}
+          >
+            {messages.markdown}
+          </LinkButton>
+        }
+        preview={
+          previewLoading ? (
+            <p className={styles.previewPlaceholder}>{messages.rendering}</p>
+          ) : previewHtml ? (
+            <SafeHtml html={previewHtml} className="markdown-body" />
+          ) : (
+            <p className={styles.previewPlaceholder}>{messages.emptyPreview}</p>
+          )
+        }
+      />
 
       <div className={styles.formActions}>
         {displayedError && (

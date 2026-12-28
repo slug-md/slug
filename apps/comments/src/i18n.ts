@@ -1,4 +1,5 @@
 import {createContext, useContext} from 'react'
+import {reactionMessages} from '@slug/comment-ui/Reactions'
 import type {InterfaceLanguage} from '@slug/contract'
 
 export const CommentLanguage = createContext<InterfaceLanguage>('en')
@@ -38,9 +39,7 @@ const en = {
   deletedReply: 'This reply was deleted.',
   minimized: 'This comment has been minimized on GitHub.',
   edited: 'edited',
-  upvote: 'Upvote',
-  addReaction: 'Add reaction',
-  pickReaction: 'Pick a reaction',
+  ...reactionMessages,
   blocked: 'Your browser blocked the embedded session. Use your signed-in session or continue on the thread page.',
   allowTabs: 'Allow new tabs for sign-in or continue on the thread page.',
   badges: {
@@ -51,7 +50,6 @@ const en = {
     FIRST_TIME_CONTRIBUTOR: 'First-time contributor',
     FIRST_TIMER: 'First timer',
   },
-  reactions: {LAUGH: 'Laugh', HOORAY: 'Hooray', CONFUSED: 'Confused', HEART: 'Heart', ROCKET: 'Rocket', EYES: 'Eyes'},
   comments: (n: number) => (n === 1 ? `${n} comment` : `${n} comments`),
   replies: (n: number) => (n === 1 ? `${n} reply` : `${n} replies`),
   previous: (n: number) => (n === 1 ? `Show ${n} previous reply` : `Show ${n} previous replies`),

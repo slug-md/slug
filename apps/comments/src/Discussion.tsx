@@ -5,7 +5,7 @@ import type {CommentInputPosition} from '@slug/contract'
 import {Composer} from './Composer'
 import {CommentCard} from './CommentCard'
 import {LoadMore} from './LoadMore'
-import {Reactions} from './Reactions'
+import {Reactions} from '@slug/comment-ui/Reactions'
 import {signInInTab} from './embedLogin'
 import {CommentLanguage, commentMessages, localizedQuery} from './i18n'
 import {useEmbed} from './useEmbed'
@@ -513,6 +513,7 @@ function Thread({language, metadata, postMetadata, postError}: ReturnType<typeof
         <>
           <div className={styles.discussionReactions}>
             <Reactions
+              messages={messages}
               upvoteCount={thread?.upvoteCount ?? 0}
               viewerHasUpvoted={thread?.viewerHasUpvoted ?? false}
               canUpvote={canUpvoteThread}

@@ -1,5 +1,6 @@
 import Head from 'next/head'
-import type {Thread} from './model'
+import type {Thread, Viewer} from './model'
+import {profileUrl, commentUrl, postUrl} from './urls'
 
 interface Props {
   title: string
@@ -32,10 +33,13 @@ export function Metadata({title, description, canonical, noindex, thread}: Props
 }
 
 function structuredData({post, comments}: Thread, url?: string) {
-  function content(item: {author: {login: string}; createdAt: number; body: string}) {
+  const origin = url && new URL(url).origin
+  const base = (origin ?? '') + postUrl(post.id, post.title)
+  function content(item: {author: Viewer; createdAt: number; editedAt: number | null; body: string}) {
     return {
-      author: {'@type': 'Person', name: item.author.login},
+      author: {'@type': 'Person', name: item.author.login, url: (origin ?? '') + profileUrl(item.author)},
       datePublished: new Date(item.createdAt).toISOString(),
+      dateModified: item.editedAt == null ? undefined : new Date(item.editedAt).toISOString(),
       text: item.body,
     }
   }
@@ -46,7 +50,12 @@ function structuredData({post, comments}: Thread, url?: string) {
     headline: post.title,
     ...content(post),
     commentCount: post.commentCount,
-    comment: comments.map(reply => ({'@type': 'Comment', ...content(reply)})),
+    comment: comments.map(reply => ({
+      '@type': 'Comment',
+      url: commentUrl(base, reply.id),
+      parentItem: reply.parent ? {'@type': 'Comment', url: commentUrl(base, reply.parent.id)} : undefined,
+      ...content(reply),
+    })),
   }
   // Never let a user-supplied closing tag terminate the JSON script.
   return JSON.stringify(data).replaceAll('<', '\\u003c')

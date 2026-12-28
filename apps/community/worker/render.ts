@@ -2,13 +2,14 @@ import {AsyncLocalStorage} from 'node:async_hooks'
 import type {D1Database} from '@cloudflare/workers-types'
 import type {GetServerSidePropsContext} from 'next'
 import type {Session} from '../src/api'
-import {HttpError} from '../src/model'
-import {feedUrl, postUrl} from '../src/urls'
+import {HttpError, type GitHubProfile} from '../src/model'
+import {feedUrl, postUrl, profileUrl} from '../src/urls'
 import {feed, thread, uuid} from './forum'
+import {profile} from './profiles'
 
 // Pages Router loaders run inside the enclosing Worker request. Bindings
 // and credentials must never become part of the serialized page props.
-export const rendering = new AsyncLocalStorage<{db: D1Database; url: URL; session: Session}>()
+export const rendering = new AsyncLocalStorage<{db: D1Database; url: URL; session: Session; github?: GitHubProfile}>()
 
 function context() {
   const request = rendering.getStore()
@@ -62,10 +63,27 @@ export async function discussion(ctx: GetServerSidePropsContext, id = String(ctx
   const cursor = url.searchParams.get('cursor')
   try {
     if (!uuid.test(id)) throw new HttpError(404, 'Discussion not found.')
-    const data = await thread(db, id, session.viewer, cursor)
+    const focus = url.searchParams.get('comment')
+    const data = await thread(db, id, session.viewer, cursor, focus)
     const path = postUrl(id, data.post.title)
     const destination = path + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '')
-    if (path !== url.pathname) return redirect(destination)
+    if (path !== url.pathname) return redirect(focus ? path + '?comment=' + encodeURIComponent(focus) : destination)
+    return {props: {session, data, canonical: url.origin + destination, archive: !!cursor || !!focus, now: Date.now()}}
+  } catch (error) {
+    return pageError(ctx, error)
+  }
+}
+
+export async function member(ctx: GetServerSidePropsContext) {
+  const {db, url, session, github} = context()
+  const cursor = url.searchParams.get('cursor')
+  const id = Number(ctx.params?.id)
+  try {
+    if (!Number.isSafeInteger(id) || id <= 0 || String(id) !== ctx.params?.id)
+      throw new HttpError(404, 'Profile not found.')
+    const data = await profile(db, id, session.viewer, cursor, github)
+    const destination = profileUrl(data.author, cursor)
+    if (url.pathname !== profileUrl(data.author)) return redirect(destination)
     return {props: {session, data, canonical: url.origin + destination, archive: !!cursor, now: Date.now()}}
   } catch (error) {
     return pageError(ctx, error)

@@ -429,7 +429,7 @@ When `upload` is enabled (the default), the action resolves the site's base URL 
 
 1. **Static generator — nearly complete.** Finish and validate the publishing flow from a user's Markdown repository through GitHub Actions to Pages.
 2. **Optional comments — implemented.** Enable the hosted widget to read GitHub Discussions, post Markdown comments and replies, or react from an article. Readers can use the same server-side login on the hosted thread if their browser blocks the iframe session. See the [blog setup, Worker deployment and smoke test](apps/comments/README.md).
-3. **Community forum — first version.** [Slug Community](apps/community/README.md) uses Vinext to render the feed, topics and discussions on Cloudflare Workers from D1. Readers can browse without JavaScript, sign in with GitHub, write Markdown posts and comments, and like contributions. A blog is optional.
+3. **Community forum — first version.** [Slug Community](apps/community/README.md) uses Vinext to render the feed, topics and discussions on Cloudflare Workers from D1. Readers can browse without JavaScript, sign in with GitHub, edit their profiles, write Markdown posts and replies, upvote discussions and top-level comments, and react with emoji. A blog is optional.
 4. **Blog aggregation — planned.** The community feed can display article metadata alongside discussions. Opt-in submissions during Pages deployment and access to the original blog comment threads from the feed are future work.
 
 The implementation includes [the generator](apps/blog), [the comments service](apps/comments), [the community](apps/community) and [the shared article and embed contract](packages/contract). See [AGENTS.md](AGENTS.md) for contributor guidance and checks.

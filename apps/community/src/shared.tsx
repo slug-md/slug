@@ -1,9 +1,9 @@
-import {ArrowLeftIcon, HeartFillIcon, HeartIcon, LockIcon, MarkGithubIcon, PersonIcon} from '@primer/octicons-react'
+import {ArrowLeftIcon, LockIcon, MarkGithubIcon, PersonIcon} from '@primer/octicons-react'
 import {LinkButton} from '@primer/react'
 import {createContext, useContext, useState, useSyncExternalStore} from 'react'
 import type {Viewer} from './model'
-import {feedUrl} from './urls'
-import {endpoint, loginUrl, request, type Session} from './api'
+import {feedUrl, profileUrl} from './urls'
+import {loginUrl} from './api'
 import styles from './Community.module.css'
 
 const subscribe = () => () => {}
@@ -33,14 +33,17 @@ export function SignIn({demo, post, create}: {demo: boolean; post?: string; crea
   )
 }
 
-// A small pixel identicon keeps fixture users and deleted GitHub profiles
-// readable without a separate network request for every author.
-function Avatar({id}: {id: number}) {
+// Old sessions, demo accounts and unavailable images keep the identicon.
+export function Avatar({id, src, size}: {id: number; src?: string | null; size?: number}) {
+  const [failed, setFailed] = useState<string>()
+  const dimensions = {width: size, height: size, className: size ? styles.commentAvatar : styles.avatar}
+  if (src && src !== failed)
+    return <img {...dimensions} src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(src)} />
   const seed = Math.imul(id, 0x9e3779b1) >>> 0
   const hue = seed % 360
   const accent = 'hsl(' + hue + ' 48% 37%)'
   return (
-    <svg aria-hidden="true" className={styles.avatar} viewBox="0 0 9 9" shapeRendering="crispEdges">
+    <svg aria-hidden="true" {...dimensions} viewBox="0 0 9 9" shapeRendering="crispEdges">
       <rect width="9" height="9" fill={'hsl(' + hue + ' 65% 88%)'} />
       {[1, 2, 3, 4, 5].map(y =>
         [0, 1, 2].map(
@@ -70,20 +73,46 @@ function timestamp(time: number, now: number) {
   return new Date(time).toLocaleDateString('en-US', {timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric'})
 }
 
-export function Author({author, createdAt, locked}: {author: Viewer; createdAt?: number; locked?: boolean}) {
+export function Timestamp({time}: {time: number}) {
   const now = useContext(RenderTime)
   return (
-    <span className={styles.author}>
-      <Avatar id={author.id} />
+    <time dateTime={new Date(time).toISOString()} title={new Date(time).toUTCString()}>
+      {timestamp(time, now)}
+    </time>
+  )
+}
+
+interface AuthorProps {
+  author: Viewer
+  createdAt?: number
+  editedAt?: number | null
+  locked?: boolean
+  external?: boolean
+}
+
+export function Author({author, createdAt, editedAt, locked, external}: AuthorProps) {
+  const identity = (
+    <>
+      <Avatar id={author.id} src={author.avatarUrl} />
       <strong>{author.login}</strong>
+    </>
+  )
+  return (
+    <span className={styles.author}>
+      {external ? (
+        identity
+      ) : (
+        <a className={styles.identity} href={profileUrl(author)}>
+          {identity}
+        </a>
+      )}
       {createdAt !== undefined && (
         <>
           <span aria-hidden="true">·</span>
-          <time dateTime={new Date(createdAt).toISOString()} title={new Date(createdAt).toUTCString()}>
-            {timestamp(createdAt, now)}
-          </time>
+          <Timestamp time={createdAt} />
         </>
       )}
+      {editedAt != null && <span title={new Date(editedAt).toUTCString()}>edited</span>}
       {locked && (
         <span className={styles.stat}>
           <LockIcon size={14} />
@@ -99,66 +128,5 @@ export function Topic({name}: {name: string}) {
     <a className={styles.topic} href={feedUrl({topic: name})}>
       {name}
     </a>
-  )
-}
-
-interface LikeProps {
-  postId: string
-  commentId?: string
-  locked: boolean
-  session: Session
-  item: {liked: boolean; likeCount: number}
-}
-
-export function Like({postId, commentId, locked, session, item}: LikeProps) {
-  const ready = useHydrated()
-  const [liked, setLiked] = useState(item.liked)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const count = item.likeCount + Number(liked) - Number(item.liked)
-  const label = (liked ? 'Unlike' : 'Like') + (commentId ? ' comment' : ' post')
-  async function toggle() {
-    setError('')
-    setSaving(true)
-    try {
-      await request(endpoint(postId), {action: 'like', commentId, liked: !liked})
-      setLiked(!liked)
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setSaving(false)
-    }
-  }
-  const content = (
-    <>
-      {liked ? <HeartFillIcon /> : <HeartIcon />} {count}
-    </>
-  )
-  if (locked)
-    return (
-      <span aria-label={count + ' likes'} className={styles.stat}>
-        {content}
-      </span>
-    )
-  if (!session.viewer)
-    return (
-      <a className={styles.stat} href={loginUrl(postId)} aria-label={'Sign in to like, ' + count + ' likes'}>
-        {content}
-      </a>
-    )
-  return (
-    <>
-      <button
-        className={styles.stat}
-        type="button"
-        disabled={!ready || saving}
-        onClick={toggle}
-        aria-pressed={liked}
-        aria-label={label + ', ' + count + ' likes'}
-      >
-        {content}
-      </button>
-      {error && <span role="alert">{error}</span>}
-    </>
   )
 }

@@ -9,6 +9,8 @@
     "deploy": "pnpm build && wrangler deploy -c dist/server/wrangler.json"
   },
   "dependencies": {
+    "@slug/comment-ui": "workspace:*",
+    "@slug/contract": "workspace:*",
     "@primer/octicons-react": "^19.43.0",
     "@primer/primitives": "^11.10.0",
     "@primer/react": "^38.48.0",

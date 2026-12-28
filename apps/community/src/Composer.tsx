@@ -1,41 +1,68 @@
 import {Button, TextInput, Textarea} from '@primer/react'
 import {MarkdownIcon} from '@primer/octicons-react'
-import {useState, type FormEvent} from 'react'
-import {postUrl} from './urls'
-import {request} from './api'
-import type {Reply} from './model'
+import {ComposerTabs} from '@slug/comment-ui/ComposerTabs'
+import {useEffect, useId, useRef, useState, type FormEvent} from 'react'
+import type {Reply, Thread} from './model'
 import {Markdown} from './Markdown'
 import {useHydrated} from './shared'
 import styles from './Community.module.css'
 
-interface Props {
-  url: string
-  onComment?: (comment: Reply) => void
+export interface Draft {
+  title: string
+  topic: string
+  body: string
 }
 
-export function Composer({url, onComment}: Props) {
+type Props = {
+  url: string
+  onSubmit: (draft: Draft) => Promise<void>
+  onCancel?: () => void
+} & ({kind: 'post'; original?: Thread['post']} | {kind: 'comment'; original?: Reply} | {kind: 'reply'; login: string})
+
+function labels(props: Props) {
+  if (props.kind === 'reply') return {action: 'Reply to @' + props.login, submitLabel: 'Post reply'}
+  if (props.original) return {action: props.kind === 'post' ? 'Edit post' : 'Edit comment', submitLabel: 'Save changes'}
+  return props.kind === 'post'
+    ? {action: 'New post', submitLabel: 'Publish post'}
+    : {action: 'Add a comment', submitLabel: 'Comment'}
+}
+
+export function Composer(props: Props) {
   const ready = useHydrated()
-  const comment = !!onComment
+  const id = useId()
+  const form = useRef<HTMLFormElement>(null)
+  const post = props.kind === 'post'
+  const original = props.kind === 'reply' ? undefined : props.original
   const [preview, setPreview] = useState(false)
-  const [body, setBody] = useState('')
+  const [body, setBody] = useState(original?.body ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const {action, submitLabel} = labels(props)
+  const inline = !!props.onCancel
+  const rendered = body.trim() ? <Markdown text={body} /> : <p>Nothing to preview yet.</p>
+
+  useEffect(() => {
+    if (inline) form.current?.querySelector<HTMLElement>('input, textarea')?.focus()
+  }, [inline])
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy) return
+    if (!ready || busy) return
     const fields = new FormData(event.currentTarget)
     setError('')
     setBusy(true)
     try {
-      if (!onComment) {
-        const {id} = await request<{id: string}>(url, {title: fields.get('title'), topic: fields.get('topic'), body})
-        location.replace(postUrl(id, String(fields.get('title'))))
-        return
+      await props.onSubmit({
+        title: String(fields.get('title') ?? '').trim(),
+        topic: String(fields.get('topic') ?? '')
+          .trim()
+          .toLowerCase(),
+        body: body.trim(),
+      })
+      if (!inline && !post) {
+        setPreview(false)
+        setBody('')
       }
-      const result = await request<Reply>(url, {action: 'comment', body})
-      setPreview(false)
-      setBody('')
-      onComment(result)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -43,23 +70,18 @@ export function Composer({url, onComment}: Props) {
     }
   }
   return (
-    <form
-      className={styles.composer}
-      method="post"
-      action={url}
-      aria-label={comment ? 'Add a comment' : 'New post'}
-      onSubmit={submit}
-    >
-      {!comment && (
+    <form ref={form} className={styles.composer} method="post" action={props.url} aria-label={action} onSubmit={submit}>
+      {props.kind === 'post' ? (
         <>
           <div>
-            <label className={styles.label} htmlFor="title">
+            <label className={styles.label} htmlFor={id + '-title'}>
               Title *
             </label>
             <TextInput
-              id="title"
+              id={id + '-title'}
               name="title"
-              disabled={!ready}
+              defaultValue={props.original?.title}
+              disabled={!ready || busy}
               block
               required
               maxLength={160}
@@ -67,72 +89,101 @@ export function Composer({url, onComment}: Props) {
             />
           </div>
           <div>
-            <label className={styles.label} htmlFor="topic">
+            <label className={styles.label} htmlFor={id + '-topic'}>
               Topic <span>(optional)</span>
             </label>
             <TextInput
-              id="topic"
+              id={id + '-topic'}
               name="topic"
-              disabled={!ready}
+              defaultValue={props.original?.topic ?? ''}
+              disabled={!ready || busy}
               block
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
-              aria-describedby="topic-hint"
+              aria-describedby={id + '-topic-hint'}
               maxLength={30}
               pattern="[a-zA-Z0-9\-]{1,30}"
               placeholder="e.g. show-and-tell"
             />
-            <p className={styles.hint} id="topic-hint">
+            <p className={styles.hint} id={id + '-topic-hint'}>
               Use letters, numbers and hyphens, up to 30 characters.
             </p>
           </div>
+          <div>
+            <div className={styles.row}>
+              <label className={styles.label} htmlFor={id + '-body'}>
+                Post *
+              </label>
+              <Button
+                type="button"
+                size="small"
+                disabled={!ready || busy}
+                aria-pressed={preview}
+                onClick={() => setPreview(!preview)}
+              >
+                {preview ? 'Write' : 'Preview'}
+              </Button>
+            </div>
+            <div className={styles.editor} hidden={preview}>
+              <Textarea
+                block
+                id={id + '-body'}
+                name="body"
+                disabled={!ready || busy}
+                rows={13}
+                maxLength={32000}
+                required={!preview}
+                value={body}
+                onChange={event => setBody(event.currentTarget.value)}
+                placeholder="Write your post in Markdown…"
+                aria-describedby={id + '-body-hint'}
+              />
+            </div>
+            {preview && <div className={styles.preview}>{rendered}</div>}
+            <p id={id + '-body-hint'} className={styles.hint}>
+              <MarkdownIcon /> Markdown supported
+            </p>
+          </div>
         </>
-      )}
-      <div>
-        <div className={styles.row}>
-          <label className={styles.label} htmlFor="body">
-            {comment ? 'Add a comment' : 'Post'} *
+      ) : (
+        <div>
+          <label className={styles.label} htmlFor={id + '-body'}>
+            {action} *
           </label>
-          <Button
-            type="button"
-            size="small"
-            disabled={!ready}
-            aria-pressed={preview}
-            onClick={() => setPreview(!preview)}
-          >
-            {preview ? 'Write' : 'Preview'}
-          </Button>
-        </div>
-        <div className={styles.editor} hidden={preview}>
-          <Textarea
-            block
-            id="body"
-            name="body"
-            disabled={!ready}
-            rows={comment ? 5 : 13}
-            maxLength={comment ? 8000 : 32000}
-            required={!preview}
+          <ComposerTabs
+            id={id + '-body'}
+            label={action}
+            writeLabel="Write"
+            previewLabel="Preview"
             value={body}
-            onChange={event => setBody(event.currentTarget.value)}
-            placeholder={comment ? 'Join the conversation…' : 'Write your post in Markdown…'}
-            aria-describedby="body-hint"
+            onChange={setBody}
+            placeholder="Join the conversation…"
+            disabled={!ready || busy}
+            maxLength={8000}
+            required
+            previewing={preview}
+            onPreviewChange={setPreview}
+            preview={rendered}
+            hint={
+              <>
+                <MarkdownIcon /> Markdown supported
+              </>
+            }
           />
         </div>
-        {preview && (
-          <div className={styles.preview}>
-            {body.trim() ? <Markdown text={body} /> : <p>Nothing to preview yet.</p>}
-          </div>
-        )}
-        <p id="body-hint" className={styles.hint}>
-          <MarkdownIcon /> Markdown supported
-        </p>
-      </div>
+      )}
       {error && <p role="alert">{error}</p>}
       <div className={styles.submit}>
-        {!comment && <a href="/">Cancel</a>}
+        {props.onCancel ? (
+          <Button type="button" disabled={busy} onClick={props.onCancel}>
+            Cancel
+          </Button>
+        ) : (
+          post && <a href="/">Cancel</a>
+        )}
         <Button type="submit" variant="primary" disabled={!ready || busy}>
-          {busy ? 'Posting…' : comment ? 'Comment' : 'Publish post'}
+          {busy ? 'Saving…' : submitLabel}
         </Button>
       </div>
     </form>

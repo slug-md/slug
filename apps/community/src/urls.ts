@@ -1,3 +1,14 @@
+import type {Viewer} from './model'
+
+export function profileUrl(author: Viewer, cursor?: string | null) {
+  const path = '/users/' + author.id + '/' + encodeURIComponent(author.login)
+  return cursor ? path + '?cursor=' + encodeURIComponent(cursor) : path
+}
+
+export function commentUrl(permalink: string, id: string) {
+  return permalink + '?comment=' + encodeURIComponent(id) + '#comment-' + encodeURIComponent(id)
+}
+
 export function postUrl(id: string, title: string) {
   const words = title
     .normalize('NFC')

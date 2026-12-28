@@ -1,10 +1,21 @@
-import {useCommentMessages} from './i18n'
-import {startTransition, useEffect, useOptimistic, useRef, useState} from 'react'
+import {type ComponentProps, startTransition, useId, useLayoutEffect, useOptimistic, useRef, useState} from 'react'
 import {ArrowUpIcon, SmileyIcon} from '@primer/octicons-react'
 import type {ReactionContent} from '@slug/contract'
 import clsx from 'clsx'
-import type {Reaction} from './types'
 import styles from './Reactions.module.css'
+
+export interface Reaction {
+  content: ReactionContent
+  viewerHasReacted: boolean
+  reactors: {totalCount: number}
+}
+
+export const reactionMessages = {
+  upvote: 'Upvote',
+  addReaction: 'Add reaction',
+  pickReaction: 'Pick a reaction',
+  reactions: {LAUGH: 'Laugh', HOORAY: 'Hooray', CONFUSED: 'Confused', HEART: 'Heart', ROCKET: 'Rocket', EYES: 'Eyes'},
+}
 
 export const REACTION_ITEMS: ReadonlyArray<{content: ReactionContent; emoji: string}> = [
   {content: 'THUMBS_UP', emoji: '👍'},
@@ -31,6 +42,8 @@ function toggleReactionGroups(groups: Reaction[], content: ReactionContent): Rea
 }
 
 export interface ReactionsProps {
+  messages?: typeof reactionMessages
+  signInUrl?: string
   upvoteCount?: number
   viewerHasUpvoted?: boolean
   canUpvote?: boolean
@@ -41,7 +54,28 @@ export interface ReactionsProps {
   position?: 'top' | 'bottom'
 }
 
+function Action({
+  signInUrl,
+  signInLabel,
+  children,
+  ...props
+}: ComponentProps<'button'> & {signInUrl?: string; signInLabel: string}) {
+  if (signInUrl)
+    return (
+      <a className={props.className} href={signInUrl} aria-label={signInLabel}>
+        {children}
+      </a>
+    )
+  return (
+    <button type="button" {...props}>
+      {children}
+    </button>
+  )
+}
+
 export function Reactions({
+  messages = reactionMessages,
+  signInUrl,
   upvoteCount,
   viewerHasUpvoted = false,
   canUpvote = false,
@@ -51,7 +85,6 @@ export function Reactions({
   onToggleReaction,
   position = 'top',
 }: ReactionsProps) {
-  const messages = useCommentMessages()
   function reactionLabel(content: ReactionContent) {
     if (content === 'THUMBS_UP') return '+1'
     if (content === 'THUMBS_DOWN') return '-1'
@@ -59,7 +92,9 @@ export function Reactions({
   }
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
+  const anchorName = '--reactions-' + useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const menuContainerRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([])
 
@@ -68,16 +103,38 @@ export function Reactions({
     upvoteCount !== undefined ? {upvoteCount, viewerHasUpvoted} : null,
   )
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
     function onPointerDown(event: PointerEvent) {
       if (menuContainerRef.current && !menuContainerRef.current.contains(event.target as Node)) {
         setOpen(false)
       }
     }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [open])
+    const controller = new AbortController()
+    document.addEventListener('pointerdown', onPointerDown, {signal: controller.signal})
+    // Older browsers need a fallback for CSS anchor positioning.
+    if (!CSS.supports('(position-area: block-start span-all) and (justify-self: anchor-center)')) {
+      function placeMenu() {
+        const menu = menuRef.current
+        const trigger = triggerRef.current?.getBoundingClientRect()
+        if (!menu || !trigger) return
+        const width = document.documentElement.clientWidth
+        const height = window.innerHeight
+        const left = trigger.left + (trigger.width - menu.offsetWidth) / 2
+        const below = height - trigger.bottom
+        const above = trigger.top
+        const room = menu.offsetHeight + 8
+        const bottom = position === 'bottom' ? below >= room || below > above : above < room && below > above
+        const top = bottom ? trigger.bottom + 8 : trigger.top - room
+        menu.style.left = Math.max(8, Math.min(width - menu.offsetWidth - 8, left)) + 'px'
+        menu.style.top = Math.max(8, Math.min(height - room, top)) + 'px'
+      }
+      placeMenu()
+      window.addEventListener('resize', placeMenu, {signal: controller.signal})
+      window.addEventListener('scroll', placeMenu, {capture: true, signal: controller.signal})
+    }
+    return () => controller.abort()
+  }, [open, position])
 
   function focusItem(index: number) {
     const normalized = (index + REACTION_ITEMS.length) % REACTION_ITEMS.length
@@ -126,17 +183,19 @@ export function Reactions({
   return (
     <div className={styles.container}>
       {optimisticUpvote !== null && (
-        <button
-          type="button"
+        <Action
+          signInUrl={signInUrl}
+          signInLabel={`Sign in to upvote (${optimisticUpvote.upvoteCount})`}
           className={styles.upvoteButton}
           aria-label={`${messages.upvote} (${optimisticUpvote.upvoteCount})`}
           aria-pressed={optimisticUpvote.viewerHasUpvoted}
-          disabled={!canUpvote || pending}
+          disabled={!canUpvote}
+          aria-disabled={pending || undefined}
           onClick={handleUpvote}
         >
           <ArrowUpIcon size={16} />
           <span className={styles.upvoteCount}>{optimisticUpvote.upvoteCount}</span>
-        </button>
+        </Action>
       )}
 
       <div
@@ -148,15 +207,19 @@ export function Reactions({
           }
         }}
       >
-        <button
+        <Action
+          signInUrl={signInUrl}
+          signInLabel="Sign in to react"
           ref={triggerRef}
-          type="button"
+          style={{anchorName}}
           className={styles.reactionToggle}
           aria-label={messages.addReaction}
           aria-haspopup="menu"
           aria-expanded={open}
-          disabled={!canReact || pending}
+          disabled={!canReact}
+          aria-disabled={pending || undefined}
           onClick={event => {
+            if (pending) return
             const keyboardActivation = event.detail === 0
             const nextOpen = !open
             setOpen(nextOpen)
@@ -165,6 +228,7 @@ export function Reactions({
             }
           }}
           onKeyDown={event => {
+            if (pending) return
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
               setOpen(true)
@@ -177,10 +241,12 @@ export function Reactions({
           }}
         >
           <SmileyIcon size={16} />
-        </button>
+        </Action>
 
         {open && (
           <div
+            ref={menuRef}
+            style={{positionAnchor: anchorName}}
             role="menu"
             aria-label={messages.pickReaction}
             className={clsx(styles.dropdownMenu, position === 'bottom' && styles.dropdownMenuBottom)}
@@ -200,7 +266,7 @@ export function Reactions({
                   tabIndex={-1}
                   disabled={!canReact || pending}
                   className={styles.dropdownItem}
-                  onClick={event => handleSelectReaction(item.content, event.detail === 0)}
+                  onClick={() => handleSelectReaction(item.content, true)}
                   onKeyDown={event => {
                     if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
                       event.preventDefault()
@@ -231,18 +297,20 @@ export function Reactions({
       </div>
 
       {activeReactions.map(({item, group}) => (
-        <button
+        <Action
+          signInUrl={signInUrl}
+          signInLabel={`Sign in to react with ${reactionLabel(item.content)} (${group.reactors.totalCount})`}
           key={item.content}
-          type="button"
           className={styles.reactionButton}
           aria-label={`${reactionLabel(item.content)} (${group.reactors.totalCount})`}
           aria-pressed={group.viewerHasReacted}
-          disabled={!canReact || pending}
-          onClick={() => handleSelectReaction(item.content, false)}
+          disabled={!canReact}
+          aria-disabled={pending || undefined}
+          onClick={() => handleSelectReaction(item.content, group.reactors.totalCount === 1 && group.viewerHasReacted)}
         >
           <span aria-hidden="true">{item.emoji}</span>
           <span className={styles.reactionCount}>{group.reactors.totalCount}</span>
-        </button>
+        </Action>
       ))}
     </div>
   )

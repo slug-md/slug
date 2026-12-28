@@ -94,6 +94,24 @@ it('passes only the verified identity and configured moderator IDs to the forum'
   expect(await (await profile()).json()).toMatchObject({moderator: true})
 })
 
+it('keeps the GitHub snapshot out of session JSON and allows only GitHub-hosted avatars', async () => {
+  const avatarUrl = 'https://avatars.githubusercontent.com/u/10?v=4'
+  const githubProfile = {
+    avatarUrl,
+    name: 'Reader',
+    bio: 'Private override',
+    website: 'https://blog.example/',
+    observedAt: 100,
+  }
+  const session = () => request('/api/viewer', {headers: {cookie}}).then(result => result.json())
+  comments.mockResolvedValueOnce(Response.json({viewer, githubProfile}))
+  expect(await session()).toEqual({viewer: {...viewer, avatarUrl}, moderator: false, demo: false})
+  comments.mockResolvedValueOnce(
+    Response.json({viewer, githubProfile: {...githubProfile, avatarUrl: 'https://blog.example/image'}}),
+  )
+  expect(await session()).toEqual({viewer, moderator: false, demo: false})
+})
+
 it('validates object bodies, the exact media type and the actual UTF-8 byte length', async () => {
   for (const body of [null, '{', 'null', '[]', 'false']) expect((await post(body)).status).toBe(400)
   expect((await post('{}', {'Content-Type': 'application/jsonp'})).status).toBe(415)

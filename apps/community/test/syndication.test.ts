@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs'
+import {migrate} from './database'
 import type {D1Database} from '@cloudflare/workers-types'
 import {afterAll, beforeAll, beforeEach, expect, it} from 'vitest'
 import {getPlatformProxy} from 'wrangler'
@@ -17,14 +17,7 @@ beforeAll(async () => {
   })
   db = proxy.env.DB
   dispose = proxy.dispose
-  const sql = readFileSync(new URL('../migrations/0001_forum.sql', import.meta.url), 'utf8')
-  await db.batch(
-    sql
-      .split(';')
-      .map(s => s.trim())
-      .filter(Boolean)
-      .map(s => db.prepare(s)),
-  )
+  await migrate(db)
 })
 
 afterAll(async () => {
@@ -71,6 +64,11 @@ it('publishes native topics and discussions, dropping deleted content and exclud
   expect(feed).toContain('&lt;/summary&gt;\ufffd&lt;script&gt;evil&lt;/script&gt; 🐌')
   expect(feed).toContain('<updated>1970-01-01T00:00:01.000Z</updated>')
   expect(feed).not.toMatch(/external|blog\.example|private|<script>/i)
+
+  await db.prepare('UPDATE forum_posts SET edited_at = 2000').run()
+  const edited = await (await get('/feed.xml')).text()
+  expect(edited).toContain('<published>1970-01-01T00:00:01.000Z</published>')
+  expect(edited.match(/<updated>1970-01-01T00:00:02.000Z<\/updated>/g)).toHaveLength(2)
 
   await db.prepare('DELETE FROM forum_posts').run()
   expect(await (await get('/feed.xml')).text()).not.toContain('<entry>')

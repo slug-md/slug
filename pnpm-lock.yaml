@@ -405,6 +405,9 @@ importers:
 
   apps/comments:
     dependencies:
+      '@slug/comment-ui':
+        specifier: workspace:*
+        version: link:../../packages/comment-ui
       '@slug/contract':
         specifier: workspace:*
         version: link:../../packages/contract
@@ -484,6 +487,12 @@ importers:
 
   apps/community:
     dependencies:
+      '@slug/comment-ui':
+        specifier: workspace:*
+        version: link:../../packages/comment-ui
+      '@slug/contract':
+        specifier: workspace:*
+        version: link:../../packages/contract
       '@primer/octicons-react':
         specifier: ^19.43.0
         version: 19.43.0(react@19.3.1)
@@ -551,6 +560,31 @@ importers:
       wrangler:
         specifier: 4.176.1
         version: 4.176.1(@types/node@26.6.12)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.1(@types/node@26.6.12)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)))
+
+  packages/comment-ui:
+    dependencies:
+      '@slug/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@primer/octicons-react':
+        specifier: ^19.43.0
+        version: 19.43.0(react@19.3.1)
+      '@primer/react':
+        specifier: ^38.48.0
+        version: 38.48.0(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+    devDependencies:
+      '@types/react':
+        specifier: latest
+        version: 19.3.3
+      react-dom:
+        specifier: latest
+        version: 19.3.1(react@19.3.1)
 
   packages/contract: {}
 

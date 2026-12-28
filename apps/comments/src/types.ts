@@ -1,4 +1,5 @@
-import type {ReactionContent} from '@slug/contract'
+import type {Reaction} from '@slug/comment-ui/Reactions'
+export type {Reaction}
 
 export interface PageInfo {
   hasNextPage: boolean
@@ -11,12 +12,6 @@ export interface Page<T> {
   totalCount?: number
   nodes: T[]
   pageInfo: PageInfo
-}
-
-export interface Reaction {
-  content: ReactionContent
-  viewerHasReacted: boolean
-  reactors: {totalCount: number}
 }
 
 export interface Author {

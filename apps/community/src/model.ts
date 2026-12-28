@@ -1,4 +1,15 @@
+import type {Reaction} from '@slug/comment-ui/Reactions'
+
+export interface GitHubProfile {
+  name: string | null
+  bio: string | null
+  website: string | null
+  avatarUrl: string | null
+  observedAt: number
+}
+
 export interface Viewer {
+  avatarUrl?: string
   id: number
   login: string
 }
@@ -12,12 +23,16 @@ export interface Entry {
   excerpt: string
 }
 
-export interface Discussion extends Entry {
+export interface Engagement {
+  upvoteCount?: number
+  viewerHasUpvoted?: boolean
+  reactionGroups: Reaction[]
+}
+
+export interface Discussion extends Entry, Engagement {
   kind: 'discussion'
   locked: boolean
   commentCount: number
-  likeCount: number
-  liked: boolean
 }
 
 export interface Article extends Entry {
@@ -33,17 +48,39 @@ export interface Feed {
   topics: {topic: string; count: number}[]
 }
 
-export interface Reply {
+export interface Activity {
+  kind: 'discussion' | 'comment'
+  id: string
+  postId: string
+  title: string
+  excerpt: string
+  createdAt: number
+}
+
+export interface Profile {
+  name: string | null
+  avatarUrl: string | null
+  useGitHub: boolean
+  author: Viewer
+  bio: string
+  website: string | null
+  postCount: number
+  commentCount: number
+  items: Activity[]
+  next: string | null
+}
+
+export interface Reply extends Engagement {
+  parent: {id: string; author: Viewer} | null
+  editedAt: number | null
   id: string
   author: Viewer
   body: string
   createdAt: number
-  likeCount: number
-  liked: boolean
 }
 
 export interface Thread {
-  post: Discussion & {body: string}
+  post: Discussion & {body: string; editedAt: number | null}
   comments: Reply[]
   next: string | null
 }

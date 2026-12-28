@@ -7,7 +7,20 @@ const fixture = {
     const url = new URL(request.url)
     if (url.pathname === '/auth/viewer') {
       const signedIn = /(?:^|; *)slug-demo=river(?:;|$)/.test(request.headers.get('Cookie') ?? '')
-      return Response.json({viewer: signedIn ? {id: 99, login: 'river'} : null})
+      return Response.json(
+        signedIn
+          ? {
+              viewer: {id: 99, login: 'river'},
+              githubProfile: {
+                name: 'River Chen',
+                bio: 'Mapping waterways and writing about the web.',
+                website: 'https://river.example/',
+                avatarUrl: null,
+                observedAt: 1000,
+              },
+            }
+          : {viewer: null},
+      )
     }
     if (url.pathname === '/auth/login' && request.method === 'GET') {
       const destination = new URL('/', url)

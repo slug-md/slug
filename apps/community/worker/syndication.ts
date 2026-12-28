@@ -67,11 +67,11 @@ async function atom(db: D1Database, origin: string) {
   const {results} = await db
     .prepare(
       `
-    SELECT id, title, author_login, created_at, substr(body, 1, 400) AS summary
+    SELECT id, title, author_login, created_at, coalesce(edited_at, created_at) AS updated_at, substr(body, 1, 400) AS summary
     FROM forum_posts ORDER BY created_at DESC, id DESC LIMIT 20
   `,
     )
-    .all<Post & {author_login: string; created_at: number; summary: string}>()
+    .all<Post & {author_login: string; created_at: number; updated_at: number; summary: string}>()
   const entries = results.map(post => {
     const date = new Date(post.created_at).toISOString()
     return `<entry>
@@ -80,7 +80,7 @@ async function atom(db: D1Database, origin: string) {
   <link rel="alternate" href="${escapeXml(origin + postUrl(post.id, post.title))}"/>
   <author><name>${escapeXml(post.author_login)}</name></author>
   <published>${date}</published>
-  <updated>${date}</updated>
+  <updated>${new Date(post.updated_at).toISOString()}</updated>
   <summary type="text">${escapeXml(post.summary)}</summary>
 </entry>`
   })
@@ -91,7 +91,7 @@ async function atom(db: D1Database, origin: string) {
   <author><name>Slug Community</name></author>
   <link rel="self" href="${escapeXml(origin)}/feed.xml"/>
   <link rel="alternate" href="${escapeXml(origin)}/"/>
-  <updated>${new Date(results[0]?.created_at ?? Date.now()).toISOString()}</updated>
+  <updated>${new Date(results.length ? Math.max(...results.map(post => post.updated_at)) : Date.now()).toISOString()}</updated>
   ${entries.join('\n')}
 </feed>`,
     'application/atom+xml',

@@ -9,6 +9,7 @@
     "deploy": "pnpm build && wrangler deploy -c worker/wrangler.jsonc"
   },
   "dependencies": {
+    "@slug/comment-ui": "workspace:*",
     "@slug/contract": "workspace:*",
     "@octokit/app": "^16.1.4",
     "@octokit/core": "^7.0.8",
