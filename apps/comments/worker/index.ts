@@ -1,7 +1,16 @@
 import {embedOrigin} from '../src/embedOrigin'
-import {authorize, callback, communityViewer, exchangeEmbed, getViewer, logout} from './session'
+import {authorize, callback, communityViewer, exchangeEmbed, getViewer, logout, requireCommunityOrigin} from './session'
 import {githubBackoff} from './octokit'
-import {commentsStatus, resetAppCache, discussionId, verifyArticle, readThread, replies, mutate} from './github'
+import {
+  commentsStatus,
+  communityPages,
+  resetAppCache,
+  discussionId,
+  verifyArticle,
+  readThread,
+  replies,
+  mutate,
+} from './github'
 import {HttpError, requireSameOrigin, threadParams, type Env} from './runtime'
 
 async function api(request: Request, env: Env, url: URL) {
@@ -76,6 +85,11 @@ async function route(request: Request, env: Env) {
   if (url.pathname.startsWith('/api/status/') && request.method === 'GET') return commentsStatus(url, env)
   if (url.pathname === '/api/thread') return api(request, env, url)
   if (url.pathname === '/auth/viewer' && request.method === 'GET') return communityViewer(request, env)
+  if (url.pathname === '/auth/pages') {
+    requireCommunityOrigin(url, env)
+    if (request.method !== 'GET') throw new HttpError(405, 'Unsupported method.')
+    return communityPages(url, env)
+  }
   if (url.pathname === '/auth/exchange' && request.method === 'POST') {
     requireSameOrigin(request)
     return exchangeEmbed(request, env)

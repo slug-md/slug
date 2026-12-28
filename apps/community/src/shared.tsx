@@ -1,7 +1,15 @@
-import {ArrowLeftIcon, LockIcon, MarkGithubIcon, PersonIcon} from '@primer/octicons-react'
+import {
+  ArrowLeftIcon,
+  ArrowUpRightIcon,
+  BookIcon,
+  CommentIcon,
+  LockIcon,
+  MarkGithubIcon,
+  PersonIcon,
+} from '@primer/octicons-react'
 import {LinkButton} from '@primer/react'
 import {createContext, useContext, useState, useSyncExternalStore} from 'react'
-import type {Viewer} from './model'
+import type {Activity, Article, Viewer} from './model'
 import {feedUrl, profileUrl} from './urls'
 import {loginUrl} from './api'
 import styles from './Community.module.css'
@@ -87,25 +95,15 @@ interface AuthorProps {
   createdAt?: number
   editedAt?: number | null
   locked?: boolean
-  external?: boolean
 }
 
-export function Author({author, createdAt, editedAt, locked, external}: AuthorProps) {
-  const identity = (
-    <>
-      <Avatar id={author.id} src={author.avatarUrl} />
-      <strong>{author.login}</strong>
-    </>
-  )
+export function Author({author, createdAt, editedAt, locked}: AuthorProps) {
   return (
     <span className={styles.author}>
-      {external ? (
-        identity
-      ) : (
-        <a className={styles.identity} href={profileUrl(author)}>
-          {identity}
-        </a>
-      )}
+      <a className={styles.identity} href={profileUrl(author)}>
+        <Avatar id={author.id} src={author.avatarUrl} />
+        <strong>{author.login}</strong>
+      </a>
       {createdAt !== undefined && (
         <>
           <span aria-hidden="true">·</span>
@@ -128,5 +126,44 @@ export function Topic({name}: {name: string}) {
     <a className={styles.topic} href={feedUrl({topic: name})}>
       {name}
     </a>
+  )
+}
+
+export function ArticlePreview({item}: {item: Article | Extract<Activity, {kind: 'article'}>}) {
+  const inFeed = 'author' in item
+  const Heading = inFeed ? 'h2' : 'h3'
+  return (
+    <article className={styles.entry}>
+      {inFeed ? (
+        <Author author={item.author} createdAt={item.createdAt} />
+      ) : (
+        <div className={styles.stat}>
+          Published an article <span aria-hidden="true">·</span> <Timestamp time={item.createdAt} />
+        </div>
+      )}
+      <Heading className={styles.title}>
+        <a href={item.canonicalUrl} rel="ugc noreferrer">
+          {item.title} <ArrowUpRightIcon />
+        </a>
+      </Heading>
+      {item.excerpt && <p className={styles.excerpt}>{item.excerpt}</p>}
+      <div className={styles.actions}>
+        {inFeed && item.topic && <Topic name={item.topic} />}
+        <span className={styles.stat}>
+          <BookIcon />
+          {new URL(item.canonicalUrl).hostname}
+        </span>
+        {item.threadUrl && (
+          <a
+            className={styles.stat}
+            href={item.threadUrl}
+            rel="ugc noreferrer"
+            aria-label={'Comments on ' + item.title}
+          >
+            <CommentIcon /> Comments
+          </a>
+        )}
+      </div>
+    </article>
   )
 }

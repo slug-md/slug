@@ -9,16 +9,25 @@ function cursor(value: string) {
   const [time, id, kind] = parts
   if (
     parts.length !== 3 ||
-    !/^\d+$/.test(time) ||
+    !/^-?\d+$/.test(time) ||
     !Number.isSafeInteger(Number(time)) ||
     !uuid.test(id) ||
-    (kind !== 'discussion' && kind !== 'comment')
+    (kind !== 'discussion' && kind !== 'comment' && kind !== 'article')
   )
     throw new HttpError(400, 'Invalid page cursor.')
   return [Number(time), id, kind]
 }
 
-type Summary = Pick<Profile, 'website' | 'postCount' | 'commentCount'> & {login: string | null; bio: string | null}
+type Summary = Pick<Profile, 'website' | 'postCount' | 'commentCount' | 'articleCount'> & {
+  login: string | null
+  bio: string | null
+}
+type ActivityRow = Pick<Activity, 'id' | 'title' | 'excerpt' | 'createdAt'> & {
+  postId: string
+} & (
+    | {kind: 'article'; canonicalUrl: string; threadUrl: string | null}
+    | {kind: 'comment' | 'discussion'; canonicalUrl: null; threadUrl: null}
+  )
 type Details = Pick<Profile, 'bio' | 'website' | 'useGitHub'>
 type Snapshot = GitHubProfile & {login: string}
 
@@ -103,7 +112,7 @@ export async function profile(
     WITH latest AS (
       SELECT author_login, updated_at AS observed FROM forum_profiles WHERE author_id = ?1
       UNION ALL
-      SELECT author_login, created_at FROM forum_posts WHERE author_id = ?1
+      SELECT author_login, created_at FROM community_feed WHERE author_id = ?1
       UNION ALL
       SELECT author_login, created_at FROM forum_comments WHERE author_id = ?1
       ORDER BY observed DESC LIMIT 1
@@ -111,18 +120,20 @@ export async function profile(
     SELECT (SELECT author_login FROM latest) AS login,
            (SELECT count(*) FROM forum_posts WHERE author_id = ?1) AS postCount,
            (SELECT count(*) FROM forum_comments WHERE author_id = ?1) AS commentCount,
+           (SELECT count(*) FROM blog_articles WHERE author_id = ?1) AS articleCount,
            bio, website
     FROM (SELECT ?1 AS id) LEFT JOIN forum_profiles ON author_id = id
   `)
   const page = db.prepare(`
     WITH activity AS (
-      SELECT 'discussion' AS kind, id, id AS postId, title, body, created_at AS createdAt
-      FROM forum_posts WHERE author_id = ?1
+      SELECT kind, id, id AS postId, title, content, created_at AS createdAt, canonical_url AS canonicalUrl,
+             thread_url AS threadUrl
+      FROM community_feed WHERE author_id = ?1
       UNION ALL
-      SELECT 'comment', c.id, c.post_id, p.title, c.body, c.created_at
+      SELECT 'comment', c.id, c.post_id, p.title, c.body, c.created_at, NULL, NULL
       FROM forum_comments c JOIN forum_posts p ON p.id = c.post_id WHERE c.author_id = ?1
     )
-    SELECT kind, id, postId, title, substr(body, 1, 240) AS excerpt, createdAt
+    SELECT kind, id, postId, title, substr(content, 1, 240) AS excerpt, createdAt, canonicalUrl, threadUrl
     FROM activity ${after === null ? '' : 'WHERE (createdAt, id, kind) < (?, ?, ?)'}
     ORDER BY createdAt DESC, id DESC, kind DESC LIMIT ?
   `)
@@ -131,12 +142,12 @@ export async function profile(
     page.bind(id, ...args, pageSize + 1),
     storedSnapshot(db, id),
   ])
-  const {login, bio, website, postCount, commentCount} = details.results[0] as Summary
+  const {login, bio, website, postCount, commentCount, articleCount} = details.results[0] as Summary
   const owner = viewer?.id === id ? viewer : null
   const fallback = owner?.login ?? login
   if (!fallback) throw new HttpError(404, 'Profile not found.')
   const account = latestSnapshot(stored.results[0] as Snapshot | undefined, owner, github)
-  const rows = activity.results as Activity[]
+  const rows = activity.results as ActivityRow[]
   const last = rows[pageSize - 1]
   return {
     author: {id, login: account?.login ?? fallback},
@@ -145,7 +156,12 @@ export async function profile(
     ...(bio === null ? defaults(account) : {bio, website, useGitHub: false}),
     postCount,
     commentCount,
-    items: rows.slice(0, pageSize),
+    articleCount,
+    items: rows
+      .slice(0, pageSize)
+      .map(({kind, postId, canonicalUrl, threadUrl, ...item}) =>
+        kind === 'article' ? {...item, kind, canonicalUrl, ...(threadUrl && {threadUrl})} : {...item, kind, postId},
+      ),
     next: rows.length > pageSize ? `${last.createdAt}:${last.id}:${last.kind}` : null,
   }
 }

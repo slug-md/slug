@@ -1,4 +1,10 @@
-import { ARTICLE_ROUTE_SEGMENT, COMMENTS_MANIFEST, encodePathSegment, validateDecodedSegment } from '@slug/contract'
+import {
+  ARTICLE_ROUTE_SEGMENT,
+  COMMENTS_MANIFEST,
+  COMMUNITY_MANIFEST,
+  encodePathSegment,
+  validateDecodedSegment,
+} from '@slug/contract'
 
 export interface ResolvedAliasTarget {
   /** Normalized decoded site-relative alias path starting with "/", e.g. "/2024/05/old-post" or "/old/" */
@@ -22,7 +28,7 @@ const RESERVED_EXACT_OUTPUT_PATHS = new Set([
   COMMENTS_MANIFEST.toLowerCase(),
 ])
 
-const RESERVED_TOP_SEGMENTS = new Set(['_next', 'assets', '__slug_search', '__slug_assets'])
+const RESERVED_TOP_SEGMENTS = new Set(['_next', 'assets', '__slug_search', '__slug_assets', COMMUNITY_MANIFEST])
 
 export function resolveAliasTarget(
   rawAlias: string,

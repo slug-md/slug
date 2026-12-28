@@ -6,6 +6,7 @@ import {HttpError, type GitHubProfile} from '../src/model'
 import {feedUrl, postUrl, profileUrl} from '../src/urls'
 import {feed, thread, uuid} from './forum'
 import {profile} from './profiles'
+import {listBlogs} from './blogs'
 
 // Pages Router loaders run inside the enclosing Worker request. Bindings
 // and credentials must never become part of the serialized page props.
@@ -29,6 +30,16 @@ function pageError({res}: GetServerSidePropsContext, error: unknown) {
 
 export function newPost() {
   return {props: {session: context().session}}
+}
+
+export async function blogs(ctx: GetServerSidePropsContext) {
+  const {db, session} = context()
+  try {
+    if (!session.viewer) throw new HttpError(401, 'Sign in to manage your blogs.')
+    return {props: {session, initial: await listBlogs(db, session.viewer), now: Date.now()}}
+  } catch (error) {
+    return pageError(ctx, error)
+  }
 }
 
 export async function timeline(ctx: GetServerSidePropsContext) {

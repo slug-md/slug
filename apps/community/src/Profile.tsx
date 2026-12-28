@@ -1,10 +1,10 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react'
-import {CommentDiscussionIcon, CommentIcon, LinkIcon, PencilIcon} from '@primer/octicons-react'
+import {BookIcon, CommentDiscussionIcon, CommentIcon, LinkIcon, PencilIcon} from '@primer/octicons-react'
 import {Button, LinkButton, TextInput, Textarea} from '@primer/react'
 import {request} from './api'
 import type {Activity, Profile} from './model'
 import {commentUrl, postUrl, profileUrl} from './urls'
-import {Avatar, Back, Timestamp, useHydrated} from './shared'
+import {ArticlePreview, Avatar, Back, Timestamp, useHydrated} from './shared'
 import {Metadata} from './Metadata'
 import styles from './Community.module.css'
 
@@ -99,6 +99,7 @@ function ProfileForm({details, onClose}: {details: Details; onClose: (saved?: De
 }
 
 function Contribution({item}: {item: Activity}) {
+  if (item.kind === 'article') return <ArticlePreview item={item} />
   const post = postUrl(item.postId, item.title)
   const comment = item.kind === 'comment'
   return (
@@ -124,7 +125,7 @@ interface ProfileProps {
 }
 
 export function ProfilePage({initial, own, archive, canonical}: ProfileProps) {
-  const {author, postCount, commentCount, items, next} = initial
+  const {author, postCount, commentCount, articleCount, items, next} = initial
   const ready = useHydrated()
   const [details, setDetails] = useState<Details>(initial)
   const [editing, setEditing] = useState(false)
@@ -143,9 +144,9 @@ export function ProfilePage({initial, own, archive, canonical}: ProfileProps) {
     <main className={styles.profile}>
       <Metadata
         title={handle}
-        description={details.bio || 'Discussions and comments by ' + handle + ' on Slug Community.'}
+        description={details.bio || 'Articles, discussions and comments by ' + handle + ' on Slug Community.'}
         canonical={canonical}
-        noindex={!postCount && !commentCount}
+        noindex={!articleCount && !postCount && !commentCount}
       />
       <Back />
       <div className={styles.profileLayout}>
@@ -169,17 +170,22 @@ export function ProfilePage({initial, own, archive, canonical}: ProfileProps) {
                 </a>
               )}
               {own && (
-                <Button
-                  ref={edit}
-                  leadingVisual={PencilIcon}
-                  disabled={!ready}
-                  onClick={() => {
-                    setMessage('')
-                    setEditing(true)
-                  }}
-                >
-                  Edit profile
-                </Button>
+                <>
+                  <Button
+                    ref={edit}
+                    leadingVisual={PencilIcon}
+                    disabled={!ready}
+                    onClick={() => {
+                      setMessage('')
+                      setEditing(true)
+                    }}
+                  >
+                    Edit profile
+                  </Button>
+                  <LinkButton leadingVisual={BookIcon} href="/blogs">
+                    Manage blogs
+                  </LinkButton>
+                </>
               )}
             </div>
           )}
@@ -191,7 +197,8 @@ export function ProfilePage({initial, own, archive, canonical}: ProfileProps) {
           <div className={styles.activityHeading}>
             <h2 id="activity">{archive ? 'Older activity' : 'Recent activity'}</h2>
             <span>
-              {postCount} {postCount === 1 ? 'discussion' : 'discussions'} · {commentCount}{' '}
+              {articleCount} {articleCount === 1 ? 'article' : 'articles'} · {postCount}{' '}
+              {postCount === 1 ? 'discussion' : 'discussions'} · {commentCount}{' '}
               {commentCount === 1 ? 'comment' : 'comments'}
             </span>
           </div>
@@ -203,7 +210,7 @@ export function ProfilePage({initial, own, archive, canonical}: ProfileProps) {
           {items.map(item => (
             <Contribution key={item.kind + item.id} item={item} />
           ))}
-          {!items.length && <p className={styles.empty}>No discussions or comments yet.</p>}
+          {!items.length && <p className={styles.empty}>No activity yet.</p>}
           {next && (
             <div className={styles.more}>
               <LinkButton href={profileUrl(author, next)}>Older activity</LinkButton>

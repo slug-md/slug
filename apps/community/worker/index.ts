@@ -5,12 +5,15 @@ import {forum} from './forum'
 import {rendering} from './render'
 import {githubAvatarUrl, saveProfile, syncGithubProfile} from './profiles'
 import {syndication} from './syndication'
+import {listBlogs, manageBlogs, refreshDue} from './blogs'
 
 type Service = {fetch(request: Request): Promise<Response>}
 export interface Env {
   DB: D1Database
   ASSETS: Service
   COMMENTS: Service
+  /** Local fixtures supply published Pages responses without using the network. */
+  PAGES?: Service
   MODERATOR_IDS?: string
 }
 
@@ -115,6 +118,12 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
     if (api) {
       if (!write && path === '/api/viewer') return json(session)
       const data = write ? await readBody(request) : null
+      if (path === '/api/blogs') {
+        if (!viewer) throw new HttpError(401, 'Sign in to manage your blogs.')
+        const message = data ? await manageBlogs(env, url.origin, viewer, data) : undefined
+        if (github && data?.action === 'connect') await cacheProfile(env.DB, viewer, github)
+        return json({blogs: await listBlogs(env.DB, viewer), message})
+      }
       const result =
         path === '/api/profile' && data && viewer
           ? await saveProfile(env.DB, viewer, data, github)
@@ -127,11 +136,7 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
         github &&
         (path === '/api/profile' || path === '/api/posts' || data.action === 'comment' || data.action === 'edit')
       ) {
-        try {
-          await syncGithubProfile(env.DB, viewer, github)
-        } catch (error) {
-          console.error('Could not cache GitHub profile', error instanceof Error ? error.name : 'unknown')
-        }
+        await cacheProfile(env.DB, viewer, github)
       }
       return json(write ? result : {...result, ...session})
     }
@@ -154,7 +159,18 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
   }
 }
 
+async function cacheProfile(db: D1Database, viewer: Viewer, github: GitHubProfile) {
+  try {
+    await syncGithubProfile(db, viewer, github)
+  } catch (error) {
+    console.error('Could not cache GitHub profile', error instanceof Error ? error.name : 'unknown')
+  }
+}
+
 export default {
+  async scheduled(_event: unknown, env: Env) {
+    await refreshDue(env)
+  },
   fetch(request: Request, env: Env) {
     return handle(request, env)
   },

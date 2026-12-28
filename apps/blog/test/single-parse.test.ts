@@ -29,6 +29,7 @@ vi.mock('remark-parse', async importOriginal => {
   }
 })
 
+import {publicationManifests} from '../src/build/article-groups'
 import {compilePublication} from '../src/build/compile-publication'
 import {extractAndValidateFrontMatter} from '../src/build/front-matter'
 import type {RawGitHubProfilePayload} from '../src/build/github-profile'
@@ -115,7 +116,7 @@ describe('Single-parse regression guarantees', () => {
       path.join(dir, 'posts', 'draft-post.md'),
       '---\ndraft: true\nlang: de\ntranslationKey: one\ntitle: Draft\n---\n# Draft\n\nShould never be parsed.\n',
     )
-    fs.writeFileSync(path.join(dir, 'slug.yml'), 'pages: [README.md]')
+    fs.writeFileSync(path.join(dir, 'slug.yml'), 'pages: [README.md]\ncommunity: true')
     fs.writeFileSync(path.join(dir, 'README.md'), '---\ntitle: Root\n---\n# Root README\n')
 
     const result = await compilePublication(
@@ -134,6 +135,7 @@ describe('Single-parse regression guarantees', () => {
     )
 
     expect(result.model.articles).toHaveLength(2)
+    expect(JSON.parse(publicationManifests(result.model)['community.json']!).articles).toHaveLength(1)
     for (const article of result.model.articles) {
       expect(article.translations?.map(version => version.lang)).toEqual(['en', 'fr'])
     }

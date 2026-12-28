@@ -1,0 +1,67 @@
+.intro,
+.hint,
+.note {
+  color: var(--fgColor-muted);
+  line-height: var(--base-text-lineHeight-normal);
+}
+
+.intro {
+  margin-block: var(--base-size-8) var(--base-size-24);
+  font-size: var(--text-body-size-large);
+}
+
+.connect {
+  padding: var(--base-size-20);
+  background-color: var(--bgColor-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.hint,
+.message {
+  font-size: var(--text-body-size-medium);
+  margin-block-end: var(--base-size-16);
+}
+
+.message:not(:empty) {
+  margin-block-start: var(--base-size-16);
+  color: var(--fgColor-success);
+}
+
+.row,
+.input,
+.buttons,
+.name {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+}
+
+.row {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--base-size-16);
+}
+
+.input {
+  flex: 1 1 18rem;
+  min-inline-size: 0;
+}
+
+.owner {
+  flex-shrink: 0;
+  max-inline-size: 45%;
+}
+
+.name {
+  margin: 0;
+  font-size: var(--text-body-size-large);
+}
+
+.buttons {
+  flex-wrap: wrap;
+}
+
+.note {
+  margin-block-start: var(--base-size-16);
+}

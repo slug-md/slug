@@ -168,7 +168,7 @@ export async function exchangeEmbed(req: Request, env: Env) {
   )
 }
 
-function requireCommunityOrigin(url: URL, env: Env) {
+export function requireCommunityOrigin(url: URL, env: Env) {
   if (url.origin !== env.COMMUNITY_ORIGIN || (url.protocol !== 'https:' && !isLoopbackHttp(url))) {
     throw new HttpError(403, 'Community sign-in is unavailable on this origin.')
   }

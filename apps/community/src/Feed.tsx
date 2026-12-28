@@ -1,63 +1,31 @@
-import {
-  ArrowUpRightIcon,
-  BookIcon,
-  CommentDiscussionIcon,
-  CommentIcon,
-  HashIcon,
-  PlusIcon,
-  RssIcon,
-  XIcon,
-} from '@primer/octicons-react'
+import {BookIcon, CommentDiscussionIcon, CommentIcon, HashIcon, PlusIcon, RssIcon, XIcon} from '@primer/octicons-react'
 import {LinkButton} from '@primer/react'
 import {useState} from 'react'
 import {feedUrl, postUrl} from './urls'
 import {loginUrl, type Session} from './api'
-import type {Feed, FeedEntry} from './model'
-import {Author, Topic} from './shared'
+import type {Discussion, Feed} from './model'
+import {ArticlePreview, Author, Topic} from './shared'
 import {ForumReactions} from './ForumReactions'
 import styles from './Community.module.css'
 import garden from './garden.svg?url'
 
-function FeedRow({item: initial, session}: {item: FeedEntry; session: Session}) {
+function DiscussionRow({item: initial, session}: {item: Discussion; session: Session}) {
   const [item, setItem] = useState(initial)
-  const discussion = item.kind === 'discussion'
-  const href = discussion ? postUrl(item.id, item.title) : item.canonicalUrl
+  const href = postUrl(item.id, item.title)
   return (
     <article className={styles.entry}>
-      <Author
-        external={!discussion}
-        author={item.author}
-        createdAt={item.createdAt}
-        locked={discussion && item.locked}
-      />
+      <Author author={item.author} createdAt={item.createdAt} locked={item.locked} />
       <h2 className={styles.title}>
-        <a href={href} rel={discussion ? undefined : 'ugc noreferrer'}>
-          {item.title}
-          {!discussion && (
-            <>
-              {' '}
-              <ArrowUpRightIcon />
-            </>
-          )}
-        </a>
+        <a href={href}>{item.title}</a>
       </h2>
       <p className={styles.excerpt}>{item.excerpt}</p>
       <div className={styles.actions}>
         {item.topic && <Topic name={item.topic} />}
-        {discussion ? (
-          <>
-            <ForumReactions post={item} session={session} onChange={value => setItem({...item, ...value})} />
-            <a className={styles.stat} href={href + '#comments'}>
-              <CommentIcon />
-              {item.commentCount} {item.commentCount === 1 ? 'comment' : 'comments'}
-            </a>
-          </>
-        ) : (
-          <span className={styles.stat}>
-            <BookIcon />
-            {new URL(href).hostname}
-          </span>
-        )}
+        <ForumReactions post={item} session={session} onChange={value => setItem({...item, ...value})} />
+        <a className={styles.stat} href={href + '#comments'}>
+          <CommentIcon />
+          {item.commentCount} {item.commentCount === 1 ? 'comment' : 'comments'}
+        </a>
       </div>
     </article>
   )
@@ -131,9 +99,13 @@ export function Timeline({
             )}
           </div>
         )}
-        {feed.items.map(item => (
-          <FeedRow key={item.kind + item.id} item={item} session={session} />
-        ))}
+        {feed.items.map(item =>
+          item.kind === 'article' ? (
+            <ArticlePreview key={item.kind + item.id} item={item} />
+          ) : (
+            <DiscussionRow key={item.kind + item.id} item={item} session={session} />
+          ),
+        )}
         {feed.items.length === 0 && (
           <div className={styles.empty}>
             <CommentDiscussionIcon size={32} />

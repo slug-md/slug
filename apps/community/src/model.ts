@@ -38,6 +38,7 @@ export interface Discussion extends Entry, Engagement {
 export interface Article extends Entry {
   kind: 'article'
   canonicalUrl: string
+  threadUrl?: string
 }
 
 export type FeedEntry = Discussion | Article
@@ -48,14 +49,8 @@ export interface Feed {
   topics: {topic: string; count: number}[]
 }
 
-export interface Activity {
-  kind: 'discussion' | 'comment'
-  id: string
-  postId: string
-  title: string
-  excerpt: string
-  createdAt: number
-}
+export type Activity = Pick<Entry, 'id' | 'title' | 'excerpt' | 'createdAt'> &
+  ({kind: 'discussion' | 'comment'; postId: string} | Pick<Article, 'kind' | 'canonicalUrl' | 'threadUrl'>)
 
 export interface Profile {
   name: string | null
@@ -66,6 +61,7 @@ export interface Profile {
   website: string | null
   postCount: number
   commentCount: number
+  articleCount: number
   items: Activity[]
   next: string | null
 }

@@ -111,6 +111,9 @@ it('mixes external metadata with discussions but does not accept imports or loca
     await expect(act(articleId, moderator, data)).rejects.toThrow()
   }
   expect((await feed('kind=article')).items).toEqual([article])
+  const threadUrl = 'https://comments.example/thread/?owner=writer&repo=journal&article=' + encodeURIComponent(url)
+  await db.prepare('UPDATE blog_articles SET thread_url = ? WHERE id = ?').bind(threadUrl, articleId).run()
+  expect((await feed('kind=article', reader)).items).toEqual([{...article, threadUrl}])
 })
 
 it('paginates the merged feed using all tie-breakers even after new posts arrive', async () => {

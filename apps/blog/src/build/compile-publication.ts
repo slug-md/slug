@@ -20,6 +20,8 @@ import {
   type ArticleIdentity,
   parsePagesBaseUrl,
   validCategory,
+  validCommunityOwner,
+  validCommunityRepo,
 } from '@slug/contract'
 import type {VFile} from 'vfile'
 import {resolveAliasTarget} from './aliases'
@@ -309,6 +311,23 @@ export async function compilePublication(
   const parsedBase = parsedBaseResult.ok ? parsedBaseResult.value : (() => {
     throw new BuildDiagnosticsError(diagnostics)
   })()
+
+  let community = config.community ?? repoSite.config.community ?? false
+  if (
+    community &&
+    (!validCommunityOwner(config.owner) || !validCommunityRepo(config.repo) || !parsePagesBaseUrl(parsedBase.baseUrl).ok)
+  ) {
+    // A local checkout without a remote can still preview every document.
+    community = false
+    diagnostics.push({
+      file: repoSite.file,
+      ...repoSite.locate?.('community'),
+      field: 'community',
+      severity: 'warning',
+      code: 'COMMUNITY_UNAVAILABLE',
+      message: 'Skipping community.json until a GitHub repository and public HTTPS base URL are available.',
+    })
+  }
 
   // 2. Discover configured (or conventional) content
   const discovery = discoverContent(config.contentDir, effectiveContentSettings)
@@ -842,6 +861,7 @@ export async function compilePublication(
 
       const versions = frontMatter.translationKey && translations.get(frontMatter.translationKey)
       const document: PageRecord = {
+        ...(frontMatter.draft ? {draft: true} : {}),
         ...(versions ? {translations: versions} : {}),
         ...(sectionIndex ? {sectionIndex: true} : {}),
         ...(discovered.generated ? {generated: true} : {}),
@@ -951,6 +971,7 @@ export async function compilePublication(
       encodedBasePath: parsedBase.encodedBasePath,
       decodedBasePath: parsedBase.decodedBasePath,
       timezone: timeZone,
+      community,
       comments: commentsEnabled,
       commentsOrigin,
       ...(commentsInputPosition ? {commentsInputPosition} : {}),

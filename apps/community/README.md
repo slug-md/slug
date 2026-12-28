@@ -8,7 +8,9 @@ From the workspace root, run `pnpm install --frozen-lockfile` once, then `pnpm d
 
 The local command builds the Worker and UI, applies migrations to local D1 and seeds eight sample discussions. Click **Demo sign in** to use the local moderator account `river`. Open **river** in the header to edit your profile. Try **New post**, preview Markdown, publish, edit the title and reply to a comment. Use the up arrow to vote, the smiley to add an emoji, or **Lock discussion** to stop changes. Sign out to check the public view. Restart the command after source edits. The demo persists in `apps/community/.wrangler/demo`. Restarting restores missing sample rows and keeps your own posts.
 
-[The demo entry point](worker/local.ts) only serves loopback hosts. The [production Worker](worker/index.ts) uses the Comments service binding for identity. It has no demo account.
+To try aggregation, open **river → Manage blogs**, enter `journal` and choose **Connect blog**. Check the **Articles** filter and your public profile. The demo uses local fixtures with example destinations. **Disconnect** removes those entries.
+
+[The demo entry point](worker/local.ts) only serves loopback hosts. The [production Worker](worker/index.ts) uses the Comments service binding for identity and Pages verification. It has no demo account.
 
 ## Rendering and discovery
 
@@ -23,7 +25,7 @@ HTML and API responses use `private, no-store` because they can include viewer-s
 
 ## Profiles, edits and replies
 
-Select an author to open `/users/<numeric-id>/<login>`. The GitHub account ID identifies the author across login changes. The profile shows counts and the latest 20 contributions, with links to older activity. A public profile requires at least one post, comment or saved Community profile. Just signing in, voting or reacting keeps the account private.
+Select an author to open `/users/<numeric-id>/<login>`. The GitHub account ID identifies the author across login changes. The profile shows counts and the latest 20 contributions, with links to older activity. A public profile requires at least one post, comment, indexed article or saved Community profile. Just signing in, voting or reacting keeps the account private.
 
 GitHub supplies the name, avatar, bio and HTTPS website at sign-in. You can preview these details on your profile immediately. Community caches them in D1 when you publish, edit or save your profile, so readers can browse without contacting the GitHub API. Older sessions can sign in again to pick up these defaults. If an avatar is unavailable, Community shows an identicon.
 
@@ -60,7 +62,19 @@ Deleting a post also deletes its comments, votes and reactions. Locking blocks n
 - Send `{"action":"upvote","upvoted":true}` or `{"action":"react","content":"HEART","reacted":true}` to `POST /api/posts/<uuid>`. Include `commentId` to target a comment. Use a [reaction name](../../packages/contract/src/constants.ts) and set the boolean to `false` to remove a selection. Retrying the same state is safe. Responses include the updated counts and the viewer's selections.
 - `POST /api/profile` saves the signed-in account’s plain-text `bio` (up to 280 characters) and optional HTTPS `website`. Send `{"useGitHub":true}` to restore both GitHub defaults. All writes require a same-origin JSON request and a first-party session.
 
-**Aggregation is still planned.** No public endpoint imports articles and no blog build submits data. A future importer should verify the source repository and author opt-in, use the article contract for the canonical URL, and preserve its encoding. Store a stable lowercase UUID, source repository ID, author ID and login, original publication time in Unix milliseconds, title, excerpt and optional topic. The repository index lets an importer remove entries when a publisher opts out. The canonical URL is unique. Feed pagination breaks time ties by ID and source kind.
+## Connect a blog
+
+1. Choose a public GitHub Pages repository owned by your personal GitHub account. Install the Community host's GitHub App on that repository so it can read repository metadata and Pages settings. GitHub Discussions and the comment widget are optional.
+2. Set `community: true` at the top level of `slug.yml` and publish the blog. Check that `community.json` is available at the root of the published site, including any project path. The default is off. The build never contacts Community.
+3. Sign in to Community as the repository owner. Select your login, open **Manage blogs** and enter just the repository name. **Connect blog** verifies ownership and imports the published entries. Only you can manage your blogs at `/blogs`.
+
+The [manifest](../../packages/contract/src/community.ts) lists one entry per published post under `posts/`, using the earliest public version of a translation group. Drafts, standalone pages and other sections stay out. The first tag of up to 30 ASCII letters, digits or hyphens becomes the topic. Community skips future publication dates until a later sync. Readers follow the canonical link to your site. When enabled, **Comments** opens the same hosted thread as the blog widget, including shared translation threads.
+
+**Sync now** checks for changes immediately. The scheduled Worker checks up to eight due blogs every 15 minutes. A blog becomes due an hour after its last check. Each sync verifies the repository and owner IDs through the Comments Worker and fetches only `community.json` from the verified HTTPS Pages URL, without following redirects. The [importer](worker/blogs.ts) validates the entire file (up to 4 MiB) before updating D1. It preserves article IDs for unchanged canonical URLs and removes missing entries. Timeouts, malformed files and temporary service failures leave the previous index intact.
+
+**Disconnect** removes your blog's entries from Community immediately and leaves the blog and its comments online. To withdraw the published manifest too, remove `community: true` and republish. A missing manifest (HTTP 404 or 410) or a repository that no longer qualifies also disconnects the blog on the next check.
+
+For API clients, `GET /api/blogs` lists the signed-in owner's sources. Send `{"action":"connect","repo":"journal"}`, `{"action":"sync","repoId":123}` or `{"action":"disconnect","repoId":123}` to `POST /api/blogs` as same-origin JSON. Community accepts no submitted URLs or article data.
 
 ## Host the forum
 
@@ -69,7 +83,7 @@ Use one public origin for Community and hosted comment threads to share the firs
 1. Configure the [Comments Worker](../comments/README.md#host-the-service). Set its `COMMUNITY_ORIGIN` variable to the exact public origin, for example `https://community.example.com`, without a trailing slash. Register `https://community.example.com/auth/callback` on its GitHub App. Deploy the updated Comments Worker. An older session needs a fresh sign-in to supply the numeric account ID.
 2. In [the community Worker configuration](worker/wrangler.jsonc), match the `COMMENTS` service name to that deployment. Assign Community the public hostname. Only one Worker can own that custom domain. If using a new hostname, configure participating blogs to use it as their comments origin to share login. A separate comments hostname can keep serving existing blogs with its own host-only cookies.
 3. Create a separate D1 database with `pnpm --filter community exec wrangler d1 create slug-community` and set its `database_id` on the `DB` binding. Optionally add a `MODERATOR_IDS` Worker variable containing comma-separated numeric GitHub user IDs. The default grants no moderator privileges.
-4. Apply migrations and deploy from the workspace root. Existing installations need the migrations for [edits and replies](migrations/0002_edits_replies.sql), [profile overrides](migrations/0003_profiles.sql), [GitHub defaults](migrations/0004_github_profiles.sql) and [votes and reactions](migrations/0005_engagement.sql). Migration 0005 converts every existing like to a heart from the same account and replaces the old likes tables. Deploy the matching Worker with this migration. The deploy script rebuilds the production Worker and uses the generated `dist/server/wrangler.json` with assets in `dist/client`. Local builds use separate `out/demo` and `out/e2e` directories.
+4. Apply migrations and deploy from the workspace root. Existing installations need the migrations for [edits and replies](migrations/0002_edits_replies.sql), [profile overrides](migrations/0003_profiles.sql), [GitHub defaults](migrations/0004_github_profiles.sql), [votes and reactions](migrations/0005_engagement.sql) and [blog sources](migrations/0006_blog_sources.sql). Migration 0005 converts every existing like to a heart from the same account and replaces the old likes tables. Migration 0006 records verified sites, adds thread links and updates the mixed feed. Deploy Comments with the internal `/auth/pages` lookup before deploying Community. The deploy script rebuilds the production Worker and uses the generated `dist/server/wrangler.json` with assets in `dist/client`. Local builds use separate `out/demo` and `out/e2e` directories.
 
 ```sh
 pnpm --filter community exec wrangler d1 migrations apply DB --remote -c worker/wrangler.jsonc

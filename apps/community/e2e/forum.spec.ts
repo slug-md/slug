@@ -6,7 +6,7 @@ const demoTitle = 'What’s the smallest tool you’ve built for your blog?'
 test('browses signed out and combines filters with a shareable search', async ({page}) => {
   await page.goto('/')
   await page.getByRole('link', {name: 'Articles', exact: true}).click()
-  await expect(page.getByRole('link', {name: 'A post on my blog'})).toBeVisible()
+  await expect(page.getByRole('link', {name: 'A post on my blog', exact: true})).toBeVisible()
   await expect(page.getByRole('link', {name: demoTitle})).toHaveCount(0)
   await page.getByRole('link', {name: 'Discussions', exact: true}).click()
   await page.getByRole('navigation', {name: 'Popular topics'}).getByRole('link', {name: /tools/}).click()
@@ -114,12 +114,12 @@ test.describe('server-rendered pages', () => {
   test('renders both sources and follows native discussion links to complete, indexable HTML', async ({page}) => {
     await page.goto('/')
     const article = page.getByRole('article').filter({hasText: 'A post on my blog'})
-    await expect(article.getByRole('link', {name: 'A post on my blog'})).toHaveAttribute(
+    await expect(article.getByRole('link', {name: 'A post on my blog', exact: true})).toHaveAttribute(
       'href',
       'https://blog.example/journal/posts/100%25',
     )
     await expect(article.getByText('blog.example')).toBeVisible()
-    await expect(article.getByRole('link', {name: /upvote|react|comments/i})).toHaveCount(0)
+    await expect(article.getByRole('link', {name: /upvote|react/i})).toHaveCount(0)
     await expect(article.getByRole('button')).toHaveCount(0)
     const discussion = page.getByRole('link', {name: demoTitle})
     await expect(discussion).toHaveAttribute('href', new RegExp('^/discussions/' + demoPost + '/.+smallest-tool'))
@@ -147,6 +147,41 @@ test.describe('server-rendered pages', () => {
       commentCount: 4,
       comment: expect.arrayContaining([expect.objectContaining({'@type': 'Comment'})]),
     })
+  })
+
+  test('links articles and their original threads from the feed and public profiles', async ({page}) => {
+    const thread =
+      'https://comments.example/thread/?owner=ivyink&repo=journal&article=https%3A%2F%2Fblog.example%2Fjournal%2Fposts%2F100%2525&category=general'
+    await page.goto('/?kind=article')
+    const article = page.getByRole('article').filter({hasText: 'A post on my blog'})
+    const comments = article.getByRole('link', {name: 'Comments on A post on my blog'})
+    await expect(comments).toHaveAttribute('href', thread)
+    await article.getByRole('link', {name: 'ivyink'}).click()
+    await expect(page).toHaveURL(/\/users\/101\/ivyink$/)
+    await expect(page.getByRole('link', {name: 'Manage blogs'})).toHaveCount(0)
+    await expect(page.getByText(/1 article · 1 discussion/)).toBeVisible()
+    await expect(comments).toHaveAttribute('href', thread)
+    await expect(article.getByRole('link', {name: 'A post on my blog', exact: true})).toHaveAttribute(
+      'href',
+      'https://blog.example/journal/posts/100%25',
+    )
+    const discussion = page.getByRole('article').filter({hasText: 'Started a discussion'})
+    await expect(discussion.getByRole('link', {name: demoTitle, exact: true})).toHaveAttribute(
+      'href',
+      new RegExp('^/discussions/' + demoPost + '/'),
+    )
+    await page.goto('/?kind=article')
+    const quiet = page.getByRole('article').filter({hasText: 'Quiet notes'})
+    await expect(quiet.getByRole('link', {name: /Comments/})).toHaveCount(0)
+    await quiet.getByRole('link', {name: 'reednotes'}).click()
+    await expect(page).toHaveURL(/\/users\/199\/reednotes$/)
+    await expect(page.getByText('1 article · 0 discussions · 0 comments')).toBeVisible()
+    await expect(page.locator('meta[name=robots][content=noindex]')).toHaveCount(0)
+    await expect(quiet.getByRole('link', {name: 'Quiet notes'})).toHaveAttribute(
+      'href',
+      'https://reed.example/posts/notes',
+    )
+    await expect(quiet.getByRole('link', {name: /Comments/})).toHaveCount(0)
   })
 
   test('supports plain link pagination through older posts and comments', async ({page}) => {
@@ -229,7 +264,9 @@ test('serves public discovery files, canonical topics, and HTTP errors', async (
   expect(await (await request.get('/robots.txt')).text()).toContain('Sitemap: ' + baseURL + '/sitemap.xml')
   const atom = await request.get('/feed.xml')
   expect(atom.headers()['content-type']).toContain('application/atom+xml')
-  expect(await atom.text()).toContain('/discussions/' + demoPost + '/')
+  const feed = await atom.text()
+  expect(feed).toContain('/discussions/' + demoPost + '/')
+  expect(feed).not.toContain('blog.example')
   const topic = await request.get('/?topic=TOOLS&kind=discussion')
   expect(topic.url()).toBe(baseURL + '/topics/tools?kind=discussion')
   expect((await request.head('/topics/tools')).status()).toBe(200)

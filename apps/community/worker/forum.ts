@@ -62,7 +62,8 @@ interface PostRow extends EntryRow {
   engagement: string
 }
 
-type FeedRow = (PostRow & {kind: 'discussion'}) | (EntryRow & {kind: 'article'; canonical_url: string})
+type FeedRow =
+  (PostRow & {kind: 'discussion'}) | (EntryRow & {kind: 'article'; canonical_url: string; thread_url: string | null})
 
 // One indexed scan per subject returns at most nine groups, regardless of
 // voter count. Only counts and the current viewer's selections leave D1.
@@ -141,7 +142,7 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
   // Limit the merged feed before collecting viewer state and per-post counts.
   const page = db.prepare(`
     WITH page AS (
-      SELECT id, kind, title, author_id, author_login, topic, created_at, locked, canonical_url,
+      SELECT id, kind, title, author_id, author_login, topic, created_at, locked, canonical_url, thread_url,
              substr(content, 1, 240) AS excerpt
       FROM community_feed
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
@@ -161,11 +162,16 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
   const results = entries.results as FeedRow[]
   const last = results[feedSize - 1]
   return {
-    items: results
-      .slice(0, feedSize)
-      .map(row =>
-        row.kind === 'article' ? {...entry(row), kind: 'article', canonicalUrl: row.canonical_url} : discussion(row),
-      ),
+    items: results.slice(0, feedSize).map(row =>
+      row.kind === 'article'
+        ? {
+            ...entry(row),
+            kind: 'article',
+            canonicalUrl: row.canonical_url,
+            ...(row.thread_url && {threadUrl: row.thread_url}),
+          }
+        : discussion(row),
+    ),
     next: results.length > feedSize ? `${last.created_at}:${last.id}:${last.kind}` : null,
     topics: (topics?.results ?? []) as Feed['topics'],
   }

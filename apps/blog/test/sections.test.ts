@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {compilePublication} from '../src/build/compile-publication'
-import {archiveGroups, countPosts} from '../src/build/article-groups'
+import {archiveGroups, countPosts, publicationManifests} from '../src/build/article-groups'
 import {previewRoutes} from '../scripts/check'
 import {buildSearchIndex, searchDocuments} from '../src/build/search-index'
 import {treeNavigation} from '../src/lib/tree-navigation'
@@ -701,6 +701,82 @@ it('supports page bundles with co-located assets, bundle links, project bundles,
 function translatedPost(fields: string, title: string, date = '2026-01-01') {
   return dated.replaceAll('2026-01-01', date).replace('published:', fields + '\npublished:') + '# ' + title
 }
+
+it('indexes only published posts and preserves the first public translation and shared discussion', async () => {
+  write(
+    'slug.yml',
+    'community: true\ncomments: {origin: https://comments.example.org, category: journal}\npages: [about.md]',
+  )
+  write('about.md', '# About')
+  write('notes/note.md', dated + '# Note')
+  write('posts/draft.md', translatedPost('translationKey: lake\nlang: de\ndraft: true', 'Hidden', '2024-01-01'))
+  write(
+    'posts/first.md',
+    translatedPost('translationKey: lake\ncomments: false\ntags: [two words, Travel, photos]', 'Lake', '2024-02-01'),
+  )
+  write('posts/%41.md', translatedPost('translationKey: lake\nlang: fr', 'Lac', '2024-03-01'))
+  write('posts/lake.md', translatedPost('translationKey: lake\nlang: it', 'Lago'))
+  write('posts/other.md', translatedPost('comments: false', 'Other'))
+  const {model} = await compilePublication({...config(), drafts: true})
+  const manifests = publicationManifests(model)
+  const baseUrl = config().baseUrl
+  expect(JSON.parse(manifests['community.json']!)).toEqual({
+    version: 1,
+    owner: 'octo',
+    repo: 'journal',
+    baseUrl,
+    commentsOrigin: 'https://comments.example.org',
+    category: 'journal',
+    articles: [
+      {
+        title: 'Other',
+        canonicalUrl: baseUrl + '/posts/other',
+        description: 'Other',
+        publishedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        title: 'Lake',
+        canonicalUrl: baseUrl + '/posts/first',
+        description: 'Lake',
+        topic: 'travel',
+        publishedAt: '2024-02-01T00:00:00.000Z',
+        discussionUrl: baseUrl + '/posts/%2541',
+      },
+    ],
+  })
+  expect(Object.keys(JSON.parse(manifests['comments.json']!).articles)).toEqual(['/journal/posts/%41'])
+  const {model: published} = await compilePublication(config())
+  expect(publicationManifests(published)).toEqual(manifests)
+})
+
+it('requires an explicit boolean for Community, supports inline overrides, and skips local-only previews', async () => {
+  write('slug.yml', 'community: false')
+  const inline = (source: string) => loadRepositorySiteConfig(root, 'community: ' + source)
+  expect(inline('true').config.community).toBe(true)
+  expect(inline('"true"').diagnostics).toMatchObject([{field: 'community', file: 'Action config', line: 1}])
+  write('slug.yml', 'community: true')
+  expect(inline('false').config.community).toBe(false)
+  const {model, warnings} = await compilePublication({
+    ...config(),
+    allowLocalBaseUrl: true,
+    baseUrl: 'http://localhost:4173',
+  })
+  expect(warnings.join('\n')).toContain('Skipping community.json')
+  expect(publicationManifests(model)['community.json']).toBeUndefined()
+  const noRemote = await compilePublication({...config(), owner: ''})
+  expect(publicationManifests(noRemote.model)['community.json']).toBeUndefined()
+})
+
+it('leaves local Comments preview URLs out of the public Community manifest', async () => {
+  write('slug.yml', 'community: true\ncomments: {origin: http://localhost:8787}')
+  write('posts/entry.md', dated + '# Post')
+  const {model} = await compilePublication({...config(), allowLocalBaseUrl: true})
+  const manifests = publicationManifests(model)
+  expect(manifests['comments.json']).toContain('/journal/posts/entry')
+  const manifest = JSON.parse(manifests['community.json']!)
+  expect(manifest).not.toHaveProperty('commentsOrigin')
+  expect(manifest.articles[0]).not.toHaveProperty('discussionUrl')
+})
 
 it('links translated articles using published routes, with the configured language first', async () => {
   write('slug.yml', 'lang: zh-CN\npages: [walk.md]\nnav: [/, /posts]')

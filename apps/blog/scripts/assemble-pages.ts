@@ -5,8 +5,7 @@ import {documentRoute, exportSlug, exportSection} from '../src/lib/export-slug'
 import fs from 'node:fs'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {COMMENTS_MANIFEST} from '@slug/contract'
-import {commentsManifest, countPosts} from '../src/build/article-groups'
+import {countPosts, publicationManifests} from '../src/build/article-groups'
 import {renderAliasRedirectHtml, resolveAliasTarget} from '../src/build/aliases'
 import {generateSitemapXml} from '../src/build/sitemap'
 import type {PageRecord, PublicationModel} from '../src/build/types'
@@ -212,10 +211,8 @@ export async function assemblePagesArtifact(input: AssemblePagesInput): Promise<
       }
     }
 
-    // A reader can't select a privileged destination on the app's behalf.
-    if (input.model.site.comments) {
-      const manifest = commentsManifest(input.model)
-      fs.writeFileSync(path.join(stagingDir, COMMENTS_MANIFEST), manifest)
+    for (const [file, manifest] of Object.entries(publicationManifests(input.model))) {
+      if (manifest !== undefined) fs.writeFileSync(path.join(stagingDir, file), manifest)
     }
 
     // 7. Copy referenced local assets from contentDir into stagingDir preserving relative POSIX paths.

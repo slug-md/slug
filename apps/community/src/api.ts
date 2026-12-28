@@ -6,6 +6,14 @@ export interface Session {
   demo: boolean
 }
 
+export interface BlogSource {
+  repoId: number
+  repo: string
+  baseUrl: string
+  articles: number
+  syncedAt: number
+}
+
 export async function request<T>(url: string, data?: object): Promise<T> {
   const response = await fetch(
     url,

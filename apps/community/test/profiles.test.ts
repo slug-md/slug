@@ -43,11 +43,6 @@ beforeEach(async () => {
 const read = (after: string | null = null) => profile(db, author.id, null, after)
 
 it('only shows a new account to its owner until they contribute or save a profile', async () => {
-  const article = db.prepare(`
-    INSERT INTO blog_articles(id, source_repo_id, canonical_url, author_id, author_login, title, excerpt, created_at)
-    VALUES ('article', 27, 'https://example.com/', 101, 'writer', 'Title', 'Excerpt', 42)
-  `)
-  await article.run()
   const empty = {
     author,
     name: null,
@@ -57,6 +52,7 @@ it('only shows a new account to its owner until they contribute or save a profil
     website: null,
     postCount: 0,
     commentCount: 0,
+    articleCount: 0,
     items: [],
     next: null,
   }
@@ -71,6 +67,33 @@ it('only shows a new account to its owner until they contribute or save a profil
   expect((await profile(db, author.id, renamed, null)).author).toEqual(renamed)
   await saveProfile(db, renamed, {bio: ' ', website: ''})
   expect(await read()).toEqual({...empty, author: renamed, useGitHub: false})
+})
+
+it('shows article-only authors and preserves the original article and optional thread URLs', async () => {
+  const article = db.prepare(`
+    INSERT INTO blog_articles(id, source_repo_id, canonical_url, author_id, author_login, title, excerpt, created_at, thread_url)
+    VALUES (?, 27, ?, 101, 'writer', 'Title', 'Excerpt', ?, ?)
+  `)
+  const canonicalUrl = 'https://blog.example/posts/100%25'
+  const threadUrl =
+    'https://comments.example/thread/?owner=writer&repo=blog&article=' + encodeURIComponent(canonicalUrl)
+  const latest = crypto.randomUUID()
+  const older = crypto.randomUUID()
+  await db.batch([
+    article.bind(latest, canonicalUrl, 42, threadUrl),
+    article.bind(older, 'https://blog.example/posts/old', -1, null),
+  ])
+  const common = {kind: 'article', title: 'Title', excerpt: 'Excerpt'}
+  const result = await read()
+  expect(result).toMatchObject({author, articleCount: 2, postCount: 0, commentCount: 0, next: null})
+  expect(result.items).toEqual([
+    {...common, id: latest, canonicalUrl, threadUrl, createdAt: 42},
+    {...common, id: older, canonicalUrl: 'https://blog.example/posts/old', createdAt: -1},
+  ])
+  expect((await read('42:' + latest + ':article')).items).toEqual(result.items.slice(1))
+  expect((await read('-1:' + older + ':article')).items).toEqual([])
+  await db.prepare('DELETE FROM blog_articles WHERE source_repo_id = 27').run()
+  await expect(read()).rejects.toMatchObject({status: 404})
 })
 
 it('previews GitHub defaults only for the owner and keeps synced accounts private until participation', async () => {
@@ -199,6 +222,7 @@ it('combines native activity across renames, including replies in other peopleâ€
     website: null,
     postCount: 1,
     commentCount: 1,
+    articleCount: 0,
     next: null,
     items: [
       {kind: 'comment', id: reply, postId: other, title: 'Other question', excerpt: 'Answer', createdAt: 4},
@@ -220,10 +244,14 @@ it('paginates by timestamp, ID and kind while keeping totals and login current',
   const comment = db.prepare(`
     INSERT INTO forum_comments(id, post_id, author_id, author_login, body, created_at) VALUES (?, ?, 101, 'old', 'Reply', 10)
   `)
-  await db.batch([...ids.map(id => post.bind(id, 'old', 10)), comment.bind(ids[0], ids[0])])
+  const article = db.prepare(`
+    INSERT INTO blog_articles(id, source_repo_id, canonical_url, author_id, author_login, title, excerpt, created_at)
+    VALUES (?, 27, 'https://blog.example/posts/test', 101, 'old', 'Title', 'Excerpt', 10)
+  `)
+  await db.batch([...ids.map(id => post.bind(id, 'old', 10)), comment.bind(ids[0], ids[0]), article.bind(ids[0])])
   await saveProfile(db, author, {bio: 'Hello'})
   const first = await read()
-  expect(first).toMatchObject({author, postCount: 20, commentCount: 1})
+  expect(first).toMatchObject({author, postCount: 20, commentCount: 1, articleCount: 1})
   expect(first.items.map(row => row.id)).toEqual(ids.toReversed())
   expect(first.next).toBeTruthy()
   await post.bind(crypto.randomUUID(), 'renamed', Date.now() + 1).run()
@@ -233,10 +261,14 @@ it('paginates by timestamp, ID and kind while keeping totals and login current',
     bio: 'Hello',
     postCount: 21,
     commentCount: 1,
-    items: [{kind: 'comment', id: ids[0]}],
+    articleCount: 1,
+    items: [
+      {kind: 'comment', id: ids[0]},
+      {kind: 'article', id: ids[0]},
+    ],
     next: null,
   })
-  for (const cursor of ['', 'bad', '10:bad:comment', `10:${ids[0]}:article`, `10:${ids[0]}:comment:extra`])
+  for (const cursor of ['', 'bad', '10:bad:comment', `10:${ids[0]}:invalid`, `10:${ids[0]}:comment:extra`])
     await expect(read(cursor)).rejects.toMatchObject({status: 400})
 })
 

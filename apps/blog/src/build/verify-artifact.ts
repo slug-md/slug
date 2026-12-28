@@ -1,7 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import {COMMENTS_MANIFEST} from '@slug/contract'
-import {commentsManifest} from './article-groups'
+import {publicationManifests} from './article-groups'
 import {resolveAliasTarget} from './aliases'
 import {searchCacheTag} from './search-index'
 import {searchablePage} from '../lib/search'
@@ -304,14 +303,15 @@ export function verifyPagesArtifact(outputDir: string, model: PublicationModel, 
       })
     }
   }
-  const manifest = path.join(outputDir, COMMENTS_MANIFEST)
-  const expected = model.site.comments ? commentsManifest(model) : undefined
-  if ((fs.existsSync(manifest) ? fs.readFileSync(manifest, 'utf8') : undefined) !== expected) {
-    diagnostics.push({
-      file: COMMENTS_MANIFEST,
-      code: 'INVALID_MANIFEST',
-      message: 'Comments manifest does not match the publication',
-    })
+  for (const [file, expected] of Object.entries(publicationManifests(model))) {
+    const manifest = path.join(outputDir, file)
+    if ((fs.existsSync(manifest) ? fs.readFileSync(manifest, 'utf8') : undefined) !== expected) {
+      diagnostics.push({
+        file,
+        code: 'INVALID_MANIFEST',
+        message: `${file} does not match the publication`,
+      })
+    }
   }
 
   // Ensure all referenced local assets were copied into the artifact

@@ -1,9 +1,16 @@
 -- The two sources can have identical IDs and timestamps without sharing a thread.
-INSERT OR IGNORE INTO blog_articles
-  (id, source_repo_id, canonical_url, author_id, author_login, title, excerpt, topic, created_at)
+INSERT INTO blog_articles
+  (id, source_repo_id, canonical_url, author_id, author_login, title, excerpt, topic, created_at, thread_url)
 SELECT id, 27, 'https://blog.example/journal/posts/100%25', author_id, author_login,
-       'A post on my blog', 'Keep the canonical URL.', topic, created_at
-FROM forum_posts WHERE id = 'ac120f3e-43ca-446d-964c-000000000001';
+       'A post on my blog', 'Keep the canonical URL.', topic, created_at,
+       'https://comments.example/thread/?owner=ivyink&repo=journal&article=https%3A%2F%2Fblog.example%2Fjournal%2Fposts%2F100%2525&category=general'
+FROM forum_posts WHERE id = 'ac120f3e-43ca-446d-964c-000000000001'
+ON CONFLICT(id) DO UPDATE SET thread_url = excluded.thread_url;
+
+-- This author publishes articles without participating in native discussions.
+INSERT OR IGNORE INTO blog_articles (id, source_repo_id, canonical_url, author_id, author_login, title, excerpt, created_at)
+VALUES ('ac120f3e-43ca-446d-964c-000000000090', 28, 'https://reed.example/posts/notes', 199, 'reednotes',
+        'Quiet notes', 'A post with comments disabled.', 1600000000900);
 
 -- Keep older pages deterministic while other browsers publish test discussions.
 WITH RECURSIVE pages(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM pages WHERE n < 21)

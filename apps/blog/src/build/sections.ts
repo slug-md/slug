@@ -162,7 +162,7 @@ export function reservedRoot(name: string) {
   return (
     reservedSegment(name) ||
     name.toLowerCase() === ARTICLE_ROUTE_SEGMENT ||
-    /^(?:404|assets|_next|feed\.xml|sitemap\.xml|comments\.json|CNAME)$/i.test(name)
+    /^(?:404|assets|_next|feed\.xml|sitemap\.xml|comments\.json|community\.json|CNAME)$/i.test(name)
   )
 }
 
