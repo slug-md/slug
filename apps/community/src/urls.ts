@@ -26,10 +26,13 @@ export const articleUrl = (id: string, title: string) => entryUrl('articles', id
 
 export const topicUrl = (topic: string) => '/topics/' + encodeURIComponent(topic)
 
-export function feedUrl({topic, ...filters}: Record<string, string | null>) {
-  const articles = !topic && filters.kind === 'article'
+export function feedUrl({scope, topic, ...filters}: Record<string, string | null>) {
+  const following = scope === 'following'
+  const articles = !following && !topic && filters.kind === 'article'
   if (articles) delete filters.kind
   const params = new URLSearchParams()
+  if (following && topic) params.set('topic', topic)
   for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value)
-  return (topic ? topicUrl(topic) : articles ? '/articles' : '/') + (params.size ? '?' + params : '')
+  const path = following ? '/following' : topic ? topicUrl(topic) : articles ? '/articles' : '/'
+  return path + (params.size ? '?' + params : '')
 }

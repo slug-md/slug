@@ -1,8 +1,9 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react'
-import {BookIcon, CommentDiscussionIcon, CommentIcon, LinkIcon, PencilIcon} from '@primer/octicons-react'
+import {BookIcon, CommentDiscussionIcon, CommentIcon, LinkIcon, PencilIcon, PeopleIcon} from '@primer/octicons-react'
 import {Button, LinkButton, TextInput, Textarea} from '@primer/react'
-import {request} from './api'
-import type {Activity, Profile} from './model'
+import {loginUrl, request} from './api'
+import type {Activity, FollowStatus, Profile, Viewer} from './model'
+import {FollowButton} from './FollowButton'
 import {commentUrl, postUrl, profileUrl} from './urls'
 import {ArticlePreview, Avatar, Back, Timestamp, useHydrated} from './shared'
 import {Metadata} from './Metadata'
@@ -119,13 +120,16 @@ function Contribution({item}: {item: Activity}) {
 
 interface ProfileProps {
   initial: Profile
-  own: boolean
+  viewer: Viewer | null
+  follow: FollowStatus
   archive: boolean
   canonical: string
 }
 
-export function ProfilePage({initial, own, archive, canonical}: ProfileProps) {
+export function ProfilePage({initial, viewer, follow, archive, canonical}: ProfileProps) {
   const {author, postCount, commentCount, articleCount, items, next} = initial
+  const own = viewer?.id === author.id
+  const [followerCount, setFollowerCount] = useState(follow.followerCount)
   const ready = useHydrated()
   const [details, setDetails] = useState<Details>(initial)
   const [editing, setEditing] = useState(false)
@@ -169,7 +173,10 @@ export function ProfilePage({initial, own, archive, canonical}: ProfileProps) {
                   {details.website}
                 </a>
               )}
-              {own && (
+              <span className={styles.stat}>
+                <PeopleIcon /> {followerCount} {followerCount === 1 ? 'follower' : 'followers'}
+              </span>
+              {own ? (
                 <>
                   <Button
                     ref={edit}
@@ -186,6 +193,15 @@ export function ProfilePage({initial, own, archive, canonical}: ProfileProps) {
                     Manage blogs
                   </LinkButton>
                 </>
+              ) : viewer ? (
+                <FollowButton
+                  author={author}
+                  initial={follow.following}
+                  size="medium"
+                  onChange={status => setFollowerCount(status.followerCount)}
+                />
+              ) : (
+                <LinkButton href={loginUrl({profile: author.id})}>Sign in to follow</LinkButton>
               )}
             </div>
           )}

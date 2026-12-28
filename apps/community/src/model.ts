@@ -14,6 +14,17 @@ export interface Viewer {
   login: string
 }
 
+export interface FollowStatus {
+  following: boolean
+  followerCount: number
+}
+
+export interface FollowingList {
+  items: {id: number; login: string | null; avatarUrl?: string}[]
+  next: string | null
+  total: number
+}
+
 export interface Entry {
   id: string
   title: string

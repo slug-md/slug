@@ -233,6 +233,8 @@ const reader = '/articles/' + postId + '/' + encodeURIComponent('café-日本語
 it.each([
   ['', '/'],
   ['&new=1', '/?new=1'],
+  ['&following=1', '/following'],
+  ['&profile=123', '/users/123'],
   ['&post=' + postId, '/?post=' + postId],
   ['&reader=' + encodeURIComponent(reader), reader + '#comments'],
 ])('returns to the originating community page after sign-in (%s)', async (suffix, destination) => {
@@ -310,6 +312,17 @@ it('allows only explicitly configured community logins, identities and local des
   }
   const config = {...env, COMMUNITY_ORIGIN: community}
   for (const suffix of [
+    '&following=0',
+    '&following=1&profile=123',
+    '&following=1&returnTo=//other.example',
+    '&profile=123&profile=456',
+    '&profile=//other.example',
+    '&profile=123%2Fother',
+    '&profile=0',
+    '&profile=-1',
+    '&profile=001',
+    '&profile=1e3',
+    '&profile=9007199254740992',
     '&post=//other.example',
     '&reader=' + encodeURIComponent('https://elsewhere.example' + reader),
     '&reader=' + encodeURIComponent('/articles/' + postId + '/..'),

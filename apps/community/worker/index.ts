@@ -2,6 +2,7 @@ import type {D1Database, R2Bucket} from '@cloudflare/workers-types'
 import {HttpError, type GitHubProfile, type Viewer} from '../src/model'
 import vinext from 'vinext/server/pages-router-entry'
 import {forum} from './forum'
+import {followingList, setFollowing} from './follows'
 import {articleImage} from './article-image'
 import {rendering} from './render'
 import {githubAvatarUrl, saveProfile, syncGithubProfile} from './profiles'
@@ -130,6 +131,14 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
     if (api) {
       if (!write && path === '/api/viewer') return json(session)
       const data = write ? await readBody(request) : null
+      if (path === '/api/following') {
+        if (!viewer) throw new HttpError(401, 'Sign in to manage the authors you follow.')
+        return json(
+          data
+            ? await setFollowing(env.DB, viewer, data)
+            : await followingList(env.DB, viewer, url.searchParams.get('cursor')),
+        )
+      }
       if (path === '/api/blogs') {
         if (!viewer) throw new HttpError(401, 'Sign in to manage your blogs.')
         const message = data ? await manageBlogs(env, url.origin, viewer, data) : undefined

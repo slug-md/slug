@@ -29,5 +29,5 @@ export function ArticleThread({threadUrl, returnPath}: {threadUrl: string; retur
     const value = source.get(name)
     if (value) params.set(name, value)
   }
-  return <Discussion query={params.toString()} loginUrl={loginUrl(undefined, false, returnPath)} />
+  return <Discussion query={params.toString()} loginUrl={loginUrl({reader: returnPath})} />
 }

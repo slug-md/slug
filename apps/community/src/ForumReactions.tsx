@@ -42,7 +42,7 @@ export function ForumReactions({post, comment, session, onChange}: Props) {
         reactionGroups={item.reactionGroups}
         canUpvote={canWrite && !comment?.parent}
         canReact={canWrite}
-        signInUrl={!session.viewer && !post.locked ? loginUrl(post.id) : undefined}
+        signInUrl={!session.viewer && !post.locked ? loginUrl({post: post.id}) : undefined}
         onToggleUpvote={upvoted => save({action: 'upvote', upvoted})}
         onToggleReaction={(content, reacted) => save({action: 'react', content, reacted})}
       />

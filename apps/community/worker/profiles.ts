@@ -98,6 +98,20 @@ function defaults(github?: Snapshot): Details {
   return {bio: github?.bio ?? '', website: github?.website ?? null, useGitHub: true}
 }
 
+// Only public contributions and explicit saves establish a public profile.
+// Filter each source by ID so SQLite can merge its author indexes even in
+// a correlated lookup for one page of followed authors.
+export function publicLogin(id: '?1' | '?2' | 'f.author_id') {
+  return `(SELECT author_login FROM (
+    SELECT author_login, updated_at AS observed FROM forum_profiles WHERE author_id = ${id}
+    UNION ALL
+    SELECT author_login, created_at FROM community_feed WHERE author_id = ${id}
+    UNION ALL
+    SELECT author_login, created_at FROM forum_comments WHERE author_id = ${id}
+    ORDER BY observed DESC LIMIT 1
+  ))`
+}
+
 export async function profile(
   db: D1Database,
   id: number,
@@ -107,18 +121,8 @@ export async function profile(
 ): Promise<Profile> {
   if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(404, 'Profile not found.')
   const args = after === null ? [] : cursor(after)
-  // Only public contributions and explicit saves establish a public profile.
-  // Keep this visibility check independent of the page cursor and GitHub sync.
   const summary = db.prepare(`
-    WITH latest AS (
-      SELECT author_login, updated_at AS observed FROM forum_profiles WHERE author_id = ?1
-      UNION ALL
-      SELECT author_login, created_at FROM community_feed WHERE author_id = ?1
-      UNION ALL
-      SELECT author_login, created_at FROM forum_comments WHERE author_id = ?1
-      ORDER BY observed DESC LIMIT 1
-    )
-    SELECT (SELECT author_login FROM latest) AS login,
+    SELECT ${publicLogin('?1')} AS login,
            (SELECT count(*) FROM forum_posts WHERE author_id = ?1) AS postCount,
            (SELECT count(*) FROM forum_comments WHERE author_id = ?1) AS commentCount,
            (SELECT count(*) FROM blog_articles WHERE author_id = ?1) AS articleCount,

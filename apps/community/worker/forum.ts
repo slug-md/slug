@@ -116,12 +116,20 @@ function discussion(row: PostRow): Discussion {
 }
 
 export async function feed(db: D1Database, params: URLSearchParams, viewer: Viewer | null): Promise<Feed> {
+  const scope = params.get('scope')
   const kind = params.get('kind')
   const tag = topic(params.get('topic'))
   const query = params.get('q')?.trim()
   const after = params.get('cursor')
   const where: string[] = []
   const args: (number | string)[] = []
+  const fromFollowing = 'author_id IN (SELECT author_id FROM author_follows WHERE follower_id = ?)'
+  if (scope !== null) {
+    if (scope !== 'following') throw new HttpError(400, 'Unknown feed scope.')
+    if (!viewer) throw new HttpError(401, 'Sign in to see posts from authors you follow.')
+    where.push(fromFollowing)
+    args.push(viewer.id)
+  }
   if (kind !== null) {
     if (kind !== 'discussion' && kind !== 'article') throw new HttpError(400, 'Unknown feed type.')
     where.push('kind = ?')
@@ -151,15 +159,17 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
     )
     SELECT p.*, ${stats} FROM page p ORDER BY created_at DESC, id DESC, kind DESC
   `)
+  const topicScope = scope ? 'AND ' + fromFollowing : ''
   const popular = db.prepare(`
     SELECT topic, sum(n) AS count FROM (
-      SELECT topic, count(*) AS n FROM forum_posts WHERE topic IS NOT NULL GROUP BY topic
+      SELECT topic, count(*) AS n FROM forum_posts WHERE topic IS NOT NULL ${topicScope} GROUP BY topic
       UNION ALL
-      SELECT topic, count(*) FROM blog_articles WHERE topic IS NOT NULL GROUP BY topic
+      SELECT topic, count(*) FROM blog_articles WHERE topic IS NOT NULL ${topicScope} GROUP BY topic
     ) GROUP BY topic ORDER BY count DESC, topic LIMIT 8
   `)
   const entriesQuery = page.bind(...args, feedSize + 1, viewer?.id ?? null)
-  const [entries, topics] = await db.batch(after ? [entriesQuery] : [entriesQuery, popular])
+  const topicsQuery = scope && viewer ? popular.bind(viewer.id, viewer.id) : popular
+  const [entries, topics] = await db.batch(after ? [entriesQuery] : [entriesQuery, topicsQuery])
   const results = entries.results as FeedRow[]
   const last = results[feedSize - 1]
   return {

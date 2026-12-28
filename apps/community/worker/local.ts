@@ -129,7 +129,11 @@ const fixture = {
     if (url.pathname === '/auth/login' && request.method === 'GET') {
       const destination = new URL('/', url)
       const reader = url.searchParams.get('reader')
-      if (reader?.startsWith('/articles/')) {
+      const profile = url.searchParams.get('profile')
+      if (url.searchParams.get('following') === '1') destination.pathname = '/following'
+      else if (profile && /^[1-9]\d*$/.test(profile) && Number.isSafeInteger(Number(profile)))
+        destination.pathname = '/users/' + profile
+      else if (reader?.startsWith('/articles/')) {
         destination.pathname = reader
         destination.hash = 'comments'
       }

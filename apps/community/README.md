@@ -1,6 +1,6 @@
 # Slug Community
 
-Community is an optional forum and article reader. Its Cloudflare Worker renders the forum with Vinext and stores profiles, posts, comments, upvotes, reactions and locks in its own D1 database. Anyone can read, search and follow links with JavaScript disabled. Signing in with GitHub lets a reader participate without a blog, a repository or a GitHub App installation of their own. Forum activity never creates or updates a GitHub Discussion.
+Community is an optional forum and article reader. Its Cloudflare Worker renders the forum with Vinext and stores profiles, follows, posts, comments, upvotes, reactions and locks in its own D1 database. Anyone can read, search and follow links with JavaScript disabled. Signing in with GitHub lets a reader participate without a blog, a repository or a GitHub App installation of their own. Forum activity never creates or updates a GitHub Discussion.
 
 ## Try it locally
 
@@ -8,13 +8,15 @@ From the workspace root, run `pnpm install --frozen-lockfile` once, then `pnpm d
 
 The local command builds the Worker and UI, applies migrations to local D1 and seeds eight sample discussions. Click **Demo sign in** to use the local moderator account `river`. Open **river** in the header to edit your profile. Try **New post**, preview Markdown, publish, edit the title and reply to a comment. Use the up arrow to vote, the smiley to add an emoji, or **Lock discussion** to stop changes. Sign out to check the public view. Restart the command after source edits. The demo persists in `apps/community/.wrangler/demo`. Restarting restores missing sample rows and keeps your own posts.
 
+To try following, open **ivyink** while signed in and choose **Follow**. Open **Following** in the header to see their discussion. Select **Manage authors** to unfollow them.
+
 To try aggregation, open **river → Manage blogs**, enter `journal` and choose **Connect blog**. Open **Articles → Mapping river bends in journal** and try an upvote, an emoji and a reply. Open **Old bridges in journal** to see a post with comments turned off. The demo uses local D1 and R2, example publisher URLs and a simulated GitHub thread that resets when the Worker restarts. **Disconnect** removes those entries.
 
 [The demo entry point](worker/local.ts) only serves loopback hosts. The [production Worker](worker/index.ts) uses the Comments service binding for identity and Pages verification. It has no demo account.
 
 ## Rendering and discovery
 
-The [Vinext Pages Router](pages) renders HTML on each request. The [page loaders](worker/render.ts) read D1 directly through the same queries as the JSON API. React hydrates the page for writing, voting, reacting, moderation and sign-out. Controls that need JavaScript stay disabled until their handlers are ready.
+The [Vinext Pages Router](pages) renders HTML on each request. The [page loaders](worker/render.ts) read D1 directly through the same queries as the JSON API. React hydrates the page for following authors, writing, voting, reacting, moderation and sign-out. Controls that need JavaScript stay disabled until their handlers are ready.
 
 - `/` and `/topics/<topic>` support search, filters and links to older posts. Search results and the composer at `/new` have a `noindex` directive.
 - `/articles` lists connected blogs’ posts. A full article opens at `/articles/<uuid>/<slug>`. Articles with an older title redirect to the current slug. The [reader](pages/articles) renders the complete text and table of contents without JavaScript.
@@ -26,7 +28,7 @@ HTML and API responses use `private, no-store` because they can include viewer-s
 
 ## Profiles, edits and replies
 
-Select an author to open `/users/<numeric-id>/<login>`. The GitHub account ID identifies the author across login changes. The profile shows counts and the latest 20 contributions, with links to older activity. A public profile requires at least one post, comment, indexed article or saved Community profile. Just signing in, voting or reacting keeps the account private.
+Select an author to open `/users/<numeric-id>/<login>`. The GitHub account ID identifies the author across login changes. The profile shows counts and the latest 20 contributions, with links to older activity. A public profile requires at least one post, comment, indexed article or saved Community profile. Just signing in, following authors, voting or reacting keeps the account private.
 
 GitHub supplies the name, avatar, bio and HTTPS website at sign-in. You can preview these details on your profile immediately. Community caches them in D1 when you publish, edit or save your profile, so readers can browse without contacting the GitHub API. Older sessions can sign in again to pick up these defaults. If an avatar is unavailable, Community shows an identicon.
 
@@ -37,6 +39,14 @@ Authors can edit the title, topic and body of their own discussions and the text
 **Write a reply** opens an inline Markdown editor. Use **Reply** on an existing reply to address its author. A single timeline keeps deeper conversations readable on small screens. Each reply links back to its parent even across pages. Select a comment timestamp to open its permalink.
 
 Authors and moderators can open **…** in the upper-right corner of a comment or reply and select **Delete comment**. Confirming removes the comment and keeps its replies in the discussion.
+
+## Follow authors
+
+Sign in and select **Follow** on an author’s profile, article or discussion. **Following** at `/following` shows their existing and future articles and discussions in reverse chronological order. Search, topic counts, filters and older pages stay within that feed. Replies, comments and reactions stay out of it. **Explore** at `/` remains the public feed.
+
+**Manage authors** at `/following/authors` lists the people you follow, most recent first. Select **Unfollow** to remove their posts from your feed. Both pages render on the server, require a session to show personal data and use `noindex`. Profiles show a public follower count. Only you can see the list of authors you follow.
+
+Community stores follows by numeric GitHub account ID in [D1](migrations/0008_author_follows.sql). Following someone here leaves your GitHub follows unchanged. New follows require a public profile and you cannot follow yourself. If an author removes their last public contribution and has no saved profile, the list shows an unavailable author you can still unfollow. If they publish again under the same account, their posts reappear automatically.
 
 ## Votes and reactions
 
@@ -57,7 +67,9 @@ The [D1 migration](migrations/0001_forum.sql) defines separate tables for each s
 
 Deleting a post also deletes its comments, votes and reactions. Locking blocks new comments, replies, edits and changes to votes or reactions. Moderators can delete content, but only the author can edit it. Moderator and ownership checks use numeric account IDs. The login shown on a contribution is a snapshot from the session that created it.
 
-- `GET /api/feed` returns 20 entries at a time, newest first. Combine optional `kind`, `topic` and `q` filters. Search matches a literal substring in titles, contents or author logins with SQLite's ASCII case folding. Topic counts span all entries.
+- `GET /api/feed` returns 20 entries at a time, newest first. Combine optional `kind`, `topic` and `q` filters. Search matches a literal substring in titles, contents or author logins with SQLite's ASCII case folding. Add `scope=following` for the signed-in reader’s feed. Topic counts cover all entries in the selected feed.
+- `GET /api/following` returns the signed-in reader’s followed authors, 20 per page, with a total and a `next` cursor. Pass it back as `cursor` for the next page.
+- `POST /api/following` accepts `{"authorId":101,"following":true}`. Set `following` to `false` to unfollow. The response includes `following` and `followerCount`. Retrying the same request is safe.
 - `GET /api/posts/<uuid>` returns the post with its newest 30 comments in chronological order. Add `?comment=<uuid>` to end the page at a specific comment. Both reads return a `next` cursor for older results. Pass it back as `cursor`, keeping the same filters.
 - `POST /api/posts` accepts a title, Markdown body and optional topic. `POST /api/posts/<uuid>` supports `comment`, `edit`, `upvote`, `react`, `delete` and `lock`. Pass `parentId` with `comment` to reply within the discussion. Pass `commentId` with `edit` to edit a comment. Each edit requires the body and the last observed `editedAt`, initially `null`. A stale version returns HTTP 409.
 - Send `{"action":"upvote","upvoted":true}` or `{"action":"react","content":"HEART","reacted":true}` to `POST /api/posts/<uuid>`. Include `commentId` to target a comment. Use a [reaction name](../../packages/contract/src/constants.ts) and set the boolean to `false` to remove a selection. Retrying the same state is safe. Responses include the updated counts and the viewer's selections.
@@ -95,7 +107,7 @@ Use one public origin for Community and hosted comment threads to share the firs
 2. In [the community Worker configuration](worker/wrangler.jsonc), match the `COMMENTS` service name to that deployment. Set `COMMENTS_ORIGIN` to the exact public HTTPS origin of that same Comments deployment (default `https://comments.slug.md`). If it only serves the Community origin, remove the alias. Assign Community the public hostname. Only one Worker can own that custom domain. If using a new hostname, configure participating blogs to use it as their comments origin to share login. A separate comments hostname can keep serving existing blogs with its own host-only cookies.
 3. Create a separate D1 database with `pnpm --filter community exec wrangler d1 create slug-community` and set its `database_id` on the `DB` binding. Optionally add a `MODERATOR_IDS` Worker variable containing comma-separated numeric GitHub user IDs. The default grants no moderator privileges.
 4. Create a private R2 bucket with `pnpm --filter community exec wrangler r2 bucket create slug-community-articles` and match the `ARTICLES` binding to its name. The Worker serves only active article copies and verified images. Leave public bucket access disabled.
-5. Apply migrations and deploy from the workspace root. Existing installations need the migrations for [edits and replies](migrations/0002_edits_replies.sql), [profile overrides](migrations/0003_profiles.sql), [GitHub defaults](migrations/0004_github_profiles.sql), [votes and reactions](migrations/0005_engagement.sql), [blog sources](migrations/0006_blog_sources.sql) and [the reader](migrations/0007_article_reader.sql). Migration 0005 converts every existing like to a heart from the same account and replaces the old likes tables. Migration 0006 records verified sites, adds thread links and updates the mixed feed. Migration 0007 adds article object references and the removal queue. Deploy Comments with the internal `/auth/pages` lookup and article login returns before deploying Community. The deploy script rebuilds the production Worker and uses the generated `dist/server/wrangler.json` with assets in `dist/client`. Local builds use separate `out/demo` and `out/e2e` directories.
+5. Apply migrations and deploy from the workspace root. Existing installations need the migrations for [edits and replies](migrations/0002_edits_replies.sql), [profile overrides](migrations/0003_profiles.sql), [GitHub defaults](migrations/0004_github_profiles.sql), [votes and reactions](migrations/0005_engagement.sql), [blog sources](migrations/0006_blog_sources.sql), [the reader](migrations/0007_article_reader.sql) and [author follows](migrations/0008_author_follows.sql). Migration 0005 converts every existing like to a heart from the same account and replaces the old likes tables. Migration 0006 records verified sites, adds thread links and updates the mixed feed. Migration 0007 adds article object references and the removal queue. Migration 0008 adds the author follow table and its indexes. Deploy Comments with the internal `/auth/pages` lookup and the login returns for articles, profiles and Following before deploying Community. The deploy script rebuilds the production Worker and uses the generated `dist/server/wrangler.json` with assets in `dist/client`. Local builds use separate `out/demo` and `out/e2e` directories.
 
 ```sh
 pnpm --filter community exec wrangler d1 migrations apply DB --remote -c worker/wrangler.jsonc

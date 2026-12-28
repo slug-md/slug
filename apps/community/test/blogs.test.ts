@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto'
+import type {GetServerSidePropsContext} from 'next'
 import {
   communityArticlePath,
   MANIFEST_MAX_BYTES,
@@ -10,13 +11,16 @@ import {
 } from '@slug/contract'
 import {afterAll, beforeAll, beforeEach, expect, it, vi} from 'vitest'
 import {getPlatformProxy} from 'wrangler'
+import {articleUrl} from '../src/urls'
 import type {Env} from '../worker'
 import {articleImage} from '../worker/article-image'
 import {listBlogs, manageBlogs, refreshDue} from '../worker/blogs'
+import {setFollowing} from '../worker/follows'
 import {feed} from '../worker/forum'
 import {profile} from '../worker/profiles'
 import {collectArticles} from '../worker/publication'
 import {readArticle} from '../worker/reader'
+import {reading, rendering} from '../worker/render'
 import {migrate} from './database'
 
 const origin = 'https://community.example'
@@ -55,6 +59,7 @@ afterAll(async () => dispose?.())
 beforeEach(async () => {
   const {DB} = env
   await DB.batch([
+    DB.prepare('DELETE FROM author_follows'),
     DB.prepare('DELETE FROM blog_articles'),
     DB.prepare('DELETE FROM blog_sources'),
     DB.prepare('DELETE FROM article_cleanup'),
@@ -151,6 +156,33 @@ it('indexes the verified Pages manifest and preserves the shared Comments identi
   ])
   expect(rows[1]).not.toHaveProperty('threadUrl')
   expect(await profile(env.DB, viewer.id, null, null)).toMatchObject({articleCount: 2, items: [{threadUrl}, {}]})
+})
+
+it('shares follows across the article reader and feed, including after a blog reconnects', async () => {
+  await connect()
+  const reader = {id: 13, login: 'reader'}
+  const [{id, title}] = await articles()
+  const url = new URL(articleUrl(id, title), origin)
+  const params: GetServerSidePropsContext['params'] = {id}
+  const load = (account: typeof reader | null) =>
+    rendering.run(
+      {db: env.DB, articles: env.ARTICLES, url, session: {viewer: account, moderator: false, demo: false}},
+      () => reading({params, res: {statusCode: 200}} as GetServerSidePropsContext),
+    )
+  const following = async () => (await feed(env.DB, new URLSearchParams({scope: 'following'}), reader)).items
+  expect(await load(reader)).toMatchObject({props: {following: false}})
+  await setFollowing(env.DB, reader, {authorId: viewer.id, following: true})
+  expect(await load(reader)).toMatchObject({props: {following: true}})
+  expect(await load(viewer)).toMatchObject({props: {following: null}})
+  expect(await load(null)).toMatchObject({props: {following: null}})
+  expect(await following()).toEqual(await articles())
+  await manageBlogs(env, origin, viewer, {action: 'disconnect', repoId})
+  expect(await following()).toEqual([])
+  await connect()
+  expect(await following()).toMatchObject([
+    {kind: 'article', readable: true},
+    {kind: 'article', readable: true},
+  ])
 })
 
 it('updates metadata in place and removes stale entries and thread links when comments are turned off', async () => {

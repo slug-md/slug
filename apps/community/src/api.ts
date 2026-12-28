@@ -29,7 +29,21 @@ export async function request<T>(url: string, data?: object): Promise<T> {
 }
 
 export const endpoint = (id: string) => '/api/posts/' + encodeURIComponent(id)
-export const loginUrl = (post?: string, create = false, reader?: string) =>
-  reader
-    ? '/auth/login?' + new URLSearchParams({community: '1', reader})
-    : '/auth/login?community=1' + (post ? '&post=' + encodeURIComponent(post) : create ? '&new=1' : '')
+
+export interface LoginTarget {
+  post?: string
+  create?: boolean
+  reader?: string
+  profile?: number
+  following?: boolean
+}
+
+export function loginUrl({post, create, reader, profile, following}: LoginTarget = {}) {
+  const params = new URLSearchParams({community: '1'})
+  if (reader) params.set('reader', reader)
+  else if (profile) params.set('profile', String(profile))
+  else if (following) params.set('following', '1')
+  else if (post) params.set('post', post)
+  else if (create) params.set('new', '1')
+  return '/auth/login?' + params
+}

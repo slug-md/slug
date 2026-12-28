@@ -11,7 +11,8 @@ import {LinkButton} from '@primer/react'
 import {createContext, useContext, useState, useSyncExternalStore} from 'react'
 import type {Activity, Article, Viewer} from './model'
 import {articleUrl, feedUrl, profileUrl} from './urls'
-import {loginUrl} from './api'
+import {loginUrl, type LoginTarget} from './api'
+import type {Filters} from './Feed'
 import styles from './Community.module.css'
 
 const subscribe = () => () => {}
@@ -33,19 +34,9 @@ export function Back() {
   )
 }
 
-export function SignIn({
-  demo,
-  post,
-  create,
-  reader,
-}: {
-  demo: boolean
-  post?: string
-  create?: boolean
-  reader?: string
-}) {
+export function SignIn({demo, ...target}: {demo: boolean} & LoginTarget) {
   return (
-    <LinkButton leadingVisual={demo ? PersonIcon : MarkGithubIcon} href={loginUrl(post, create, reader)}>
+    <LinkButton leadingVisual={demo ? PersonIcon : MarkGithubIcon} href={loginUrl(target)}>
       {demo ? 'Demo sign in' : 'Sign in with GitHub'}
     </LinkButton>
   )
@@ -131,15 +122,21 @@ export function Author({author, createdAt, editedAt, locked}: AuthorProps) {
   )
 }
 
-export function Topic({name}: {name: string}) {
+export function Topic({name, filters}: {name: string; filters?: Filters}) {
   return (
-    <a className={styles.topic} href={feedUrl({topic: name})}>
+    <a className={styles.topic} href={feedUrl({...filters, topic: name})}>
       {name}
     </a>
   )
 }
 
-export function ArticlePreview({item}: {item: Article | Extract<Activity, {kind: 'article'}>}) {
+export function ArticlePreview({
+  item,
+  filters,
+}: {
+  item: Article | Extract<Activity, {kind: 'article'}>
+  filters?: Filters
+}) {
   const reader = item.readable ? articleUrl(item.id, item.title) : null
   const inFeed = 'author' in item
   const Heading = inFeed ? 'h2' : 'h3'
@@ -165,7 +162,7 @@ export function ArticlePreview({item}: {item: Article | Extract<Activity, {kind:
       </Heading>
       {item.excerpt && <p className={styles.excerpt}>{item.excerpt}</p>}
       <div className={styles.actions}>
-        {inFeed && item.topic && <Topic name={item.topic} />}
+        {inFeed && item.topic && <Topic name={item.topic} filters={filters} />}
         <span className={styles.stat}>
           <BookIcon />
           {new URL(item.canonicalUrl).hostname}

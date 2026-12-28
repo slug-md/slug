@@ -14,6 +14,7 @@ import {commentUrl, postUrl, profileUrl} from './urls'
 import type {Reply, Thread} from './model'
 import {Author, Avatar, Back, SignIn, Timestamp, Topic, useHydrated} from './shared'
 import {ForumReactions} from './ForumReactions'
+import {BylineFollow} from './FollowButton'
 import {Composer, type Draft} from './Composer'
 import {Markdown} from './Markdown'
 import {Metadata} from './Metadata'
@@ -62,12 +63,13 @@ function conversation(comments: Reply[]) {
 
 interface Props {
   initial: Thread
+  following: boolean | null
   session: Session
   archive: boolean
   canonical: string
 }
 
-export function DiscussionPage({initial, session, archive, canonical}: Props) {
+export function DiscussionPage({initial, session, following, archive, canonical}: Props) {
   const ready = useHydrated()
   const [thread, setThread] = useState(initial)
   const [error, setError] = useState('')
@@ -304,6 +306,7 @@ export function DiscussionPage({initial, session, archive, canonical}: Props) {
         <h1>{post.title}</h1>
         <div className={styles.actions}>
           <Author author={post.author} createdAt={post.createdAt} editedAt={post.editedAt} locked={post.locked} />
+          <BylineFollow author={post.author} following={following} viewer={viewer} />
           {post.topic && <Topic name={post.topic} />}
         </div>
         {editor?.id === post.id ? (

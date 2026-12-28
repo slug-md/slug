@@ -77,6 +77,10 @@ test('connects a Pages blog, syncs and disconnects it without changing the origi
       await expect(original.getByRole('heading', {name: title})).toBeVisible()
       await expect(original.getByText('Walk upstream', {exact: false})).toBeVisible()
       await expect(original.locator('link[rel=canonical]')).toHaveAttribute('href', canonical)
+      await expect(original.getByRole('link', {name: 'Sign in to follow'})).toHaveAttribute(
+        'href',
+        '/auth/login?community=1&profile=99',
+      )
       await expect(original.getByRole('link', {name: 'notes on old bridges'})).toHaveAttribute(
         'href',
         'https://river.example/' + repo + '/posts/bridges',
@@ -109,6 +113,7 @@ test('connects a Pages blog, syncs and disconnects it without changing the origi
     await expect(discussion).toContainText('I took the same route last spring.')
     await discussion.getByRole('link', {name: /sign in with github/i}).click()
     await expect(page).toHaveURL(baseURL + path + '#comments')
+    await expect(page.getByRole('button', {name: /follow @river/i})).toHaveCount(0)
     const vote = discussion.getByRole('button', {name: 'Upvote (0)'}).first()
     await vote.click()
     await expect(discussion.getByRole('button', {name: 'Upvote (1)'})).toHaveAttribute('aria-pressed', 'true')

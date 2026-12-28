@@ -3,6 +3,7 @@ import {ArrowLeftIcon, ArrowUpRightIcon, CommentIcon, ListUnorderedIcon} from '@
 import type {CommunityBody} from '@slug/contract'
 import type {Session} from '../../../src/api'
 import {ArticleThread} from '../../../src/ArticleThread'
+import {BylineFollow} from '../../../src/FollowButton'
 import {Header} from '../../../src/Header'
 import {Metadata} from '../../../src/Metadata'
 import {PageError} from '../../../src/PageError'
@@ -17,7 +18,7 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
   return reading(context)
 }
 
-type Props = {session: Session; data: Reading; now: number; path: string} | {error: string}
+type Props = {session: Session; data: Reading; following: boolean | null; now: number; path: string} | {error: string}
 
 function Contents({toc}: {toc: CommunityBody['toc']}) {
   return (
@@ -41,6 +42,7 @@ export default function Article(props: Props) {
   const {
     data: {article, body, inline},
     path,
+    following,
     session,
     now,
   } = props
@@ -70,6 +72,7 @@ export default function Article(props: Props) {
           <article>
             <header className={styles.byline}>
               <Author author={author} createdAt={createdAt} />
+              <BylineFollow author={author} following={following} viewer={session.viewer} />
               <span>{body.readingTime} min read</span>
             </header>
             {body.toc.length > 0 && (

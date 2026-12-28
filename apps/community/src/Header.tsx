@@ -1,23 +1,21 @@
 import {useState} from 'react'
 import {Button, TextInput} from '@primer/react'
-import {SearchIcon, SignOutIcon} from '@primer/octicons-react'
+import {PeopleIcon, SearchIcon, SignOutIcon, TelescopeIcon} from '@primer/octicons-react'
 import styles from './Community.module.css'
 import slug from './slug.svg?url'
-import {request, type Session} from './api'
+import {request, type LoginTarget, type Session} from './api'
 import type {Filters} from './Feed'
 import {Author, SignIn, useHydrated} from './shared'
 import {topicUrl} from './urls'
 
-interface Props {
+interface Props extends LoginTarget {
   session?: Session
   filters?: Filters
-  post?: string
-  create?: boolean
-  reader?: string
 }
 
-export function Header({session, filters, post, create, reader}: Props) {
+export function Header({session, filters, following = filters?.scope === 'following', ...target}: Props) {
   const ready = useHydrated()
+  const scoped = following && !!session?.viewer
   const [error, setError] = useState('')
   async function logout() {
     try {
@@ -35,8 +33,21 @@ export function Header({session, filters, post, create, reader}: Props) {
           <strong>Slug</strong>
           <span>Community</span>
         </a>
+        <nav aria-label="Feeds" className={styles.feeds}>
+          <a href="/" aria-current={filters && !following ? 'page' : undefined}>
+            <TelescopeIcon /> Explore
+          </a>
+          <a href="/following" aria-current={following ? 'page' : undefined}>
+            <PeopleIcon /> Following
+          </a>
+        </nav>
         <search className={styles.search}>
-          <form method="get" action={filters?.topic ? topicUrl(filters.topic) : '/'} aria-label="Search community">
+          <form
+            method="get"
+            action={scoped ? '/following' : filters?.topic ? topicUrl(filters.topic) : '/'}
+            aria-label={scoped ? 'Search following' : 'Search community'}
+          >
+            {scoped && filters?.topic && <input type="hidden" name="topic" value={filters.topic} />}
             {filters?.kind && <input type="hidden" name="kind" value={filters.kind} />}
             <TextInput
               block
@@ -48,8 +59,8 @@ export function Header({session, filters, post, create, reader}: Props) {
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
-              aria-label="Search posts"
-              placeholder="Search posts"
+              aria-label={scoped ? 'Search posts from authors you follow' : 'Search posts'}
+              placeholder={scoped ? 'Search feed' : 'Search posts'}
             />
           </form>
         </search>
@@ -62,10 +73,10 @@ export function Header({session, filters, post, create, reader}: Props) {
               </Button>
             </div>
           ) : (
-            <SignIn demo={session.demo} post={post} create={create} reader={reader} />
+            <SignIn demo={session.demo} following={following} {...target} />
           ))}
       </div>
-      {session?.viewer && <noscript>Enable JavaScript to post, react, moderate or sign out.</noscript>}
+      {session?.viewer && <noscript>Enable JavaScript to follow authors, post, react, moderate or sign out.</noscript>}
       {error && <p role="alert">{error}</p>}
     </header>
   )
