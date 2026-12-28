@@ -1,4 +1,5 @@
 import {
+  ArrowLeftIcon,
   BookIcon,
   CommentDiscussionIcon,
   CommentIcon,
@@ -12,8 +13,10 @@ import {LinkButton} from '@primer/react'
 import {useState} from 'react'
 import {feedUrl, postUrl} from './urls'
 import {loginUrl, type Session} from './api'
-import type {Discussion, Feed, FollowingList} from './model'
-import {DiscoverAuthors, FollowedAuthor} from './Following'
+import type {Discussion, Feed, FollowingList, TopicInfo, TopicList, TopicSummary} from './model'
+import {FollowedAuthor} from './Following'
+import {FollowTopic} from './FollowButton'
+import {SuggestedTopics, TopicStats} from './Topics'
 import {ArticlePreview, Author, Topic} from './shared'
 import {ForumReactions} from './ForumReactions'
 import styles from './Community.module.css'
@@ -65,7 +68,7 @@ function EmptyFeed({filters}: {filters: Filters}) {
       {q || topic ? (
         <a href={feedUrl({kind, scope})}>Clear filters</a>
       ) : scope ? (
-        <p>New {posts} from the authors you follow will appear here.</p>
+        <p>New {posts} from authors and topics you follow will appear here.</p>
       ) : kind === 'article' ? (
         <p>Articles from participating blogs will appear here.</p>
       ) : (
@@ -75,37 +78,71 @@ function EmptyFeed({filters}: {filters: Filters}) {
   )
 }
 
-export function Timeline({
-  feed,
-  authors,
-  session,
-  filters,
-  archive,
-}: {
-  feed: Feed
+export interface TimelineProps {
+  data: Feed
   authors: FollowingList | null
+  followed: TopicList | null
+  info: TopicInfo | null
+  suggestions: TopicSummary[]
   session: Session
   filters: Filters
   archive: boolean
-}) {
+}
+
+export function Timeline({data: feed, authors, followed, info, suggestions, session, filters, archive}: TimelineProps) {
   const {q, topic, kind} = filters
+  const discover = authors && !archive && !q && !topic && !kind
   return (
     <main className={styles.layout}>
       <section aria-labelledby="feed">
+        {info && (
+          <a className={styles.back} href="/topics">
+            <ArrowLeftIcon /> All topics
+          </a>
+        )}
         <div className={styles.row}>
-          <h1 id="feed">{authors ? 'Following' : archive ? 'Older posts' : 'Latest posts'}</h1>
-          {authors ? (
-            <LinkButton leadingVisual={PeopleIcon} href="/following/authors">
-              Manage authors
-            </LinkButton>
+          {info ? (
+            <div>
+              <h1 id="feed">#{info.topic}</h1>
+              <TopicStats item={info} />
+            </div>
           ) : (
-            <LinkButton
-              variant="primary"
-              leadingVisual={PlusIcon}
-              href={session.viewer ? '/new' : loginUrl({create: true})}
-            >
-              New post
-            </LinkButton>
+            <h1 id="feed">{authors ? 'Following' : archive ? 'Older posts' : 'Latest posts'}</h1>
+          )}
+          {authors ? (
+            <div className={styles.manage}>
+              <LinkButton size="small" leadingVisual={PeopleIcon} href="/following/authors">
+                Manage authors
+              </LinkButton>
+              <LinkButton size="small" leadingVisual={HashIcon} href="/following/topics">
+                Manage topics
+              </LinkButton>
+            </div>
+          ) : (
+            <div className={styles.manage}>
+              {info &&
+                (session.viewer ? (
+                  <FollowTopic item={info} />
+                ) : (
+                  <LinkButton size="small" href={loginUrl({topic: info.topic})}>
+                    Sign in to follow
+                  </LinkButton>
+                ))}
+              <LinkButton
+                variant="primary"
+                leadingVisual={PlusIcon}
+                size={info ? 'small' : 'medium'}
+                href={
+                  session.viewer
+                    ? info
+                      ? '/new?topic=' + encodeURIComponent(info.topic)
+                      : '/new'
+                    : loginUrl({create: true, topic: info?.topic})
+                }
+              >
+                New post
+              </LinkButton>
+            </div>
           )}
         </div>
         <nav className={styles.tabs} aria-label="Post type">
@@ -125,14 +162,14 @@ export function Timeline({
             <a href={feedUrl({...filters})}>Latest posts</a>
           </div>
         )}
-        {(q || topic) && (
+        {(q || (topic && !info)) && (
           <div className={styles.filters}>
             {q && (
               <a href={feedUrl({...filters, q: null})}>
                 Search for “{q}” <XIcon aria-label="Clear search" />
               </a>
             )}
-            {topic && (
+            {topic && !info && (
               <a href={feedUrl({...filters, topic: null})}>
                 #{topic} <XIcon aria-label="Clear topic" />
               </a>
@@ -146,7 +183,8 @@ export function Timeline({
             <DiscussionRow key={item.kind + item.id} item={item} session={session} filters={filters} />
           ),
         )}
-        {feed.items.length === 0 && (authors?.total === 0 ? <DiscoverAuthors /> : <EmptyFeed filters={filters} />)}
+        {feed.items.length === 0 &&
+          (discover ? <SuggestedTopics items={suggestions} /> : <EmptyFeed filters={filters} />)}
         {feed.next && (
           <div className={styles.more}>
             <LinkButton href={feedUrl({...filters, cursor: feed.next})}>Older posts</LinkButton>
@@ -154,7 +192,36 @@ export function Timeline({
         )}
       </section>
       <aside>
-        {authors && authors.total > 0 ? (
+        {info && (
+          <section className={styles.followed}>
+            <h2>Active authors</h2>
+            <ul className={styles.authors}>
+              {info.authors.map(author => (
+                <li key={author.id}>
+                  <Author author={author} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {followed && followed.total > 0 && (
+          <section className={styles.followed}>
+            <h2>
+              Topics you follow <span>{followed.total}</span>
+            </h2>
+            <div className={styles.actions}>
+              {followed.items.map(item =>
+                item.count ? (
+                  <Topic key={item.topic} name={item.topic} filters={filters} />
+                ) : (
+                  <span key={item.topic}>#{item.topic}</span>
+                ),
+              )}
+            </div>
+            {followed.next && <a href="/following/topics">View all topics</a>}
+          </section>
+        )}
+        {authors && authors.total > 0 && (
           <section className={styles.followed}>
             <h2>
               Authors you follow <span>{authors.total}</span>
@@ -168,7 +235,8 @@ export function Timeline({
             </ul>
             {authors.next && <a href="/following/authors">View all authors</a>}
           </section>
-        ) : (
+        )}
+        {!info && !authors?.total && !followed?.total && (
           <section className={styles.about}>
             <img className={styles.garden} src={garden} alt="" width={300} height={108} />
             <h2>About this community</h2>
@@ -190,6 +258,7 @@ export function Timeline({
                 <HashIcon /> {item.topic} <span>{item.count}</span>
               </a>
             ))}
+            <a href="/topics">Browse all topics</a>
           </nav>
         )}
       </aside>

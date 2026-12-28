@@ -155,13 +155,24 @@ async function publish(env: Env, origin: string, site: Repository, manifest: Com
       thread_url = excluded.thread_url, revision = excluded.revision,
       body_hash = excluded.body_hash, body_key = excluded.body_key
   `)
+  // The upsert triggers reset each indexed set to its first topic. Resolve
+  // retained article IDs by canonical URL only within the winning revision.
+  const addTopics = db.prepare(`
+    INSERT INTO blog_article_topics(article_id, topic, position)
+    SELECT a.id, t.value, t.key + 1
+    FROM json_each(?) j CROSS JOIN blog_articles a JOIN json_each(j.value, '$.topics') t
+    WHERE a.canonical_url = j.value ->> '$.url' AND a.source_repo_id = ? AND a.revision = ?
+  `)
   const batch = [claim]
   // Keep bound values small even for a large archive. Never index post HTML.
   const rows: string[] = []
+  const extraTopics: string[] = []
   let length = 0
   function flush() {
     if (rows.length) batch.push(upsert.bind('[' + rows.join(',') + ']', repoId, revision))
+    if (extraTopics.length) batch.push(addTopics.bind('[' + extraTopics.join(',') + ']', repoId, revision))
     rows.length = 0
+    extraTopics.length = 0
     length = 0
   }
   for (const item of articles) {
@@ -173,13 +184,16 @@ async function publish(env: Env, origin: string, site: Repository, manifest: Com
       title: item.title.trim().slice(0, 300),
       excerpt: item.description.trim().slice(0, 500),
       createdAt: Date.parse(item.publishedAt),
-      topic: item.topic,
+      topic: item.topics[0],
       threadUrl: threadUrl(site, manifest, item.discussionUrl),
     })
-    if (row.length > 128_000) throw new HttpError(422, 'An article URL is too long to index.')
-    if (length + row.length > 160_000) flush()
+    const tags = item.topics.length > 1 ? JSON.stringify({url: item.canonicalUrl, topics: item.topics.slice(1)}) : ''
+    const size = Math.max(row.length, tags.length)
+    if (size > 128_000) throw new HttpError(422, 'An article’s metadata is too large to index.')
+    if (length + size > 160_000) flush()
     rows.push(row)
-    length += row.length
+    if (tags) extraTopics.push(tags)
+    length += size
   }
   flush()
   batch.push(

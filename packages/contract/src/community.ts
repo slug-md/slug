@@ -16,12 +16,19 @@ export function communityArticlePath(hash: string) {
   return COMMUNITY_ARTICLES_DIR + '/' + hash + '.json'
 }
 
+const topicSlug = /^[a-z0-9-]{1,30}$/i
+
+/** Preserve tag order and spelling in the article body, but index each eligible topic once. */
+export function communityTopics(tags: readonly string[]): string[] {
+  return [...new Set(tags.filter(tag => topicSlug.test(tag)).map(tag => tag.toLowerCase()))]
+}
+
 export interface CommunityArticle {
   canonicalUrl: string
   title: string
   description: string
   publishedAt: string
-  topic?: string
+  topics: string[]
   /** SHA-256 of the exact UTF-8 body file. */
   bodyHash: string
   /** The original post identity used by Comments, including for a shared translation thread. */
@@ -188,8 +195,15 @@ export function parseCommunityManifest(value: unknown): CommunityManifest {
     seen.add(canonicalUrl)
     if (!nonempty(title) || typeof description !== 'string' || description.includes('\0') || !timestamp(publishedAt))
       throw new Error('Invalid Community article metadata.')
-    if (topic !== undefined && (typeof topic !== 'string' || !/^[a-z0-9-]{1,30}$/.test(topic)))
-      throw new Error('Invalid article topic.')
+    // Existing version 1 sites can still supply a single topic until their next build.
+    if (topic !== undefined && item.topics !== undefined) throw new Error('Ambiguous article topics.')
+    const topics = item.topics === undefined ? (topic === undefined ? [] : [topic]) : item.topics
+    if (
+      !Array.isArray(topics) ||
+      !topics.every(tag => typeof tag === 'string' && topicSlug.test(tag) && tag === tag.toLowerCase()) ||
+      new Set(topics).size !== topics.length
+    )
+      throw new Error('Expected unique, lowercase article topics.')
     if (discussionUrl !== undefined && (!commentsOrigin || !canonical(discussionUrl, base.value)))
       throw new Error('Invalid Comments article identity.')
     if (!validHash(bodyHash)) throw new Error('Invalid Community article body hash.')
@@ -198,7 +212,7 @@ export function parseCommunityManifest(value: unknown): CommunityManifest {
       title,
       description,
       publishedAt,
-      ...(topic && {topic}),
+      topics,
       ...(discussionUrl && {discussionUrl}),
       bodyHash,
     }

@@ -2,6 +2,7 @@ import {expect, it} from 'vitest'
 import fixtures from '../fixtures/conformance-v1.json' with {type: 'json'}
 import {
   communityArticlePath,
+  communityTopics,
   parseCommunityBody,
   parseCommunityManifest,
   parsePagesBaseUrl,
@@ -16,6 +17,7 @@ const post = {
   canonicalUrl: baseUrl + '/posts/%2541',
   title: 'This is not A',
   bodyHash: 'ab'.repeat(32),
+  topics: ['unicode'],
   description: 'A literal percent sign',
   publishedAt: '2025-03-05T00:00:00.000Z',
 }
@@ -35,6 +37,28 @@ it('serializes only public metadata, never arbitrary publication fields or autho
   const manifest = {...site, ownerId: 123, articles: [{...post, html: 'secret text', author: 'admin'}]}
   expect(JSON.parse(serializeCommunityManifest(manifest))).toEqual(site)
   expect(parseCommunityManifest({...site, articles: []})).toEqual({...site, articles: []})
+})
+
+it('indexes every eligible tag once, in publication order, without rewriting the body', () => {
+  const tags = ['Two words', 'Travel', '猫', 'Field-Notes', 'TRAVEL', 'x'.repeat(31), 'A'.repeat(30), '123']
+  const topics = communityTopics(tags)
+  expect(topics).toEqual(['travel', 'field-notes', 'a'.repeat(30), '123'])
+  const publication = {...site, articles: [{...post, topics}]}
+  expect(parseCommunityManifest(JSON.parse(serializeCommunityManifest(publication)))).toEqual(publication)
+  expect(parseCommunityBody(JSON.parse(serializeCommunityBody({...body, tags}))).tags).toEqual(tags)
+  for (const invalid of [null, 'cats', [null], [''], [3], ['cat', 'cat'], ['Cat'], ['two words'], ['a'.repeat(31)]])
+    expect(() => parseCommunityManifest({...site, articles: [{...post, topics: invalid}]})).toThrow(/topics/)
+})
+
+it('normalizes legacy version 1 single-topic entries without accepting ambiguous metadata', () => {
+  const single = {...post, topics: undefined, topic: 'cats'}
+  expect(parseCommunityManifest({...site, articles: [single]}).articles[0]).toEqual({...post, topics: ['cats']})
+  expect(parseCommunityManifest({...site, articles: [{...single, topic: undefined}]}).articles[0]).toEqual({
+    ...post,
+    topics: [],
+  })
+  expect(() => parseCommunityManifest({...site, articles: [{...single, topic: 'invalid/topic'}]})).toThrow(/topics/)
+  expect(() => parseCommunityManifest({...site, articles: [{...post, topic: 'cats'}]})).toThrow(/topics/)
 })
 
 it.each(fixtures.articleIdentityVectors)('preserves canonical URLs in both destinations for $name', vector => {

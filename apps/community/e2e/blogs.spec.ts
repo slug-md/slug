@@ -66,6 +66,14 @@ test('connects a Pages blog, syncs and disconnects it without changing the origi
     await page.goto('/?kind=article&q=' + encodeURIComponent(title))
     await expect(link).toHaveAttribute('href', path)
     await expect(page.getByRole('link', {name: 'Comments on ' + title})).toHaveAttribute('href', path + '#comments')
+    await page.getByRole('article').getByRole('link', {name: 'rivers', exact: true}).click()
+    await expect(page).toHaveURL(
+      url =>
+        url.pathname === '/topics/rivers' &&
+        url.searchParams.get('kind') === 'article' &&
+        url.searchParams.get('q') === title,
+    )
+    await expect(link).toHaveAttribute('href', path)
     const sourcePage = await page.request.get(path)
     expect(await sourcePage.text()).toContain('a willow that used to stand')
     const outdated = await page.request.get(path.replace(/[^/]+$/, 'before-rename'), {maxRedirects: 0})
@@ -77,6 +85,11 @@ test('connects a Pages blog, syncs and disconnects it without changing the origi
       await expect(original.getByRole('heading', {name: title})).toBeVisible()
       await expect(original.getByText('Walk upstream', {exact: false})).toBeVisible()
       await expect(original.locator('link[rel=canonical]')).toHaveAttribute('href', canonical)
+      await expect(original.getByRole('article').getByRole('link', {name: 'rivers', exact: true})).toHaveAttribute(
+        'href',
+        '/topics/rivers',
+      )
+      await expect(original.getByRole('link', {name: /field notes/})).toHaveCount(0)
       await expect(original.getByRole('link', {name: 'Sign in to follow'})).toHaveAttribute(
         'href',
         '/auth/login?community=1&profile=99',
@@ -146,6 +159,8 @@ test('connects a Pages blog, syncs and disconnects it without changing the origi
     await expect(source).toHaveCount(0)
     await page.goto('/?kind=article&q=' + encodeURIComponent(title))
     await expect(link).toHaveCount(0)
+    const filtered = await page.request.get('/api/feed?topic=rivers&kind=article&q=' + encodeURIComponent(title))
+    expect(await filtered.json()).toMatchObject({items: []})
     expect((await page.request.get(path)).status()).toBe(404)
     expect(errors).toEqual([])
   } finally {

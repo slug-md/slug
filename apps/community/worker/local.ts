@@ -8,6 +8,7 @@ import {
   serializeCommunityManifest,
   serializeCommunityBody,
   communityArticlePath,
+  communityTopics,
 } from '@slug/contract'
 
 const repositories = ['journal', 'maps', 'notes']
@@ -32,12 +33,13 @@ const pages = {
     const bridgeUrl = baseUrl + '/posts/bridges'
     const title = 'Mapping river bends in ' + repo
     const bridgeTitle = 'Old bridges in ' + repo
+    const tags = ['maps', 'field notes', 'rivers']
     const main = serializeCommunityBody({
       version: 1,
       canonicalUrl,
       lang: 'en',
       readingTime: 2,
-      tags: ['maps', 'field notes'],
+      tags,
       modifiedAt: '2024-01-16T08:00:00.000Z',
       toc: [
         {id: 'bank', text: 'Start on the outside bank', depth: 2},
@@ -83,7 +85,7 @@ const pages = {
           bodyHash,
           description: 'A field guide to the changing course of a river.',
           publishedAt: '2024-01-15T08:00:00.000Z',
-          topic: 'maps',
+          topics: communityTopics(tags),
           discussionUrl: canonicalUrl,
         },
         {
@@ -91,6 +93,7 @@ const pages = {
           bodyHash: bridgeHash,
           title: bridgeTitle,
           description: 'Notes from a long walk upstream.',
+          topics: [],
           publishedAt: '2024-01-10T08:00:00.000Z',
         },
       ],
@@ -130,14 +133,21 @@ const fixture = {
       const destination = new URL('/', url)
       const reader = url.searchParams.get('reader')
       const profile = url.searchParams.get('profile')
+      const topic = url.searchParams.get('topic')
       if (url.searchParams.get('following') === '1') destination.pathname = '/following'
-      else if (profile && /^[1-9]\d*$/.test(profile) && Number.isSafeInteger(Number(profile)))
+      else if (url.searchParams.get('topics') === '1') destination.pathname = '/topics'
+      else if (topic && /^[a-z0-9-]{1,30}$/.test(topic)) {
+        if (url.searchParams.get('new') === '1') {
+          destination.pathname = '/new'
+          destination.searchParams.set('topic', topic)
+        } else destination.pathname = '/topics/' + topic
+      } else if (profile && /^[1-9]\d*$/.test(profile) && Number.isSafeInteger(Number(profile)))
         destination.pathname = '/users/' + profile
       else if (reader?.startsWith('/articles/')) {
         destination.pathname = reader
         destination.hash = 'comments'
       }
-      for (const key of ['post', 'new']) {
+      for (const key of destination.pathname === '/' ? ['post', 'new'] : []) {
         const value = url.searchParams.get(key)
         if (value) destination.searchParams.set(key, value)
       }

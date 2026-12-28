@@ -36,13 +36,19 @@ export interface LoginTarget {
   reader?: string
   profile?: number
   following?: boolean
+  topics?: boolean
+  topic?: string
 }
 
-export function loginUrl({post, create, reader, profile, following}: LoginTarget = {}) {
+export function loginUrl({post, create, reader, profile, following, topics, topic}: LoginTarget = {}) {
   const params = new URLSearchParams({community: '1'})
   if (reader) params.set('reader', reader)
   else if (profile) params.set('profile', String(profile))
   else if (following) params.set('following', '1')
+  else if (topic) {
+    params.set('topic', topic)
+    if (create) params.set('new', '1')
+  } else if (topics) params.set('topics', '1')
   else if (post) params.set('post', post)
   else if (create) params.set('new', '1')
   return '/auth/login?' + params

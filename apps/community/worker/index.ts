@@ -3,6 +3,7 @@ import {HttpError, type GitHubProfile, type Viewer} from '../src/model'
 import vinext from 'vinext/server/pages-router-entry'
 import {forum} from './forum'
 import {followingList, setFollowing} from './follows'
+import {setTopicFollowing, topicInfo, topics} from './topics'
 import {articleImage} from './article-image'
 import {rendering} from './render'
 import {githubAvatarUrl, saveProfile, syncGithubProfile} from './profiles'
@@ -131,6 +132,15 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
     if (api) {
       if (!write && path === '/api/viewer') return json(session)
       const data = write ? await readBody(request) : null
+      if (!write && path === '/api/topics') return json(await topics(env.DB, url.searchParams, viewer))
+      if (!write && path.startsWith('/api/topics/'))
+        return json(await topicInfo(env.DB, path.slice('/api/topics/'.length), viewer))
+      if (path === '/api/following/topics') {
+        if (!viewer) throw new HttpError(401, 'Sign in to manage the topics you follow.')
+        if (data) return json(await setTopicFollowing(env.DB, viewer, data))
+        url.searchParams.set('scope', 'following')
+        return json(await topics(env.DB, url.searchParams, viewer))
+      }
       if (path === '/api/following') {
         if (!viewer) throw new HttpError(401, 'Sign in to manage the authors you follow.')
         return json(

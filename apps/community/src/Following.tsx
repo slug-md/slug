@@ -17,7 +17,7 @@ export function FollowingSignIn({session}: {session: Session}) {
         <div className={styles.empty}>
           <PeopleIcon size={32} />
           <h1>Following</h1>
-          <p>Sign in to see articles and discussions from the authors you follow.</p>
+          <p>Sign in to see articles and discussions from the authors and topics you follow.</p>
           <SignIn demo={session.demo} following />
         </div>
       </main>
@@ -55,7 +55,7 @@ export function AuthorsPage({session, list, archive}: {session: Session; list: F
         </a>
         <h1>Authors you follow</h1>
         <p className={styles.hint}>
-          Only you can see this list. Unfollowing removes the author’s posts from your feed.
+          Only you can see this list. Posts that match a topic you follow will stay in your feed.
         </p>
         {archive && (
           <div className={styles.filters}>

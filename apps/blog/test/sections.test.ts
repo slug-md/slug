@@ -716,7 +716,11 @@ it('indexes only published posts and preserves the first public translation and 
   write('posts/draft.md', translatedPost('translationKey: lake\nlang: de\ndraft: true', 'Hidden', '2024-01-01'))
   write(
     'posts/first.md',
-    translatedPost('translationKey: lake\ncomments: false\ntags: [two words, Travel, photos]', 'Lake', '2024-02-01'),
+    translatedPost(
+      'translationKey: lake\ncomments: false\ntags: [two words, Travel, photos, travel]',
+      'Lake',
+      '2024-02-01',
+    ),
   )
   write('posts/%41.md', translatedPost('translationKey: lake\nlang: fr', 'Lac', '2024-03-01'))
   write('posts/lake.md', translatedPost('translationKey: lake\nlang: it', 'Lago'))
@@ -737,6 +741,7 @@ it('indexes only published posts and preserves the first public translation and 
         canonicalUrl: baseUrl + '/posts/other',
         bodyHash: expect.stringMatching(/^[a-f0-9]{64}$/),
         description: 'Other',
+        topics: [],
         publishedAt: '2026-01-01T00:00:00.000Z',
       },
       {
@@ -744,7 +749,7 @@ it('indexes only published posts and preserves the first public translation and 
         canonicalUrl: baseUrl + '/posts/first',
         bodyHash: expect.stringMatching(/^[a-f0-9]{64}$/),
         description: 'Lake',
-        topic: 'travel',
+        topics: ['travel', 'photos'],
         publishedAt: '2024-02-01T00:00:00.000Z',
         discussionUrl: baseUrl + '/posts/%2541',
       },

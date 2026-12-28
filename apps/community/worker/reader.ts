@@ -1,6 +1,7 @@
 import type {D1Database, R2Bucket} from '@cloudflare/workers-types'
 import type {CommunityBody} from '@slug/contract'
 import {HttpError, type Article} from '../src/model'
+import {articleTopicsSql} from './topics'
 
 export interface Reading {
   article: Article
@@ -19,7 +20,8 @@ export async function readArticle(
     .prepare(
       `
     SELECT a.title,a.author_id,a.author_login,p.avatar_url,a.excerpt,a.topic,a.created_at,
-           a.canonical_url,a.body_key,a.thread_url
+           a.canonical_url,a.body_key,a.thread_url,
+           ${articleTopicsSql('a.id')} AS topics
     FROM blog_articles a LEFT JOIN github_profiles p ON p.author_id=a.author_id
     WHERE a.id=? AND a.body_key IS NOT NULL
   `,
@@ -32,6 +34,7 @@ export async function readArticle(
       avatar_url: string | null
       excerpt: string
       topic: string | null
+      topics: string
       created_at: number
       canonical_url: string
       body_key: string
@@ -44,6 +47,7 @@ export async function readArticle(
     readable: true,
     title: row.title,
     topic: row.topic,
+    topics: JSON.parse(row.topics) as string[],
     excerpt: row.excerpt,
     createdAt: row.created_at,
     author: {id: row.author_id, login: row.author_login, ...(row.avatar_url && {avatarUrl: row.avatar_url})},

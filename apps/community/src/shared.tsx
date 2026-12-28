@@ -162,7 +162,7 @@ export function ArticlePreview({
       </Heading>
       {item.excerpt && <p className={styles.excerpt}>{item.excerpt}</p>}
       <div className={styles.actions}>
-        {inFeed && item.topic && <Topic name={item.topic} filters={filters} />}
+        {inFeed && item.topics.map(name => <Topic key={name} name={name} filters={filters} />)}
         <span className={styles.stat}>
           <BookIcon />
           {new URL(item.canonicalUrl).hostname}

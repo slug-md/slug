@@ -8,12 +8,12 @@ export async function getServerSideProps() {
   return newPost()
 }
 
-export default function New({session}: {session: Session}) {
+export default function New({session, topic}: {session: Session; topic: string}) {
   return (
     <>
       <Metadata title="New post" noindex />
-      <Header session={session} create />
-      <NewPost session={session} />
+      <Header session={session} create topic={topic} />
+      <NewPost session={session} topic={topic} />
     </>
   )
 }

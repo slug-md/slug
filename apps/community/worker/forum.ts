@@ -9,6 +9,7 @@ import {
   type Thread,
   type Viewer,
 } from '../src/model'
+import {articleTopicsSql} from './topics'
 
 export const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const feedSize = 20
@@ -64,7 +65,7 @@ interface PostRow extends EntryRow {
 
 type FeedRow =
   | (PostRow & {kind: 'discussion'})
-  | (EntryRow & {kind: 'article'; canonical_url: string; thread_url: string | null; has_body: number})
+  | (EntryRow & {kind: 'article'; canonical_url: string; thread_url: string | null; has_body: number; topics: string})
 
 // One indexed scan per subject returns at most nine groups, regardless of
 // voter count. Only counts and the current viewer's selections leave D1.
@@ -115,6 +116,14 @@ function discussion(row: PostRow): Discussion {
   }
 }
 
+// Test membership before paging. Joining matching tags would return an
+// article once per match, including when its author is also followed.
+const followedTopics = 'SELECT topic FROM topic_follows WHERE follower_id = ?1'
+const followedAuthors = 'SELECT author_id FROM author_follows WHERE follower_id = ?1'
+const followedPosts = `(author_id IN (${followedAuthors}) OR topic IN (${followedTopics}))`
+const taggedArticles = `SELECT article_id FROM blog_article_topics WHERE topic IN (${followedTopics})`
+const followedArticles = `SELECT id FROM blog_articles WHERE author_id IN (${followedAuthors}) UNION ALL ${taggedArticles}`
+
 export async function feed(db: D1Database, params: URLSearchParams, viewer: Viewer | null): Promise<Feed> {
   const scope = params.get('scope')
   const kind = params.get('kind')
@@ -123,11 +132,10 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
   const after = params.get('cursor')
   const where: string[] = []
   const args: (number | string)[] = []
-  const fromFollowing = 'author_id IN (SELECT author_id FROM author_follows WHERE follower_id = ?)'
   if (scope !== null) {
     if (scope !== 'following') throw new HttpError(400, 'Unknown feed scope.')
-    if (!viewer) throw new HttpError(401, 'Sign in to see posts from authors you follow.')
-    where.push(fromFollowing)
+    if (!viewer) throw new HttpError(401, 'Sign in to see your Following feed.')
+    where.push(`(${followedPosts} OR (kind = 'article' AND id IN (${taggedArticles})))`)
     args.push(viewer.id)
   }
   if (kind !== null) {
@@ -136,8 +144,10 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
     args.push(kind)
   }
   if (tag) {
-    where.push('topic = ?')
-    args.push(tag)
+    where.push(
+      "(topic = ? OR (kind = 'article' AND id IN (SELECT article_id FROM blog_article_topics WHERE topic = ?)))",
+    )
+    args.push(tag, tag)
   }
   if (query) {
     if (query.length > 100) throw new HttpError(400, 'Use up to 100 characters for search.')
@@ -157,18 +167,22 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY created_at DESC, id DESC, kind DESC LIMIT ?
     )
-    SELECT p.*, ${stats} FROM page p ORDER BY created_at DESC, id DESC, kind DESC
+    SELECT p.*, ${stats}, CASE WHEN kind = 'article' THEN ${articleTopicsSql('p.id')} END AS topics
+    FROM page p ORDER BY created_at DESC, id DESC, kind DESC
   `)
-  const topicScope = scope ? 'AND ' + fromFollowing : ''
+  // Count every tag of a matching article. Grouping each source separately
+  // keeps the public counts on the two covering topic indexes.
   const popular = db.prepare(`
     SELECT topic, sum(n) AS count FROM (
-      SELECT topic, count(*) AS n FROM forum_posts WHERE topic IS NOT NULL ${topicScope} GROUP BY topic
+      SELECT topic, count(*) AS n FROM forum_posts
+      WHERE topic IS NOT NULL ${scope ? 'AND ' + followedPosts : ''} GROUP BY topic
       UNION ALL
-      SELECT topic, count(*) FROM blog_articles WHERE topic IS NOT NULL ${topicScope} GROUP BY topic
+      SELECT topic, count(*) FROM blog_article_topics
+      ${scope ? 'WHERE article_id IN (' + followedArticles + ')' : ''} GROUP BY topic
     ) GROUP BY topic ORDER BY count DESC, topic LIMIT 8
   `)
   const entriesQuery = page.bind(...args, feedSize + 1, viewer?.id ?? null)
-  const topicsQuery = scope && viewer ? popular.bind(viewer.id, viewer.id) : popular
+  const topicsQuery = scope && viewer ? popular.bind(viewer.id) : popular
   const [entries, topics] = await db.batch(after ? [entriesQuery] : [entriesQuery, topicsQuery])
   const results = entries.results as FeedRow[]
   const last = results[feedSize - 1]
@@ -178,6 +192,7 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
         ? {
             ...entry(row),
             kind: 'article',
+            topics: JSON.parse(row.topics) as string[],
             canonicalUrl: row.canonical_url,
             ...(row.has_body && {readable: true}),
             ...(row.thread_url && {threadUrl: row.thread_url}),

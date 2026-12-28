@@ -222,7 +222,7 @@ describe('B1-build, B3, B4, B6 · End-to-end Vinext static export & Pages artifa
         description,
         publishedAt,
         bodyHash: expect.stringMatching(/^[a-f0-9]{64}$/),
-        ...(tags.length ? {topic: 'unicode'} : {}),
+        topics: tags.length ? ['unicode'] : [],
       })),
     })
     expect(json).toContain('/journal/posts/%2541')

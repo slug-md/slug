@@ -4,6 +4,39 @@ import {getPlatformProxy} from 'wrangler'
 import {forum, thread} from '../worker/forum'
 import {migrate} from './database'
 
+it('backfills the existing topic of each article without replacing article IDs or author subscriptions', async () => {
+  const {env, dispose} = await getPlatformProxy<{DB: D1Database}>({
+    configPath: new URL('../worker/wrangler.jsonc', import.meta.url).pathname,
+    persist: false,
+  })
+  const db = env.DB
+  try {
+    await migrate(db, file => file < '0009')
+    const id = crypto.randomUUID()
+    const insert = db.prepare(`
+      INSERT INTO blog_articles(id, source_repo_id, canonical_url, author_id, author_login, title, excerpt, topic, created_at)
+      VALUES (?, 3, ?, 10, 'writer', 'Post', 'Excerpt', ?, 100)
+    `)
+    await db.batch([
+      insert.bind(id, 'https://blog.example/tagged', 'tools'),
+      insert.bind(crypto.randomUUID(), 'https://blog.example/untagged', null),
+      db.prepare('INSERT INTO author_follows(follower_id, author_id, followed_at) VALUES (11, 10, 1)'),
+    ])
+    await migrate(db, file => file >= '0009')
+    expect((await db.prepare('SELECT * FROM blog_article_topics').all()).results).toEqual([
+      {article_id: id, topic: 'tools', position: 0},
+    ])
+    const url = new URL('https://community.example/api/feed?scope=following&topic=tools')
+    expect(await forum(db, url, {id: 11, login: 'reader'}, null, [])).toMatchObject({
+      items: [{id, topics: ['tools']}],
+    })
+    await db.prepare('DELETE FROM blog_articles').run()
+    expect((await db.prepare('SELECT * FROM blog_article_topics').all()).results).toEqual([])
+  } finally {
+    await dispose()
+  }
+})
+
 it('migrates likes to hearts on discussions, comments and replies with their original owners', async () => {
   const {env, dispose} = await getPlatformProxy<{DB: D1Database}>({
     configPath: new URL('../worker/wrangler.jsonc', import.meta.url).pathname,

@@ -6,6 +6,7 @@ import {HttpError, type GitHubProfile} from '../src/model'
 import {articleUrl, feedUrl, postUrl, profileUrl} from '../src/urls'
 import {feed, thread, uuid} from './forum'
 import {followingList, followStatus, isFollowing} from './follows'
+import {topicInfo, topics} from './topics'
 import {profile} from './profiles'
 import {readArticle} from './reader'
 import {listBlogs} from './blogs'
@@ -38,7 +39,9 @@ function pageError({res}: GetServerSidePropsContext, error: unknown) {
 }
 
 export function newPost() {
-  return {props: {session: context().session}}
+  const {session, url} = context()
+  const topic = url.searchParams.get('topic')
+  return {props: {session, topic: topic && /^[a-z0-9-]{1,30}$/.test(topic) ? topic : ''}}
 }
 
 export async function blogs(ctx: GetServerSidePropsContext) {
@@ -58,6 +61,22 @@ export async function authors(ctx: GetServerSidePropsContext) {
   try {
     const list = await followingList(db, session.viewer, cursor)
     return {props: {session, list, archive: !!cursor}}
+  } catch (error) {
+    return pageError(ctx, error)
+  }
+}
+
+export async function topicDirectory(ctx: GetServerSidePropsContext, following = false) {
+  const {db, session, url} = context()
+  if (following && !session.viewer) return {props: {session, signIn: true}}
+  const params = new URLSearchParams(url.search)
+  if (following) params.set('scope', 'following')
+  else params.delete('scope')
+  const q = params.get('q')?.trim() || ''
+  const archive = params.has('cursor')
+  try {
+    const list = await topics(db, params, session.viewer)
+    return {props: {session, list, q, following, archive, canonical: url.origin + '/topics', now: Date.now()}}
   } catch (error) {
     return pageError(ctx, error)
   }
@@ -87,14 +106,31 @@ export async function timeline(ctx: GetServerSidePropsContext, following = false
       if (!following && (url.searchParams.has('topic') || ctx.params?.topic !== topic))
         return redirect(feedUrl({...filters, cursor}))
     }
-    const [data, authors] = await Promise.all([
+    const [data, authors, followed, info] = await Promise.all([
       feed(db, params, session.viewer),
       following && session.viewer ? followingList(db, session.viewer, null, 5) : null,
+      following ? topics(db, new URLSearchParams({scope: 'following'}), session.viewer, 5) : null,
+      !following && topic ? topicInfo(db, topic, session.viewer) : null,
     ])
-    if (!following && topic && !data.items.length && !cursor && !filters.kind && !filters.q)
-      throw new HttpError(404, 'Topic not found.')
+    const suggestions =
+      following && !data.items.length && !cursor && !topic && !filters.q && !filters.kind
+        ? (await topics(db, new URLSearchParams(), session.viewer, 5)).items
+        : []
     const canonical = url.origin + feedUrl({...filters, cursor})
-    return {props: {session, data, authors, filters, canonical, archive: !!cursor, now: Date.now()}}
+    return {
+      props: {
+        session,
+        data,
+        authors,
+        followed,
+        info,
+        suggestions,
+        filters,
+        canonical,
+        archive: !!cursor,
+        now: Date.now(),
+      },
+    }
   } catch (error) {
     return pageError(ctx, error)
   }

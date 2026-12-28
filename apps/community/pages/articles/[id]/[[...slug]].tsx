@@ -47,6 +47,7 @@ export default function Article(props: Props) {
     now,
   } = props
   const {title, author, canonicalUrl, createdAt, threadUrl} = article
+  const topics = new Set(article.topics)
   const translations = body.translations?.filter(item => item.canonicalUrl !== canonicalUrl)
   return (
     <RenderTime value={now}>
@@ -93,7 +94,7 @@ export default function Article(props: Props) {
                 <div aria-label="Tags" className={styles.tags} role="list">
                   {body.tags.map((tag, index) => (
                     <span key={index} role="listitem">
-                      {tag.toLowerCase() === article.topic ? <Topic name={article.topic} /> : '#' + tag}
+                      {topics.has(tag.toLowerCase()) ? <Topic name={tag.toLowerCase()} /> : '#' + tag}
                     </span>
                   ))}
                 </div>

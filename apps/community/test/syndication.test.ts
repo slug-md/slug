@@ -28,7 +28,7 @@ beforeEach(async () => {
   await db.batch([db.prepare('DELETE FROM forum_posts'), db.prepare('DELETE FROM blog_articles')])
 })
 
-it('publishes native topics and discussions, dropping deleted content and excluding indexed articles', async () => {
+it('publishes all topic pages and native discussions without indexing publisher or private URLs', async () => {
   const id = crypto.randomUUID()
   const title = '100% <open> & "ready" 🌱'
   await db.batch([
@@ -52,7 +52,9 @@ it('publishes native topics and discussions, dropping deleted content and exclud
   expect(xml).toContain('<loc>' + origin + '/</loc>')
   expect(xml).toContain('<loc>' + origin + topicUrl('garden') + '</loc>')
   expect(xml).toContain('<loc>' + canonical + '</loc>')
-  expect(xml).not.toMatch(/external|blog\.example|private|\/new/i)
+  expect(xml).toContain('<loc>' + origin + '/topics</loc>')
+  expect(xml).toContain('<loc>' + origin + topicUrl('external') + '</loc>')
+  expect(xml).not.toMatch(/blog\.example|private|\/articles\/|\/following|\/new/i)
 
   const atom = await get('/feed.xml?private=ignore')
   expect(atom.headers.get('Content-Type')).toContain('application/atom+xml')
@@ -94,8 +96,25 @@ it('bounds feed entries and lists older discussions through sitemap pages', asyn
   expect(index).toContain(origin + '/sitemap.xml?page=2')
   const first = await (await get('/sitemap.xml?page=1')).text()
   const second = await (await get('/sitemap.xml?page=2')).text()
-  expect(first.match(/<url>/g)).toHaveLength(1002)
+  expect(first.match(/<url>/g)).toHaveLength(1003)
   expect(second.match(/<url>/g)).toHaveLength(1)
   expect(second).toContain('ac120f3e-43ca-446d-964c-000000001001')
   for (const page of ['0', '3', 'foo', '1.5']) expect((await get('/sitemap.xml?page=' + page)).status).toBe(404)
+})
+
+it('includes later topic pages even when there are no native discussions', async () => {
+  await db
+    .prepare(
+      `
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 1001)
+    INSERT INTO blog_articles (id, source_repo_id, canonical_url, author_id, author_login, title, excerpt, topic, created_at)
+    SELECT printf('ac120f3e-43ca-446d-964c-%012d',i), 27, 'https://blog.example/' || i, 1, 'writer', 'Post', 'Body',
+      printf('topic-%04d', i), i FROM n
+  `,
+    )
+    .run()
+  expect(await (await get('/sitemap.xml')).text()).toContain('sitemap.xml?page=2')
+  const last = await (await get('/sitemap.xml?page=2')).text()
+  expect(last).toContain('/topics/topic-1001</loc>')
+  expect(last.match(/<url>/g)).toHaveLength(1)
 })

@@ -4,6 +4,7 @@ import {
   COMMENTS_MANIFEST,
   COMMUNITY_MANIFEST,
   communityArticlePath,
+  communityTopics,
   parsePagesBaseUrl,
   serializeCommentsManifest,
   serializeCommunityBody,
@@ -98,11 +99,11 @@ function communityManifest({site, articles}: PublicationModel, emit?: EmitBody, 
     ...(comments ? {commentsOrigin, category: discussionCategory} : {}),
     articles: archiveGroups(posts).map(({post, versions}) => {
       const {canonicalUrl, title, description, publishedAt} = post
-      const topic = post.tags.find(tag => /^[a-z0-9-]{1,30}$/i.test(tag))?.toLowerCase()
+      const topics = communityTopics(post.tags)
       const thread = comments ? versions.find(version => version.comments) : undefined
       const discussionUrl = thread?.sharedDiscussion?.canonicalUrl ?? thread?.canonicalUrl
       const bodyHash = articleBody(post, versions, site.lang, emit, image)
-      return {canonicalUrl, title, description, publishedAt, topic, discussionUrl, bodyHash}
+      return {canonicalUrl, title, description, publishedAt, topics, discussionUrl, bodyHash}
     }),
   })
 }

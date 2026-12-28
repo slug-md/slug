@@ -20,7 +20,7 @@ import {Markdown} from './Markdown'
 import {Metadata} from './Metadata'
 import styles from './Community.module.css'
 
-export function NewPost({session}: {session: Session}) {
+export function NewPost({session, topic}: {session: Session; topic: string}) {
   async function publish(draft: Draft) {
     const {id} = await request<{id: string}>('/api/posts', draft)
     location.replace(postUrl(id, draft.title))
@@ -30,10 +30,10 @@ export function NewPost({session}: {session: Session}) {
       <Back />
       <h1>New post</h1>
       {session.viewer ? (
-        <Composer kind="post" url="/api/posts" onSubmit={publish} />
+        <Composer kind="post" url="/api/posts" onSubmit={publish} defaultTopic={topic} />
       ) : (
         <div className={styles.notice}>
-          <SignIn demo={session.demo} create /> to start a discussion.
+          <SignIn demo={session.demo} create topic={topic} /> to start a discussion.
         </div>
       )}
     </main>

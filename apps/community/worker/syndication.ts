@@ -31,7 +31,15 @@ interface Post {
 }
 
 async function sitemap(db: D1Database, url: URL) {
-  const count = await db.prepare('SELECT count(*) AS n FROM forum_posts').first<number>('n')
+  // An article can introduce multiple topics, so either collection can be larger.
+  const count = await db
+    .prepare(
+      `
+    SELECT max((SELECT count(*) FROM forum_posts),
+               (SELECT count(DISTINCT topic) FROM community_topic_entries)) AS n
+  `,
+    )
+    .first<number>('n')
   const pages = Math.max(1, Math.ceil((count ?? 0) / pageSize))
   const page = url.searchParams.get('page')
   if (page === null && pages > 1) {
@@ -45,17 +53,17 @@ async function sitemap(db: D1Database, url: URL) {
   if (page !== null && (!/^[1-9]\d*$/.test(page) || Number(page) > pages))
     return new Response('Sitemap not found.', {status: 404})
 
-  // Separate pages of topics and discussions avoid counting the same topic
-  // twice. There can be at most one distinct topic per discussion.
+  // Articles retain their publisher's canonical URL. Only their topic pages
+  // belong in the Community sitemap.
   const offset = (Number(page ?? 1) - 1) * pageSize
   const [posts, topics] = await db.batch([
     db.prepare('SELECT id, title FROM forum_posts ORDER BY created_at, id LIMIT ? OFFSET ?').bind(pageSize, offset),
     db
-      .prepare('SELECT DISTINCT topic FROM forum_posts WHERE topic IS NOT NULL ORDER BY topic LIMIT ? OFFSET ?')
+      .prepare('SELECT DISTINCT topic FROM community_topic_entries ORDER BY topic LIMIT ? OFFSET ?')
       .bind(pageSize, offset),
   ])
   const paths = [
-    ...(offset ? [] : ['/']),
+    ...(offset ? [] : ['/', '/topics']),
     ...(posts.results as Post[]).map(post => postUrl(post.id, post.title)),
     ...(topics.results as {topic: string}[]).map(({topic}) => topicUrl(topic)),
   ]

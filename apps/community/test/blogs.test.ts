@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import type {GetServerSidePropsContext} from 'next'
 import {
   communityArticlePath,
+  communityTopics,
   MANIFEST_MAX_BYTES,
   serializeCommunityBody,
   serializeCommunityManifest,
@@ -92,19 +93,24 @@ const body: CommunityBody = {
 
 function published(post = body, content = serializeCommunityBody(post)) {
   const bodyHash = createHash('sha256').update(content).digest('hex')
-  const entry: CommunityArticle = {...article, canonicalUrl: post.canonicalUrl, discussionUrl, bodyHash}
+  const entry: CommunityArticle = {
+    ...article,
+    canonicalUrl: post.canonicalUrl,
+    topics: communityTopics(post.tags),
+    discussionUrl,
+    bodyHash,
+  }
   return {entry, url: baseUrl + '/' + communityArticlePath(bodyHash), content}
 }
 
 function standalone(stem: string, publishedAt: string) {
-  const file = published({...body, canonicalUrl: baseUrl + '/posts/' + stem, modifiedAt: publishedAt})
+  const file = published({...body, tags: [], canonicalUrl: baseUrl + '/posts/' + stem, modifiedAt: publishedAt})
   file.entry.publishedAt = publishedAt
   delete file.entry.discussionUrl
   return file
 }
 
 const first = published()
-first.entry.topic = 'cats'
 const files = [first, standalone('plain', '2024-01-01T00:00:00.000Z'), standalone('future', '2999-01-01T00:00:00.000Z')]
 const manifest: CommunityManifest = {
   version: 1,
@@ -151,11 +157,43 @@ it('indexes the verified Pages manifest and preserves the shared Comments identi
       title: article.title,
       excerpt: article.description,
       topic: 'cats',
+      topics: ['cats', 'travel'],
     },
     {canonicalUrl: baseUrl + '/posts/plain'},
   ])
   expect(rows[1]).not.toHaveProperty('threadUrl')
   expect(await profile(env.DB, viewer.id, null, null)).toMatchObject({articleCount: 2, items: [{threadUrl}, {}]})
+})
+
+it('replaces all indexed topics on a metadata edit even if the body and first topic stay unchanged', async () => {
+  await connect()
+  const [{id}] = await articles()
+  const indexed = async () =>
+    (await env.DB.prepare('SELECT article_id AS id, topic, position FROM blog_article_topics ORDER BY position').all())
+      .results
+  expect(await indexed()).toEqual([
+    {id, topic: 'cats', position: 0},
+    {id, topic: 'travel', position: 1},
+  ])
+  pages.mockClear()
+  publish([{...first, entry: {...first.entry, topics: ['cats', 'parks', 'dogs']}}])
+  await sync()
+  expect(pages).toHaveBeenCalledTimes(1)
+  expect((await read(id)).article.topics).toEqual(['cats', 'parks', 'dogs'])
+  expect(await indexed()).toEqual([
+    {id, topic: 'cats', position: 0},
+    {id, topic: 'parks', position: 1},
+    {id, topic: 'dogs', position: 2},
+  ])
+  publish([{...first, entry: {...first.entry, topics: ['dogs', 'cats']}}])
+  await sync()
+  expect(await indexed()).toEqual([
+    {id, topic: 'dogs', position: 0},
+    {id, topic: 'cats', position: 1},
+  ])
+  publish([{...first, entry: {...first.entry, topics: []}}])
+  await sync()
+  expect(await indexed()).toEqual([])
 })
 
 it('shares follows across the article reader and feed, including after a blog reconnects', async () => {
@@ -188,7 +226,12 @@ it('shares follows across the article reader and feed, including after a blog re
 it('updates metadata in place and removes stale entries and thread links when comments are turned off', async () => {
   await connect()
   const [{id}] = await articles()
-  publish([{...first, entry: {...article, bodyHash: first.entry.bodyHash, title: 'Updated', description: 'New text'}}])
+  publish([
+    {
+      ...first,
+      entry: {...article, topics: [], bodyHash: first.entry.bodyHash, title: 'Updated', description: 'New text'},
+    },
+  ])
   await sync()
   await sync()
   const rows = await articles()
@@ -260,6 +303,7 @@ it('keeps the last complete index after GitHub, network, parsing and manifest id
     Response.json({...manifest, repo: 'different'}),
     Response.json({...manifest, owner: 'another'}),
     Response.json({...manifest, baseUrl: 'https://another.example', articles: []}),
+    Response.json({...manifest, articles: [{...first.entry, topics: ['cats', '../travel']}]}),
     Response.json({
       ...manifest,
       articles: [first.entry, {...first.entry, canonicalUrl: 'https://other.example/posts/bad'}],
@@ -319,9 +363,10 @@ it.each(['sync', 'disconnect'])('rejects an older in-flight refresh after a newe
   await started.promise
   await manageBlogs(env, origin, viewer, {action, repoId})
   const before = await articles()
-  pending.resolve(Response.json({...manifest, articles: []}))
+  pending.resolve(Response.json({...manifest, articles: [{...first.entry, topics: ['late', 'stale']}]}))
   await expect(stale).rejects.toMatchObject({status: 409})
   expect(await articles()).toEqual(before)
+  expect(await env.DB.prepare("SELECT 1 FROM blog_article_topics WHERE topic = 'stale'").first()).toBeNull()
   expect(await blogs()).toHaveLength(action === 'sync' ? 1 : 0)
 })
 
@@ -431,6 +476,7 @@ it.each(['removal', 'disconnect'])('immediately withdraws a full copy on %s befo
   }
   expect(await articles()).toEqual([])
   await expect(read(id)).rejects.toMatchObject({status: 404})
+  expect(await env.DB.prepare('SELECT 1 FROM blog_article_topics').first()).toBeNull()
   expect(await storedKeys()).toHaveLength(1)
   await collectArticles(env)
   expect(await storedKeys()).toEqual([])

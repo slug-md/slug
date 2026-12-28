@@ -17,7 +17,11 @@ type Props = {
   url: string
   onSubmit: (draft: Draft) => Promise<void>
   onCancel?: () => void
-} & ({kind: 'post'; original?: Thread['post']} | {kind: 'comment'; original?: Reply} | {kind: 'reply'; login: string})
+} & (
+  | {kind: 'post'; original?: Thread['post']; defaultTopic?: string}
+  | {kind: 'comment'; original?: Reply}
+  | {kind: 'reply'; login: string}
+)
 
 function labels(props: Props) {
   if (props.kind === 'reply') return {action: 'Reply to @' + props.login, submitLabel: 'Post reply'}
@@ -95,7 +99,7 @@ export function Composer(props: Props) {
             <TextInput
               id={id + '-topic'}
               name="topic"
-              defaultValue={props.original?.topic ?? ''}
+              defaultValue={props.original?.topic ?? props.defaultTopic ?? ''}
               disabled={!ready || busy}
               block
               autoCapitalize="none"

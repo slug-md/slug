@@ -25,6 +25,23 @@ export interface FollowingList {
   total: number
 }
 
+export interface TopicSummary {
+  topic: string
+  count: number
+  latest: number | null
+  following: boolean
+}
+
+export interface TopicInfo extends TopicSummary {
+  authors: Viewer[]
+}
+
+export interface TopicList {
+  items: TopicSummary[]
+  next: string | null
+  total: number
+}
+
 export interface Entry {
   id: string
   title: string
@@ -48,6 +65,7 @@ export interface Discussion extends Entry, Engagement {
 
 export interface Article extends Entry {
   kind: 'article'
+  topics: string[]
   canonicalUrl: string
   threadUrl?: string
   readable?: boolean

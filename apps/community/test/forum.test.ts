@@ -91,6 +91,7 @@ it('mixes external metadata with discussions but does not accept imports or loca
     excerpt: '100% open',
     kind: 'article',
     topic: 'web',
+    topics: ['web'],
     createdAt: 1234,
     canonicalUrl: url,
   }

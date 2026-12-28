@@ -203,9 +203,15 @@ function loginDestination(url: URL, env: Env) {
     // Construct only known local routes. In particular, no embed challenge or return URL.
     if (params.get('community') === '1') {
       if (params.size === 1) return '/'
+      const topic = params.get('topic')
+      if (topic && /^[a-z0-9-]{1,30}$/.test(topic)) {
+        if (params.size === 2) return '/topics/' + topic
+        if (params.size === 3 && params.get('new') === '1') return '/new?topic=' + topic
+      }
       if (params.size === 2) {
         if (params.get('new') === '1') return '/?new=1'
         if (params.get('following') === '1') return '/following'
+        if (params.get('topics') === '1') return '/topics'
         const profile = params.get('profile')
         if (profile && /^[1-9]\d*$/.test(profile) && Number.isSafeInteger(Number(profile))) return '/users/' + profile
         const post = params.get('post')
