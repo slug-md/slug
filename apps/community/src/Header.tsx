@@ -13,9 +13,10 @@ interface Props {
   filters?: Filters
   post?: string
   create?: boolean
+  reader?: string
 }
 
-export function Header({session, filters, post, create}: Props) {
+export function Header({session, filters, post, create, reader}: Props) {
   const ready = useHydrated()
   const [error, setError] = useState('')
   async function logout() {
@@ -61,7 +62,7 @@ export function Header({session, filters, post, create}: Props) {
               </Button>
             </div>
           ) : (
-            <SignIn demo={session.demo} post={post} create={create} />
+            <SignIn demo={session.demo} post={post} create={create} reader={reader} />
           ))}
       </div>
       {session?.viewer && <noscript>Enable JavaScript to post, react, moderate or sign out.</noscript>}

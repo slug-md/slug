@@ -3,6 +3,7 @@
 import DOMPurify from 'dompurify'
 import {useEffect, useMemo, useRef} from 'react'
 import {hydrateCodeCopyButtons} from './copyCode'
+import '../app/style.css'
 
 const MATH_SELECTOR = 'math-renderer, pre[lang="math"], pre[data-type="math"], pre > code.language-math'
 const MERMAID_SELECTOR =
@@ -195,5 +196,5 @@ export function SafeHtml({html, className = 'markdown-body'}: {html: string; cla
     }
   }, [sanitized])
 
-  return <div ref={containerRef} className={className} dangerouslySetInnerHTML={sanitized} />
+  return <div ref={containerRef} className={'slug-comment-body ' + className} dangerouslySetInnerHTML={sanitized} />
 }

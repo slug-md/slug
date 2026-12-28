@@ -70,9 +70,11 @@ A missing category or service outage produces a warning and the blog still publi
 
 ### Share posts on Community
 
-To list your posts alongside forum discussions, set `community: true` in your blog's `slug.yml` and publish to GitHub Pages. Install the Community host's GitHub App on your public personal repository. Sign in to Community as the owner, open **Profile → Manage blogs**, enter the repository name and choose **Connect blog**. [The Community guide](apps/community/README.md#connect-a-blog) covers updates and removal.
+Set `community: true` in `slug.yml` and publish to GitHub Pages to share full articles in the Community feed and on your profile. Your blog remains the canonical source. When comments are enabled, readers on both sites can participate in the same GitHub discussion.
 
-Sharing is off by default. Enabling it adds a public `community.json` file to the static site. The build makes no requests to Community. Readers open posts on your blog and can follow links to their original comment threads when enabled. Sharing works with comments disabled.
+Install the Community host's GitHub App on your public personal repository. Sign in to Community as the owner, open **Profile → Manage blogs**, enter the repository name and choose **Connect blog**. For an existing connection, use **Sync now** after publishing or wait for the scheduled check.
+
+Sharing is off by default. Enabling it publishes a public `community.json` index and compiled articles under `/community/articles/`. The build makes no requests to Community. To stop sharing, remove the setting or set `community: false` and republish. See the [Community guide](apps/community/README.md#connect-a-blog) for limits and removal.
 
 ### Publishing checks
 
@@ -436,6 +438,6 @@ When `upload` is enabled (the default), the action resolves the site's base URL 
 1. **Static generator — nearly complete.** Finish and validate the publishing flow from a user's Markdown repository through GitHub Actions to Pages.
 2. **Optional comments — implemented.** Enable the hosted widget to read GitHub Discussions, post Markdown comments and replies, or react from an article. Readers can use the same server-side login on the hosted thread if their browser blocks the iframe session. See the [blog setup, Worker deployment and smoke test](apps/comments/README.md).
 3. **Community forum — first version.** [Slug Community](apps/community/README.md) uses Vinext to render the feed, topics and discussions on Cloudflare Workers from D1. Readers can browse without JavaScript, sign in with GitHub, edit their profiles, write Markdown posts and replies, upvote discussions and top-level comments, and react with emoji. A blog is optional.
-4. **Blog aggregation — first version.** [Connect a blog](apps/community/README.md#connect-a-blog) to share posts on the Community feed and your profile. Community verifies ownership through GitHub and refreshes published metadata automatically.
+4. **Blog publishing — first version.** [Connect a blog](apps/community/README.md#connect-a-blog) to share full articles on the Community feed and your profile. Push Markdown to GitHub to publish edits. Community refreshes articles and uses the original GitHub Discussions for comments, votes and reactions.
 
 The implementation includes [the generator](apps/blog), [the comments service](apps/comments), [the community](apps/community) and [the shared article and embed contract](packages/contract). See [AGENTS.md](AGENTS.md) for contributor guidance and checks.

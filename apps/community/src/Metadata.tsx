@@ -8,9 +8,10 @@ interface Props {
   canonical?: string
   noindex?: boolean
   thread?: Thread
+  article?: {published: number; modified: string; author: Viewer}
 }
 
-export function Metadata({title, description, canonical, noindex, thread}: Props) {
+export function Metadata({title, description, canonical, noindex, thread, article}: Props) {
   const name = title + ' · Slug Community'
   return (
     <>
@@ -23,8 +24,30 @@ export function Metadata({title, description, canonical, noindex, thread}: Props
         {description && <meta property="og:description" content={description} />}
         {canonical && <meta property="og:url" content={canonical} />}
         <meta property="og:title" content={name} />
-        <meta property="og:type" content={thread ? 'article' : 'website'} />
+        <meta property="og:type" content={thread || article ? 'article' : 'website'} />
       </Head>
+      {article && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              '@context': 'https://schema.org',
+              '@type': 'BlogPosting',
+              headline: title,
+              url: canonical,
+              mainEntityOfPage: canonical,
+              description,
+              datePublished: new Date(article.published).toISOString(),
+              dateModified: article.modified,
+              author: {
+                '@type': 'Person',
+                name: article.author.login,
+                url: 'https://github.com/' + encodeURIComponent(article.author.login),
+              },
+            }).replaceAll('<', '\\u003c'),
+          }}
+        />
+      )}
       {thread && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{__html: structuredData(thread, canonical)}} />
       )}

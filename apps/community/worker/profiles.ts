@@ -24,6 +24,7 @@ type Summary = Pick<Profile, 'website' | 'postCount' | 'commentCount' | 'article
 }
 type ActivityRow = Pick<Activity, 'id' | 'title' | 'excerpt' | 'createdAt'> & {
   postId: string
+  hasBody: number
 } & (
     | {kind: 'article'; canonicalUrl: string; threadUrl: string | null}
     | {kind: 'comment' | 'discussion'; canonicalUrl: null; threadUrl: null}
@@ -127,13 +128,13 @@ export async function profile(
   const page = db.prepare(`
     WITH activity AS (
       SELECT kind, id, id AS postId, title, content, created_at AS createdAt, canonical_url AS canonicalUrl,
-             thread_url AS threadUrl
+             thread_url AS threadUrl, has_body AS hasBody
       FROM community_feed WHERE author_id = ?1
       UNION ALL
-      SELECT 'comment', c.id, c.post_id, p.title, c.body, c.created_at, NULL, NULL
+      SELECT 'comment', c.id, c.post_id, p.title, c.body, c.created_at, NULL, NULL, 0
       FROM forum_comments c JOIN forum_posts p ON p.id = c.post_id WHERE c.author_id = ?1
     )
-    SELECT kind, id, postId, title, substr(content, 1, 240) AS excerpt, createdAt, canonicalUrl, threadUrl
+    SELECT kind, id, postId, title, substr(content, 1, 240) AS excerpt, createdAt, canonicalUrl, threadUrl, hasBody
     FROM activity ${after === null ? '' : 'WHERE (createdAt, id, kind) < (?, ?, ?)'}
     ORDER BY createdAt DESC, id DESC, kind DESC LIMIT ?
   `)
@@ -159,8 +160,10 @@ export async function profile(
     articleCount,
     items: rows
       .slice(0, pageSize)
-      .map(({kind, postId, canonicalUrl, threadUrl, ...item}) =>
-        kind === 'article' ? {...item, kind, canonicalUrl, ...(threadUrl && {threadUrl})} : {...item, kind, postId},
+      .map(({kind, postId, canonicalUrl, threadUrl, hasBody, ...item}) =>
+        kind === 'article'
+          ? {...item, kind, canonicalUrl, ...(hasBody && {readable: true}), ...(threadUrl && {threadUrl})}
+          : {...item, kind, postId},
       ),
     next: rows.length > pageSize ? `${last.createdAt}:${last.id}:${last.kind}` : null,
   }

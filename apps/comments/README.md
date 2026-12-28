@@ -8,6 +8,12 @@ For [connected blogs](../community/README.md#connect-a-blog), Community also cal
 
 The [comment cards, reply timeline, editor tabs, upvote button and emoji picker](../../packages/comment-ui) are shared with Community. Comments keeps its own translations and uses GitHub for Markdown previews, votes, reactions and permissions.
 
+### Inline discussions on Community
+
+When a blog publishes with `community: true`, the [Community article reader](../community/README.md#reading-full-articles) loads the existing [discussion UI](src/Discussion.tsx) after the article renders. The first-party `/api/thread` proxy uses the same repository, category and original Pages article URL as the blog widget. GitHub owns the comments, replies, votes and reactions. An article with no comments can start a discussion on its first supported interaction, subject to the same published opt-in check.
+
+The login endpoint accepts a `reader` path for Community sign-ins. It validates the article UUID and slug, then returns to that article's comments. Set Community's `COMMENTS_ORIGIN` only to the public origin of the Worker bound as `COMMENTS`. Other comment services open as external threads.
+
 ## Enable comments on a blog
 
 1. In your public blog repository, enable **Settings → General → Features → Discussions**.

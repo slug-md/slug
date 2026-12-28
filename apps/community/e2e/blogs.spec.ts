@@ -27,6 +27,8 @@ test('connects a Pages blog, syncs and disconnects it without changing the origi
   const canonical = 'https://river.example/' + repo + '/posts/100%25'
   const headers = {Origin: baseURL!}
   await page.request.get('/auth/login?community=1')
+  const errors: string[] = []
+  page.on('pageerror', e => errors.push(e.message))
   async function cleanup() {
     const {blogs} = await (await page.request.get('/api/blogs')).json()
     const match = blogs.find((item: {repo: string}) => item.repo === repo)
@@ -59,11 +61,79 @@ test('connects a Pages blog, syncs and disconnects it without changing the origi
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(340)
     await page.getByRole('link', {name: 'Back to profile'}).click()
     const link = page.getByRole('link', {name: title, exact: true})
-    await expect(link).toHaveAttribute('href', canonical)
+    await expect(link).toHaveAttribute('href', /^\/articles\/[0-9a-f-]+\/mapping-river-bends-in-/)
+    const path = (await link.getAttribute('href'))!
     await page.goto('/?kind=article&q=' + encodeURIComponent(title))
-    await expect(link).toHaveAttribute('href', canonical)
-    const thread = await page.getByRole('link', {name: 'Comments on ' + title}).getAttribute('href')
-    expect(new URL(thread!).searchParams.get('article')).toBe(canonical)
+    await expect(link).toHaveAttribute('href', path)
+    await expect(page.getByRole('link', {name: 'Comments on ' + title})).toHaveAttribute('href', path + '#comments')
+    const sourcePage = await page.request.get(path)
+    expect(await sourcePage.text()).toContain('a willow that used to stand')
+    const outdated = await page.request.get(path.replace(/[^/]+$/, 'before-rename'), {maxRedirects: 0})
+    expect(outdated.status()).toBe(308)
+    expect(new URL(outdated.headers().location, baseURL).pathname).toBe(path)
+    const original = await page.context().browser()!.newPage({javaScriptEnabled: false, baseURL})
+    try {
+      await original.goto(path)
+      await expect(original.getByRole('heading', {name: title})).toBeVisible()
+      await expect(original.getByText('Walk upstream', {exact: false})).toBeVisible()
+      await expect(original.locator('link[rel=canonical]')).toHaveAttribute('href', canonical)
+      await expect(original.getByRole('link', {name: 'notes on old bridges'})).toHaveAttribute(
+        'href',
+        'https://river.example/' + repo + '/posts/bridges',
+      )
+      expect(JSON.parse(await original.locator('script[type="application/ld+json"]').innerText())).toMatchObject({
+        '@type': 'BlogPosting',
+        url: canonical,
+        headline: title,
+      })
+      const thread = await original.getByRole('link', {name: 'Open the comment thread'}).getAttribute('href')
+      expect(new URL(thread!).searchParams.get('article')).toBe(canonical)
+      await original.getByRole('link', {name: 'Measuring the change'}).click()
+      await expect(original.locator('#article-measure')).toBeInViewport()
+    } finally {
+      await original.close()
+    }
+    await page.request.post('/auth/logout', {headers, data: {}})
+    const threadRequest = page.waitForRequest(r => r.url().includes('/api/thread?'))
+    await link.click()
+    const loaded = new URL((await threadRequest).url())
+    expect(loaded.origin).toBe(baseURL)
+    expect(loaded.searchParams.get('article')).toBe(canonical)
+    await expect(page.getByRole('heading', {name: title})).toBeVisible()
+    await expect(page.locator('main')).toHaveCount(1)
+    await expect(page.locator('iframe')).toHaveCount(0)
+    await page.getByText('On this page', {exact: true}).first().click()
+    await page.getByRole('link', {name: 'Start on the outside bank'}).click()
+    await expect(page.locator('#article-bank')).toBeInViewport()
+    const discussion = page.locator('#comments')
+    await expect(discussion).toContainText('I took the same route last spring.')
+    await discussion.getByRole('link', {name: /sign in with github/i}).click()
+    await expect(page).toHaveURL(baseURL + path + '#comments')
+    const vote = discussion.getByRole('button', {name: 'Upvote (0)'}).first()
+    await vote.click()
+    await expect(discussion.getByRole('button', {name: 'Upvote (1)'})).toHaveAttribute('aria-pressed', 'true')
+    await discussion.getByRole('button', {name: 'Add reaction'}).first().click()
+    await page.getByRole('menuitemcheckbox', {name: /Heart/}).click()
+    await expect(discussion.getByRole('button', {name: 'Heart (1)'})).toBeVisible()
+    await discussion.getByRole('button', {name: 'Write a reply'}).click()
+    await discussion.getByRole('textbox', {name: 'Write a reply'}).fill('Keep the old map!')
+    await discussion.getByRole('button', {name: 'Reply', exact: true}).click()
+    await expect(discussion.getByText('Keep the old map!')).toBeVisible()
+    await discussion.getByRole('textbox', {name: 'Write a comment'}).fill('A new **observation**.')
+    await discussion.getByRole('button', {name: 'Comment', exact: true}).click()
+    await expect(discussion.locator('strong').filter({hasText: 'observation'})).toBeVisible()
+    await page.reload()
+    await expect(discussion.getByText('Keep the old map!')).toBeVisible()
+    await expect(discussion.getByText('A new observation.')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(340)
+    await page.route('**/api/thread?*', route => route.fulfill({status: 503, json: {error: 'Offline'}}))
+    await page.reload()
+    await expect(discussion.getByRole('alert')).toBeVisible()
+    await expect(page.getByRole('heading', {name: title})).toBeVisible()
+    await page.goto('/articles?q=' + encodeURIComponent('Old bridges in ' + repo))
+    await page.getByRole('link', {name: 'Old bridges in ' + repo, exact: true}).click()
+    await expect(page.getByRole('heading', {name: 'Old bridges in ' + repo})).toBeVisible()
+    await expect(discussion).toHaveCount(0)
     await page.goto('/blogs')
     page.once('dialog', d => d.accept())
     await source.getByRole('button', {name: /Disconnect/}).click()
@@ -71,6 +141,8 @@ test('connects a Pages blog, syncs and disconnects it without changing the origi
     await expect(source).toHaveCount(0)
     await page.goto('/?kind=article&q=' + encodeURIComponent(title))
     await expect(link).toHaveCount(0)
+    expect((await page.request.get(path)).status()).toBe(404)
+    expect(errors).toEqual([])
   } finally {
     await cleanup()
   }

@@ -1,7 +1,8 @@
+import {createHash} from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {COMMENTS_MANIFEST, COMMUNITY_MANIFEST} from '@slug/contract'
+import {COMMENTS_MANIFEST, COMMUNITY_MANIFEST, communityArticlePath, parseCommunityBody} from '@slug/contract'
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {buildStaticSite} from '../scripts/build-site'
 import {verifyPagesArtifact} from '../src/build/verify-artifact'
@@ -220,11 +221,50 @@ describe('B1-build, B3, B4, B6 · End-to-end Vinext static export & Pages artifa
         title,
         description,
         publishedAt,
+        bodyHash: expect.stringMatching(/^[a-f0-9]{64}$/),
         ...(tags.length ? {topic: 'unicode'} : {}),
       })),
     })
     expect(json).toContain('/journal/posts/%2541')
     expect(json).toContain('/journal/posts/%E7%8C%AB%20100%25')
+    for (const {bodyHash, canonicalUrl} of JSON.parse(json).articles) {
+      const target = path.join(outDir, communityArticlePath(bodyHash))
+      const bytes = fs.readFileSync(target)
+      expect(createHash('sha256').update(bytes).digest('hex')).toBe(bodyHash)
+      const body = parseCommunityBody(JSON.parse(bytes.toString('utf8')))
+      const article = result.model.articles.find(item => item.canonicalUrl === canonicalUrl)!
+      expect(body).toEqual({
+        version: 1,
+        canonicalUrl,
+        html: article.html,
+        lang: result.model.site.lang,
+        tags: article.tags,
+        readingTime: article.readingTime,
+        toc: article.toc ?? [],
+        modifiedAt: article.modifiedAt,
+        ...(article.assets.length && {
+          images: [
+            {
+              url: 'https://octo.github.io/journal/assets/dot.png',
+              hash: createHash('sha256').update(TINY_PNG).digest('hex'),
+            },
+          ],
+        }),
+      })
+    }
+    const imagePath = path.join(outDir, 'assets', 'dot.png')
+    fs.appendFileSync(imagePath, 'changed after assembly')
+    expect(() => verifyPagesArtifact(outDir, result.model)).toThrow(/INVALID_COMMUNITY_BODY/)
+    fs.writeFileSync(imagePath, TINY_PNG)
+    const bodyPath = path.join(outDir, communityArticlePath(JSON.parse(json).articles[0].bodyHash))
+    const original = fs.readFileSync(bodyPath)
+    fs.writeFileSync(bodyPath, '{}')
+    expect(() => verifyPagesArtifact(outDir, result.model)).toThrow(/INVALID_COMMUNITY_BODY/)
+    fs.writeFileSync(bodyPath, original)
+    const stray = path.join(outDir, communityArticlePath('0'.repeat(64)))
+    fs.writeFileSync(stray, original)
+    expect(() => verifyPagesArtifact(outDir, result.model)).toThrow(/INVALID_COMMUNITY_BODY/)
+    fs.unlinkSync(stray)
     fs.writeFileSync(file, '{}')
     expect(() => verifyPagesArtifact(outDir, result.model)).toThrow(/INVALID_MANIFEST.*community\.json/)
     fs.writeFileSync(file, json)
@@ -330,6 +370,7 @@ describe('B1-build, B3, B4, B6 · End-to-end Vinext static export & Pages artifa
 
     const articleHtml = fs.readFileSync(path.join(optInOut, 'posts/猫 %41.html'), 'utf8')
     expect(fs.existsSync(path.join(optInOut, COMMUNITY_MANIFEST))).toBe(false)
+    expect(fs.existsSync(path.join(optInOut, 'community'))).toBe(false)
     expect(articleHtml).toContain('<iframe')
     expect(articleHtml).toContain('https://comments.example.org/thread/')
     expect(articleHtml).toContain('Open the discussion')

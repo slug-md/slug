@@ -1,7 +1,8 @@
-import type {D1Database} from '@cloudflare/workers-types'
+import type {D1Database, R2Bucket} from '@cloudflare/workers-types'
 import {HttpError, type GitHubProfile, type Viewer} from '../src/model'
 import vinext from 'vinext/server/pages-router-entry'
 import {forum} from './forum'
+import {articleImage} from './article-image'
 import {rendering} from './render'
 import {githubAvatarUrl, saveProfile, syncGithubProfile} from './profiles'
 import {syndication} from './syndication'
@@ -11,6 +12,8 @@ type Service = {fetch(request: Request): Promise<Response>}
 export interface Env {
   DB: D1Database
   ASSETS: Service
+  ARTICLES?: R2Bucket
+  COMMENTS_ORIGIN?: string
   COMMENTS: Service
   /** Local fixtures supply published Pages responses without using the network. */
   PAGES?: Service
@@ -95,6 +98,7 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
     if (request.method !== 'GET' && !(api ? write : head)) throw new HttpError(405, 'Unsupported method.')
     if (write && request.headers.get('Origin') !== url.origin) throw new HttpError(403, 'Invalid request origin.')
 
+    if (path.startsWith('/article-media/')) return await articleImage(env, path, head)
     if (path.startsWith('/community-assets/')) {
       return await env.ASSETS.fetch(request)
     }
@@ -105,7 +109,15 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
     if (path === '/robots.txt')
       return new Response(head ? null : 'User-agent: *\nAllow: /\nSitemap: ' + url.origin + '/sitemap.xml\n')
 
-    const account = await identity(request, env, demoCookie ?? (url.protocol === 'https:' ? '__Host-slug' : 'slug'))
+    const account = await identity(
+      request,
+      env,
+      demoCookie ?? (url.protocol === 'https:' ? '__Host-slug' : 'slug'),
+    ).catch(error => {
+      // An unavailable login provider should not hide a public article.
+      if (path.startsWith('/articles/')) return null
+      throw error
+    })
     const viewer = account?.viewer ?? null
     const github = account?.githubProfile
     if (write && !viewer) throw new HttpError(401, 'Sign in to participate.')
@@ -145,7 +157,10 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
     const nonce = btoa(crypto.randomUUID())
     const policy = `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`
     const page = new Request(url, {headers: {'Content-Security-Policy': policy}})
-    const html = await rendering.run({db: env.DB, url, session, github}, () => vinext.fetch(page, {ASSETS: env.ASSETS}))
+    const html = await rendering.run(
+      {db: env.DB, articles: env.ARTICLES, commentsOrigin: env.COMMENTS_ORIGIN, url, session, github},
+      () => vinext.fetch(page, {ASSETS: env.ASSETS}),
+    )
     const response = new Response(head ? null : html.body, html)
     response.headers.set('Cache-Control', 'private, no-store')
     response.headers.set('Referrer-Policy', 'no-referrer')

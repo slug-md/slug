@@ -39,6 +39,7 @@ export interface Article extends Entry {
   kind: 'article'
   canonicalUrl: string
   threadUrl?: string
+  readable?: boolean
 }
 
 export type FeedEntry = Discussion | Article
@@ -50,7 +51,7 @@ export interface Feed {
 }
 
 export type Activity = Pick<Entry, 'id' | 'title' | 'excerpt' | 'createdAt'> &
-  ({kind: 'discussion' | 'comment'; postId: string} | Pick<Article, 'kind' | 'canonicalUrl' | 'threadUrl'>)
+  ({kind: 'discussion' | 'comment'; postId: string} | Pick<Article, 'kind' | 'canonicalUrl' | 'threadUrl' | 'readable'>)
 
 export interface Profile {
   name: string | null

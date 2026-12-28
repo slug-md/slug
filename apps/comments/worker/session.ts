@@ -174,6 +174,28 @@ export function requireCommunityOrigin(url: URL, env: Env) {
   }
 }
 
+const communityId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
+
+function readerDestination(path: string) {
+  const parts = path.split('/')
+  if (parts.length !== 4 || parts[0] || parts[1] !== 'articles' || !communityId.test(parts[2])) return
+  // The reader uses an encoded Unicode slug of at most 80 code points.
+  // Rebuild the path and supply our own fragment, never accept a redirect URL.
+  if (parts[3].length > 960) return
+  let slug: string
+  try {
+    slug = decodeURIComponent(parts[3])
+  } catch {
+    return
+  }
+  if (
+    Array.from(slug).length > 80 ||
+    !/^[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:-[\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*$/u.test(slug)
+  )
+    return
+  return '/articles/' + parts[2] + '/' + encodeURIComponent(slug) + '#comments'
+}
+
 function loginDestination(url: URL, env: Env) {
   const params = url.searchParams
   if (params.has('community')) {
@@ -183,7 +205,12 @@ function loginDestination(url: URL, env: Env) {
       if (params.size === 1) return '/'
       if (params.size === 2 && params.get('new') === '1') return '/?new=1'
       const post = params.get('post')
-      if (params.size === 2 && post && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(post)) return '/?post=' + post
+      if (params.size === 2 && post && communityId.test(post)) return '/?post=' + post
+      const reader = params.get('reader')
+      if (params.size === 2 && reader) {
+        const destination = readerDestination(reader)
+        if (destination) return destination
+      }
     }
     throw new HttpError(400, 'Invalid community sign-in request.')
   }

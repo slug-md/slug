@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {countPosts, publicationManifests} from '../src/build/article-groups'
+import {publicationImages} from '../src/build/assets'
 import {renderAliasRedirectHtml, resolveAliasTarget} from '../src/build/aliases'
 import {generateSitemapXml} from '../src/build/sitemap'
 import type {PageRecord, PublicationModel} from '../src/build/types'
@@ -211,12 +212,17 @@ export async function assemblePagesArtifact(input: AssemblePagesInput): Promise<
       }
     }
 
-    for (const [file, manifest] of Object.entries(publicationManifests(input.model))) {
+    // 7. Copy referenced assets before hashing images for full Community articles.
+    const copiedAssetCount = copyPublicationAssets(input.model, input.contentDir, stagingDir)
+    const image = input.model.site.community ? publicationImages(stagingDir, input.model.site.baseUrl) : undefined
+    const manifests = publicationManifests(input.model, (file, json) => {
+      const target = path.join(stagingDir, file)
+      fs.mkdirSync(path.dirname(target), {recursive: true})
+      fs.writeFileSync(target, json)
+    }, image)
+    for (const [file, manifest] of Object.entries(manifests)) {
       if (manifest !== undefined) fs.writeFileSync(path.join(stagingDir, file), manifest)
     }
-
-    // 7. Copy referenced local assets from contentDir into stagingDir preserving relative POSIX paths.
-    const copiedAssetCount = copyPublicationAssets(input.model, input.contentDir, stagingDir)
 
     // 8. Emit redirect HTML stubs for per-article front-matter aliases, Atom 1.0 feed, sitemap.xml, and .nojekyll.
     const sectionNames = new Set(input.model.sections.map(s => s.name.toLowerCase()))

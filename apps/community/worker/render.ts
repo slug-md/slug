@@ -1,16 +1,24 @@
 import {AsyncLocalStorage} from 'node:async_hooks'
-import type {D1Database} from '@cloudflare/workers-types'
+import type {D1Database, R2Bucket} from '@cloudflare/workers-types'
 import type {GetServerSidePropsContext} from 'next'
 import type {Session} from '../src/api'
 import {HttpError, type GitHubProfile} from '../src/model'
-import {feedUrl, postUrl, profileUrl} from '../src/urls'
+import {articleUrl, feedUrl, postUrl, profileUrl} from '../src/urls'
 import {feed, thread, uuid} from './forum'
 import {profile} from './profiles'
+import {readArticle} from './reader'
 import {listBlogs} from './blogs'
 
 // Pages Router loaders run inside the enclosing Worker request. Bindings
 // and credentials must never become part of the serialized page props.
-export const rendering = new AsyncLocalStorage<{db: D1Database; url: URL; session: Session; github?: GitHubProfile}>()
+export const rendering = new AsyncLocalStorage<{
+  db: D1Database
+  articles?: R2Bucket
+  commentsOrigin?: string
+  url: URL
+  session: Session
+  github?: GitHubProfile
+}>()
 
 function context() {
   const request = rendering.getStore()
@@ -45,6 +53,7 @@ export async function blogs(ctx: GetServerSidePropsContext) {
 export async function timeline(ctx: GetServerSidePropsContext) {
   const {db, url, session} = context()
   const params = new URLSearchParams(url.search)
+  if (url.pathname === '/articles') params.set('kind', 'article')
   const topic = String(ctx.params?.topic ?? params.get('topic') ?? '').toLowerCase() || null
   const filters = {topic, kind: params.get('kind'), q: params.get('q')?.trim() || null}
   const cursor = params.get('cursor')
@@ -54,6 +63,7 @@ export async function timeline(ctx: GetServerSidePropsContext) {
       if (id) return await discussion(ctx, id)
       if (params.get('new') === '1') return redirect('/new')
     }
+    if (url.pathname === '/' && !topic && filters.kind === 'article') return redirect(feedUrl({...filters, cursor}))
     if (topic) {
       if (!/^[a-z0-9-]{1,30}$/.test(topic)) throw new HttpError(404, 'Topic not found.')
       params.set('topic', topic)
@@ -96,6 +106,20 @@ export async function member(ctx: GetServerSidePropsContext) {
     const destination = profileUrl(data.author, cursor)
     if (url.pathname !== profileUrl(data.author)) return redirect(destination)
     return {props: {session, data, canonical: url.origin + destination, archive: !!cursor, now: Date.now()}}
+  } catch (error) {
+    return pageError(ctx, error)
+  }
+}
+
+export async function reading(ctx: GetServerSidePropsContext) {
+  const {db, articles, session, url, commentsOrigin} = context()
+  const id = String(ctx.params?.id)
+  try {
+    if (!uuid.test(id)) throw new HttpError(404, 'Article not found.')
+    const data = await readArticle(db, articles, id, url.origin, commentsOrigin)
+    const path = articleUrl(id, data.article.title)
+    if (path !== url.pathname) return redirect(path)
+    return {props: {session, data, path, now: Date.now()}}
   } catch (error) {
     return pageError(ctx, error)
   }

@@ -63,7 +63,8 @@ interface PostRow extends EntryRow {
 }
 
 type FeedRow =
-  (PostRow & {kind: 'discussion'}) | (EntryRow & {kind: 'article'; canonical_url: string; thread_url: string | null})
+  | (PostRow & {kind: 'discussion'})
+  | (EntryRow & {kind: 'article'; canonical_url: string; thread_url: string | null; has_body: number})
 
 // One indexed scan per subject returns at most nine groups, regardless of
 // voter count. Only counts and the current viewer's selections leave D1.
@@ -142,7 +143,7 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
   // Limit the merged feed before collecting viewer state and per-post counts.
   const page = db.prepare(`
     WITH page AS (
-      SELECT id, kind, title, author_id, author_login, topic, created_at, locked, canonical_url, thread_url,
+      SELECT id, kind, title, author_id, author_login, topic, created_at, locked, canonical_url, thread_url, has_body,
              substr(content, 1, 240) AS excerpt
       FROM community_feed
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
@@ -168,6 +169,7 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
             ...entry(row),
             kind: 'article',
             canonicalUrl: row.canonical_url,
+            ...(row.has_body && {readable: true}),
             ...(row.thread_url && {threadUrl: row.thread_url}),
           }
         : discussion(row),

@@ -135,7 +135,10 @@ describe('Single-parse regression guarantees', () => {
     )
 
     expect(result.model.articles).toHaveLength(2)
-    expect(JSON.parse(publicationManifests(result.model)['community.json']!).articles).toHaveLength(1)
+    const emitted: string[] = []
+    const manifests = publicationManifests(result.model, file => emitted.push(file))
+    expect(JSON.parse(manifests['community.json']!).articles).toHaveLength(1)
+    expect(emitted).toHaveLength(1)
     for (const article of result.model.articles) {
       expect(article.translations?.map(version => version.lang)).toEqual(['en', 'fr'])
     }

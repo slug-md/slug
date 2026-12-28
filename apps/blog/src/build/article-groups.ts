@@ -1,10 +1,14 @@
+import {createHash} from 'node:crypto'
 import {
   ARTICLE_ROUTE_SEGMENT,
   COMMENTS_MANIFEST,
   COMMUNITY_MANIFEST,
+  communityArticlePath,
   parsePagesBaseUrl,
   serializeCommentsManifest,
+  serializeCommunityBody,
   serializeCommunityManifest,
+  type CommunityImage,
 } from '@slug/contract'
 import type {ArticleRecord, ArticleTranslation, PublicationModel} from './types'
 
@@ -56,7 +60,31 @@ export function commentsManifest(model: PublicationModel) {
   return serializeCommentsManifest(model.articles.filter(post => !post.sharedDiscussion), model.site.discussionCategory)
 }
 
-function communityManifest({site, articles}: PublicationModel) {
+type EmitBody = (file: string, json: string) => void
+type ResolveImage = (asset: string) => CommunityImage | undefined
+
+function articleBody(post: ArticleRecord, versions: ArticleRecord[], siteLang: string, emit?: EmitBody, image?: ResolveImage) {
+  const publicUrls = new Set(versions.map(version => version.canonicalUrl))
+  const translations = post.translations?.filter(version => publicUrls.has(version.canonicalUrl))
+  const images = post.assets.flatMap(asset => image?.(asset) ?? [])
+  const body = serializeCommunityBody({
+    version: 1,
+    canonicalUrl: post.canonicalUrl,
+    html: post.html,
+    lang: post.lang ?? siteLang,
+    tags: post.tags,
+    readingTime: post.readingTime,
+    toc: post.toc ?? [],
+    modifiedAt: post.modifiedAt,
+    translations: translations && translations.length > 1 ? translations : undefined,
+    images: images.length ? images : undefined,
+  })
+  const hash = createHash('sha256').update(body).digest('hex')
+  emit?.(communityArticlePath(hash), body)
+  return hash
+}
+
+function communityManifest({site, articles}: PublicationModel, emit?: EmitBody, image?: ResolveImage) {
   // Group after filtering so a draft or a post from another section can't
   // displace the first public version, even in a local draft preview.
   const posts = articles.filter(post => post.section === ARTICLE_ROUTE_SEGMENT && !post.draft)
@@ -73,15 +101,16 @@ function communityManifest({site, articles}: PublicationModel) {
       const topic = post.tags.find(tag => /^[a-z0-9-]{1,30}$/i.test(tag))?.toLowerCase()
       const thread = comments ? versions.find(version => version.comments) : undefined
       const discussionUrl = thread?.sharedDiscussion?.canonicalUrl ?? thread?.canonicalUrl
-      return {canonicalUrl, title, description, publishedAt, topic, discussionUrl}
+      const bodyHash = articleBody(post, versions, site.lang, emit, image)
+      return {canonicalUrl, title, description, publishedAt, topic, discussionUrl, bodyHash}
     }),
   })
 }
 
-/** Assembly and verification share the same explicit list of optional files. */
-export function publicationManifests(model: PublicationModel) {
+/** Visit each full body one at a time so a large archive doesn't duplicate all of its HTML in memory. */
+export function publicationManifests(model: PublicationModel, emitBody?: EmitBody, image?: ResolveImage) {
   return {
     [COMMENTS_MANIFEST]: model.site.comments ? commentsManifest(model) : undefined,
-    [COMMUNITY_MANIFEST]: model.site.community ? communityManifest(model) : undefined,
+    [COMMUNITY_MANIFEST]: model.site.community ? communityManifest(model, emitBody, image) : undefined,
   }
 }

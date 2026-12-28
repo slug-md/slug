@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { encodePathSegment } from '@slug/contract'
+import { COMMUNITY_IMAGE_MAX_BYTES, encodePathSegment, isCommunityImagePath, type CommunityImage } from '@slug/contract'
 import { imageSize } from 'image-size'
 import type { Element, Root } from 'hast'
 import { visit } from 'unist-util-visit'
@@ -12,6 +13,39 @@ export const BUNDLE_ASSETS_PREFIX = '__slug_assets'
 export function publicationAssetOutputPath(sourceRelPosix: string): string {
   const normalized = sourceRelPosix.replace(/^\/+/, '')
   return normalized.startsWith('assets/') ? normalized : `${BUNDLE_ASSETS_PREFIX}/${normalized}`
+}
+
+// Hash the actual staged bytes once per distinct reference in each assembly or
+// verification pass. This includes both global assets and co-located bundle files.
+export function publicationImages(outputDir: string, baseUrl: string) {
+  const cache = new Map<string, CommunityImage>()
+  const root = fs.realpathSync(outputDir)
+  let buffer: Buffer | undefined
+  return (asset: string): CommunityImage | undefined => {
+    if (!isCommunityImagePath(asset)) return
+    const previous = cache.get(asset)
+    if (previous) return previous
+    const segments = publicationAssetOutputPath(asset).split('/')
+    const target = path.join(root, ...segments)
+    if (!fs.existsSync(target)) return // The artifact verifier reports missing copies.
+    const real = fs.realpathSync(target)
+    if (!isWithinDirectory(root, real)) throw new Error('Invalid staged image path: ' + asset)
+    const stat = fs.statSync(real)
+    if (!stat.isFile()) throw new Error('Invalid staged image: ' + asset)
+    if (stat.size > COMMUNITY_IMAGE_MAX_BYTES) return // Keep the original link for large media.
+    const digest = createHash('sha256')
+    buffer ??= Buffer.allocUnsafe(128 * 1024)
+    const file = fs.openSync(real, 'r')
+    try {
+      let count: number
+      while ((count = fs.readSync(file, buffer))) digest.update(buffer.subarray(0, count))
+    } finally {
+      fs.closeSync(file)
+    }
+    const image = {url: baseUrl + '/' + segments.map(encodePathSegment).join('/'), hash: digest.digest('hex')}
+    cache.set(asset, image)
+    return image
+  }
 }
 
 export interface ResolveLocalAssetsOptions {

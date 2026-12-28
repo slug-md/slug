@@ -477,7 +477,7 @@ function parseSettings(filename: string, read: () => string): SiteSettings {
         ...locate('community'),
         field: 'community',
         code: 'INVALID_SITE_CONFIG',
-        message: '"community" must be a boolean',
+        message: 'Set "community" to true or false',
       })
     }
   }

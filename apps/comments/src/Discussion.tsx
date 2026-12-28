@@ -58,6 +58,11 @@ function mergeCommentsById(existing: Comment[], incoming: Comment[]): Comment[] 
 
 export function Discussion() {
   const embed = useEmbed()
+  const {language} = embed
+  useEffect(() => {
+    document.documentElement.lang = language
+    document.title = commentMessages[language].title + ' · Slug'
+  }, [language])
   return (
     <CommentLanguage.Provider value={embed.language}>
       <Thread {...embed} />
@@ -65,12 +70,29 @@ export function Discussion() {
   )
 }
 
-function Thread({language, metadata, postMetadata, postError}: ReturnType<typeof useEmbed>) {
+interface InlineOptions {
+  query: string
+  loginUrl: string
+}
+
+// Community owns the surrounding document and authentication controls. Use the
+// verified discussion identity, never the article route or its query string.
+export function InlineDiscussion({query, loginUrl}: InlineOptions) {
+  return <Thread key={query} inline={{query, loginUrl}} />
+}
+
+function Thread({
+  language = 'en',
+  metadata,
+  postMetadata,
+  postError,
+  inline,
+}: Partial<ReturnType<typeof useEmbed>> & {inline?: InlineOptions}) {
   const messages = commentMessages[language]
-  useEffect(() => {
-    document.documentElement.lang = language
-    document.title = messages.title + ' · Slug'
-  }, [language, messages])
+  const sourceQuery = inline?.query
+  const Container = inline ? 'div' : 'main'
+  const Heading = inline ? 'h2' : 'h1'
+  const ComposerHeading = inline ? 'h3' : 'h2'
   const [view, setView] = useState<ThreadView | null>(null)
   const [query, setQuery] = useState('')
   const [threadSearch, setThreadSearch] = useState('')
@@ -156,8 +178,8 @@ function Thread({language, metadata, postMetadata, postError}: ReturnType<typeof
   }
 
   useEffect(() => {
-    const params = new URLSearchParams(location.search)
-    const embedded = params.get('embed') === '1' && window.parent !== window
+    const params = new URLSearchParams(sourceQuery ?? location.search)
+    const embedded = sourceQuery === undefined && params.get('embed') === '1' && window.parent !== window
     const initialInputPos: CommentInputPosition = params.get('inputPosition') === 'top' ? 'top' : 'bottom'
     const initialOrder: CommentOrder = params.get('order')?.toLowerCase() === 'newest' ? 'NEWEST' : 'OLDEST'
     params.delete('embed')
@@ -192,7 +214,7 @@ function Thread({language, metadata, postMetadata, postError}: ReturnType<typeof
     return () => {
       active = false
     }
-  }, [applyView])
+  }, [applyView, sourceQuery])
 
   useEffect(() => {
     if (busy || !embed || !query || view?.login) return
@@ -238,7 +260,7 @@ function Thread({language, metadata, postMetadata, postError}: ReturnType<typeof
 
   useEffect(() => {
     if (!view) return
-    postMetadata({
+    postMetadata?.({
       id: thread?.id ?? null,
       url: thread?.url ?? null,
       locked: Boolean(thread?.locked),
@@ -261,7 +283,7 @@ function Thread({language, metadata, postMetadata, postError}: ReturnType<typeof
 
   useEffect(() => {
     const err = loadError || actionError
-    if (err) postError(err)
+    if (err) postError?.(err)
   }, [loadError, actionError, postError])
 
   let head: Comment[]
@@ -424,7 +446,7 @@ function Thread({language, metadata, postMetadata, postError}: ReturnType<typeof
 
   const composerSection = view && (
     <div className={inputPosition === 'top' ? styles.composerTop : undefined}>
-      <h2 className={styles.newCommentHeading}>{messages.add}</h2>
+      <ComposerHeading className={styles.newCommentHeading}>{messages.add}</ComposerHeading>
       <Composer
         metadata={view.thread ? undefined : metadata}
         query={query}
@@ -432,13 +454,17 @@ function Thread({language, metadata, postMetadata, postError}: ReturnType<typeof
         locked={Boolean(thread?.locked)}
         embed={embed}
         threadUrl={threadUrl}
+        loginUrl={inline?.loginUrl}
         authBusy={busy}
         authError={actionError}
-        onLogout={() =>
-          void runAction(async () => {
-            await request(query, {}, '/auth/logout')
-            await reload()
-          })
+        onLogout={
+          inline
+            ? undefined
+            : () =>
+                void runAction(async () => {
+                  await request(query, {}, '/auth/logout')
+                  await reload()
+                })
         }
         onSignIn={() =>
           void runAction(async () => {
@@ -460,14 +486,14 @@ function Thread({language, metadata, postMetadata, postError}: ReturnType<typeof
   )
 
   return (
-    <main>
+    <Container>
       {loadError && (
         <div className={styles.errorNotice}>
           <p className={styles.errorText} role="alert">
             {loadError}
           </p>
           <div className={styles.errorActions}>
-            {embed && (
+            {(embed || inline) && (
               <a className={styles.attributionLink} href={threadUrl} target="_blank" rel="noreferrer">
                 {messages.continueThread}
               </a>
@@ -540,7 +566,7 @@ function Thread({language, metadata, postMetadata, postError}: ReturnType<typeof
           {inputPosition === 'top' && composerSection}
 
           <header className={styles.commentsHeader}>
-            <h1 className={styles.commentsTitle}>
+            <Heading className={styles.commentsTitle}>
               {thread ? (
                 <a className={styles.countLink} href={thread.url} target="_blank" rel="noreferrer">
                   {countLabel}
@@ -554,13 +580,15 @@ function Thread({language, metadata, postMetadata, postError}: ReturnType<typeof
                   {messages.replies(replyCount)}
                 </span>
               )}{' '}
-              <em className={styles.attribution}>
-                - {messages.poweredBy}{' '}
-                <a className={styles.attributionLink} href="https://slug.md/" target="_blank" rel="noreferrer">
-                  slug.md
-                </a>
-              </em>
-            </h1>
+              {!inline && (
+                <em className={styles.attribution}>
+                  - {messages.poweredBy}{' '}
+                  <a className={styles.attributionLink} href="https://slug.md/" target="_blank" rel="noreferrer">
+                    slug.md
+                  </a>
+                </em>
+              )}
+            </Heading>
 
             <SegmentedControl
               aria-label={messages.sort}
@@ -610,6 +638,6 @@ function Thread({language, metadata, postMetadata, postError}: ReturnType<typeof
           {inputPosition === 'bottom' && composerSection}
         </>
       )}
-    </main>
+    </Container>
   )
 }

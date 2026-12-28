@@ -10,7 +10,7 @@ import {
 import {LinkButton} from '@primer/react'
 import {createContext, useContext, useState, useSyncExternalStore} from 'react'
 import type {Activity, Article, Viewer} from './model'
-import {feedUrl, profileUrl} from './urls'
+import {articleUrl, feedUrl, profileUrl} from './urls'
 import {loginUrl} from './api'
 import styles from './Community.module.css'
 
@@ -33,9 +33,19 @@ export function Back() {
   )
 }
 
-export function SignIn({demo, post, create}: {demo: boolean; post?: string; create?: boolean}) {
+export function SignIn({
+  demo,
+  post,
+  create,
+  reader,
+}: {
+  demo: boolean
+  post?: string
+  create?: boolean
+  reader?: string
+}) {
   return (
-    <LinkButton leadingVisual={demo ? PersonIcon : MarkGithubIcon} href={loginUrl(post, create)}>
+    <LinkButton leadingVisual={demo ? PersonIcon : MarkGithubIcon} href={loginUrl(post, create, reader)}>
       {demo ? 'Demo sign in' : 'Sign in with GitHub'}
     </LinkButton>
   )
@@ -130,6 +140,7 @@ export function Topic({name}: {name: string}) {
 }
 
 export function ArticlePreview({item}: {item: Article | Extract<Activity, {kind: 'article'}>}) {
+  const reader = item.readable ? articleUrl(item.id, item.title) : null
   const inFeed = 'author' in item
   const Heading = inFeed ? 'h2' : 'h3'
   return (
@@ -142,8 +153,14 @@ export function ArticlePreview({item}: {item: Article | Extract<Activity, {kind:
         </div>
       )}
       <Heading className={styles.title}>
-        <a href={item.canonicalUrl} rel="ugc noreferrer">
-          {item.title} <ArrowUpRightIcon />
+        <a href={reader ?? item.canonicalUrl} rel={reader ? undefined : 'ugc noreferrer'}>
+          {item.title}
+          {!reader && (
+            <>
+              {' '}
+              <ArrowUpRightIcon />
+            </>
+          )}
         </a>
       </Heading>
       {item.excerpt && <p className={styles.excerpt}>{item.excerpt}</p>}
@@ -156,7 +173,7 @@ export function ArticlePreview({item}: {item: Article | Extract<Activity, {kind:
         {item.threadUrl && (
           <a
             className={styles.stat}
-            href={item.threadUrl}
+            href={reader ? reader + '#comments' : item.threadUrl}
             rel="ugc noreferrer"
             aria-label={'Comments on ' + item.title}
           >

@@ -1,0 +1,232 @@
+/* stylelint-disable selector-max-type */
+.reader {
+  inline-size: min(100% - 3rem, 63rem);
+  margin: var(--base-size-32) auto var(--base-size-64);
+  overflow-wrap: anywhere;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 44rem) minmax(0, 1fr);
+  column-gap: clamp(2rem, 5vw, 4rem);
+}
+
+.links,
+.links a,
+.byline,
+.tags,
+.languages,
+.contents span {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+}
+
+.links,
+.byline,
+.tags,
+.languages,
+.footer,
+.contents {
+  font-size: var(--text-body-size-medium);
+  color: var(--fgColor-muted);
+}
+
+.links,
+.byline {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.links {
+  margin-block-end: var(--base-size-32);
+  max-inline-size: 44rem;
+}
+
+.links a {
+  color: inherit;
+  font-size: inherit;
+  margin: 0;
+}
+
+.byline {
+  margin-block-end: var(--base-size-20);
+}
+
+.byline > span {
+  font-size: inherit;
+}
+
+.byline img,
+.byline svg {
+  inline-size: var(--base-size-32);
+  block-size: var(--base-size-32);
+}
+
+.prose {
+  font-size: var(--base-text-size-md);
+  line-height: var(--base-text-lineHeight-loose);
+}
+
+.prose h1 {
+  font-size: var(--base-text-size-2xl);
+  letter-spacing: -0.025em;
+  padding-block-end: 0;
+  margin-block-end: var(--base-size-24);
+  border: 0;
+}
+
+.prose :global(.anchor):focus-visible :global(.octicon-link) {
+  visibility: visible;
+}
+
+.prose h2 {
+  letter-spacing: -0.02em;
+  margin-block-start: var(--base-size-40);
+}
+
+.prose :global(.MathJax),
+.prose :global(.mermaid-diagram) {
+  overflow: auto;
+  max-inline-size: 100%;
+  margin-inline: 0;
+}
+
+.prose :global(.MathJax)[display='true'] {
+  display: block;
+  text-align: center;
+}
+
+.prose :global(.MathJax) svg,
+.prose :global(.mermaid-diagram) svg {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+.prose :global(.mermaid-diagram-dark) {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .prose :global(.mermaid-diagram-light) {
+    display: none;
+  }
+
+  .prose :global(.mermaid-diagram-dark) {
+    display: block;
+  }
+}
+
+.rail {
+  grid-area: 1 / 2 / 3 / 3;
+  padding-block-start: var(--base-size-8);
+}
+
+.contents {
+  position: sticky;
+  inset-block-start: var(--base-size-32);
+  max-block-size: calc(100vh - 4rem);
+  overflow: auto;
+}
+
+.contents span {
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-default);
+}
+
+.contents ol {
+  padding: 0;
+  list-style: none;
+  margin: var(--base-size-16) 0 0;
+  border-inline-start: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.contents li {
+  padding-inline: var(--base-size-16) var(--base-size-4);
+}
+
+.contents [data-depth='3'] {
+  padding-inline-start: var(--base-size-32);
+}
+
+.contents [data-depth='4'] {
+  padding-inline-start: var(--base-size-48);
+}
+
+.contents a {
+  display: block;
+  color: inherit;
+  padding-block: var(--base-size-6);
+}
+
+.contents a:hover,
+.links a:hover {
+  color: var(--fgColor-accent);
+}
+
+.mobile {
+  display: none;
+}
+
+.footer {
+  display: grid;
+  gap: var(--base-size-16);
+  margin-block-start: var(--base-size-32);
+}
+
+.tags,
+.languages {
+  flex-wrap: wrap;
+  gap: var(--base-size-12);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.footer svg,
+.comments > a svg {
+  vertical-align: text-bottom;
+}
+
+.comments h3 {
+  margin-block-start: var(--base-size-20);
+}
+
+.comments {
+  grid-column: 1;
+  min-inline-size: 0;
+  border-block-start: var(--borderWidth-thin) solid var(--borderColor-default);
+  margin-block-start: var(--base-size-32);
+  padding-block-start: var(--base-size-24);
+}
+
+@media (max-width: 900px) {
+  .reader {
+    inline-size: min(100% - 2rem, 44rem);
+    margin-block-start: var(--base-size-24);
+  }
+
+  .layout {
+    display: block;
+  }
+
+  .rail,
+  .contents span {
+    display: none;
+  }
+
+  .mobile {
+    display: block;
+    margin-block-end: var(--base-size-20);
+    font-size: var(--text-body-size-medium);
+  }
+
+  .mobile summary {
+    cursor: pointer;
+    color: var(--fgColor-muted);
+  }
+
+  .prose h1 {
+    font-size: var(--text-title-size-large);
+  }
+}

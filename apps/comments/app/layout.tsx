@@ -3,7 +3,7 @@ import '@primer/primitives/dist/css/primitives.css'
 import '@primer/primitives/dist/css/functional/themes/light.css'
 import '@primer/primitives/dist/css/functional/themes/dark.css'
 import 'github-markdown-css/github-markdown.css'
-import './style.css'
+import './document.css'
 
 const EMBED_INIT_SCRIPT =
   "try{if(new URLSearchParams(location.search).get('embed')==='1'&&window.parent!==window)document.documentElement.dataset.embed='true'}catch{}"

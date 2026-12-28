@@ -229,10 +229,12 @@ it.each(['fr', 'zh-Hant', 'invalid'])('keeps only a supported thread language th
 
 const community = 'https://community.example'
 const postId = 'af9e0e8b-7323-4a74-9979-d9f167c66f0c'
+const reader = '/articles/' + postId + '/' + encodeURIComponent('café-日本語')
 it.each([
   ['', '/'],
   ['&new=1', '/?new=1'],
   ['&post=' + postId, '/?post=' + postId],
+  ['&reader=' + encodeURIComponent(reader), reader + '#comments'],
 ])('returns to the originating community page after sign-in (%s)', async (suffix, destination) => {
   const config = {...env, COMMUNITY_ORIGIN: community}
   const start = await worker.fetch(new Request(community + '/auth/login?community=1' + suffix), config)
@@ -309,6 +311,13 @@ it('allows only explicitly configured community logins, identities and local des
   const config = {...env, COMMUNITY_ORIGIN: community}
   for (const suffix of [
     '&post=//other.example',
+    '&reader=' + encodeURIComponent('https://elsewhere.example' + reader),
+    '&reader=' + encodeURIComponent('/articles/' + postId + '/..'),
+    '&reader=' + encodeURIComponent('/articles/' + postId + '/article%2Ftitle'),
+    '&reader=' + encodeURIComponent('/articles/' + postId + '/bad%'),
+    '&reader=' + encodeURIComponent('/articles/' + postId + '/slug?article=other'),
+    '&reader=' + encodeURIComponent('/articles/not-an-id/hello'),
+    '&reader=' + encodeURIComponent(reader) + '&new=1',
     '&new=1&post=' + postId,
     '&new=0',
     '&challenge=' + 'v'.repeat(43),

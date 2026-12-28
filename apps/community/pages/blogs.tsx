@@ -77,7 +77,7 @@ function BlogSettings({
       </a>
       <h1 id="blogs-title">Manage blogs</h1>
       <p className={local.intro}>
-        Share articles in the Community feed and on your profile. Readers follow links to your blog to read each post.
+        Share full articles in the Community feed and on your profile. Your blog stays the original publication.
       </p>
       <form
         method="post"

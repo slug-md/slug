@@ -29,5 +29,7 @@ export async function request<T>(url: string, data?: object): Promise<T> {
 }
 
 export const endpoint = (id: string) => '/api/posts/' + encodeURIComponent(id)
-export const loginUrl = (post?: string, create = false) =>
-  '/auth/login?community=1' + (post ? '&post=' + encodeURIComponent(post) : create ? '&new=1' : '')
+export const loginUrl = (post?: string, create = false, reader?: string) =>
+  reader
+    ? '/auth/login?' + new URLSearchParams({community: '1', reader})
+    : '/auth/login?community=1' + (post ? '&post=' + encodeURIComponent(post) : create ? '&new=1' : '')

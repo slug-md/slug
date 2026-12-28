@@ -19,6 +19,7 @@ export interface ComposerProps {
   locked?: boolean
   embed?: boolean
   threadUrl?: string
+  loginUrl?: string
   authBusy?: boolean
   authError?: string
   onLogout?: () => void
@@ -37,6 +38,7 @@ export function Composer({
   locked = false,
   embed = false,
   threadUrl,
+  loginUrl,
   authBusy = false,
   authError = '',
   onLogout,
@@ -212,7 +214,7 @@ export function Composer({
               </Button>
             ) : (
               <LinkButton
-                href={'/auth/login?' + localizedQuery(query, language)}
+                href={loginUrl ?? '/auth/login?' + localizedQuery(query, language)}
                 target={embed ? '_blank' : '_self'}
                 rel="noreferrer"
                 variant="primary"

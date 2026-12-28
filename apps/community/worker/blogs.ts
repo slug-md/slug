@@ -11,6 +11,7 @@ import {
 import {HttpError, type Viewer} from '../src/model'
 import type {BlogSource} from '../src/api'
 import type {Env} from './index'
+import {collectArticles, parseJson, publicationFile, stageArticles} from './publication'
 
 const hour = 3_600_000
 const stale = () => new HttpError(409, 'This blog changed during sync. Reload and try again.')
@@ -78,38 +79,11 @@ async function verify(env: Env, origin: string, viewer: Viewer, repo: string) {
 }
 
 async function readManifest(env: Env, site: Repository) {
-  // Fetch only the well-known file on the verified site, never a submitted URL.
-  const request = new Request(site.baseUrl + '/' + COMMUNITY_MANIFEST, {
-    headers: {Accept: 'application/json'},
-    signal: AbortSignal.timeout(12_000),
-    redirect: 'manual',
-  })
-  const response = await (env.PAGES ? env.PAGES.fetch(request) : fetch(request))
-  if (response.status === 404 || response.status === 410) return null
-  if (response.status !== 200 || !response.body)
-    throw new HttpError(503, 'Could not read community.json from the published site.')
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder('utf-8', {fatal: true})
-  let size = 0
-  let text = ''
-  while (true) {
-    const {value, done} = await reader.read()
-    if (done) break
-    size += value.byteLength
-    if (size > MANIFEST_MAX_BYTES) {
-      await reader.cancel()
-      throw new HttpError(422, 'The published community.json exceeds 4 MiB.')
-    }
-    try {
-      text += decoder.decode(value, {stream: true})
-    } catch {
-      await reader.cancel()
-      throw new HttpError(422, 'The published community.json must use UTF-8.')
-    }
-  }
+  const bytes = await publicationFile(env, site.baseUrl, COMMUNITY_MANIFEST, MANIFEST_MAX_BYTES)
+  if (!bytes) return null
   let manifest: CommunityManifest
   try {
-    manifest = parseCommunityManifest(JSON.parse(text + decoder.decode()))
+    manifest = parseCommunityManifest(parseJson(bytes))
   } catch {
     throw new HttpError(422, 'Invalid community.json. Rebuild your blog with Slug and publish it again.')
   }
@@ -130,13 +104,8 @@ function threadUrl(site: Repository, manifest: CommunityManifest, article?: stri
   return url.href
 }
 
-async function publish(
-  db: D1Database,
-  origin: string,
-  site: Repository,
-  manifest: CommunityManifest,
-  previous?: Source,
-) {
+async function publish(env: Env, origin: string, site: Repository, manifest: CommunityManifest, previous?: Source) {
+  const {DB: db} = env
   const revision = crypto.randomUUID()
   const now = Date.now()
   const {repoId, ownerId, owner, repo, baseUrl} = site
@@ -146,6 +115,11 @@ async function publish(
   const snapshot = new TextEncoder().encode(JSON.stringify([owner, repo, {...manifest, articles}]))
   const digest = await crypto.subtle.digest('SHA-256', snapshot)
   const hash = btoa(String.fromCharCode(...new Uint8Array(digest)))
+  const unchanged = previous?.manifest_hash === hash
+  const copies = unchanged ? null : await stageArticles(env, repoId, baseUrl, articles, !!previous)
+  // An unfinished import remains eligible even when the manifest hasn't changed.
+  const savedHash = copies?.pending ? '' : hash
+  const nextCheck = copies?.pending ? now : now + hour
   // The first statement claims this revision. Every subsequent statement in
   // this atomic D1 batch is a no-op if another sync or a disconnect won.
   const claim = previous
@@ -154,14 +128,14 @@ async function publish(
           `UPDATE blog_sources SET base_url=?, author_login=?, repo=?, revision=?, manifest_hash=?, synced_at=?, next_check=?
         WHERE repo_id=? AND revision=?`,
         )
-        .bind(baseUrl, owner, repo, revision, hash, now, now + hour, repoId, previous.revision)
+        .bind(baseUrl, owner, repo, revision, savedHash, now, nextCheck, repoId, previous.revision)
     : db
         .prepare(
           `INSERT INTO blog_sources(repo_id, author_id, author_login, repo, base_url, community_origin, revision, manifest_hash, synced_at, next_check)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(repo_id) DO NOTHING`,
         )
-        .bind(repoId, ownerId, owner, repo, baseUrl, origin, revision, hash, now, now + hour)
-  if (previous?.manifest_hash === hash) {
+        .bind(repoId, ownerId, owner, repo, baseUrl, origin, revision, savedHash, now, nextCheck)
+  if (!copies) {
     // Advance the source revision even if no article needs a write. A slower
     // in-flight refresh must still lose to this successful check.
     if (!(await claim.run()).meta.changes) throw stale()
@@ -169,16 +143,17 @@ async function publish(
   }
   const upsert = db.prepare(`
     INSERT INTO blog_articles(id, source_repo_id, canonical_url, author_id, author_login,
-                              title, excerpt, topic, created_at, thread_url, revision)
+                              title, excerpt, topic, created_at, thread_url, revision, body_hash, body_key)
     SELECT coalesce(old.id, j.value ->> '$.id'), s.repo_id, j.value ->> '$.url', s.author_id, s.author_login,
            j.value ->> '$.title', j.value ->> '$.excerpt', j.value ->> '$.topic',
-           j.value ->> '$.createdAt', j.value ->> '$.threadUrl', s.revision
+           j.value ->> '$.createdAt', j.value ->> '$.threadUrl', s.revision, j.value ->> '$.hash', j.value ->> '$.key'
     FROM blog_sources s, json_each(?) j
     LEFT JOIN blog_articles old ON old.source_repo_id = s.repo_id AND old.canonical_url = j.value ->> '$.url'
     WHERE s.repo_id = ? AND s.revision = ?
     ON CONFLICT(id) DO UPDATE SET author_login = excluded.author_login, title = excluded.title,
       excerpt = excluded.excerpt, topic = excluded.topic, created_at = excluded.created_at,
-      thread_url = excluded.thread_url, revision = excluded.revision
+      thread_url = excluded.thread_url, revision = excluded.revision,
+      body_hash = excluded.body_hash, body_key = excluded.body_key
   `)
   const batch = [claim]
   // Keep bound values small even for a large archive. Never index post HTML.
@@ -193,6 +168,8 @@ async function publish(
     const row = JSON.stringify({
       id: crypto.randomUUID(),
       url: item.canonicalUrl,
+      hash: item.bodyHash,
+      key: copies.keys.get(item.canonicalUrl),
       title: item.title.trim().slice(0, 300),
       excerpt: item.description.trim().slice(0, 500),
       createdAt: Date.parse(item.publishedAt),
@@ -213,6 +190,16 @@ async function publish(
       )
       .bind(repoId, revision),
   )
+  if (copies.staged.length) {
+    batch.push(
+      db
+        .prepare(
+          `DELETE FROM article_cleanup WHERE object_key IN (SELECT value FROM json_each(?))
+      AND EXISTS (SELECT 1 FROM blog_sources WHERE repo_id=? AND revision=?)`,
+        )
+        .bind(JSON.stringify(copies.staged), repoId, revision),
+    )
+  }
   const [result] = await db.batch(batch)
   if (!result.meta.changes) throw previous ? stale() : new HttpError(409, 'Blog already connected. Use Sync now.')
 }
@@ -239,7 +226,7 @@ async function refresh(env: Env, source: Source) {
     await disconnect(env.DB, source)
     return 'Blog disconnected because the repository or its public opt-in is no longer available.'
   }
-  await publish(env.DB, origin, site, manifest, source)
+  await publish(env, origin, site, manifest, source)
   return 'Blog synced.'
 }
 
@@ -252,9 +239,11 @@ export async function manageBlogs(env: Env, origin: string, viewer: Viewer, data
     const site = await verify(env, origin, viewer, repo)
     if (!site)
       throw new HttpError(422, 'Use a public GitHub Pages repository you own with the Slug GitHub App installed.')
+    const connected = await env.DB.prepare('SELECT 1 FROM blog_sources WHERE repo_id=?').bind(site.repoId).first()
+    if (connected) throw new HttpError(409, 'Blog already connected. Use Sync now.')
     const manifest = await readManifest(env, site)
     if (!manifest) throw new HttpError(422, 'Publish your site with community: true in slug.yml before connecting it.')
-    await publish(env.DB, origin, site, manifest)
+    await publish(env, origin, site, manifest)
     return 'Blog connected.'
   }
   if ((action !== 'sync' && action !== 'disconnect') || typeof repoId !== 'number' || !Number.isSafeInteger(repoId))
@@ -271,6 +260,12 @@ export async function manageBlogs(env: Env, origin: string, viewer: Viewer, data
 // Bound work per invocation and move transient failures to the back of the queue.
 // Keep the last complete index on timeouts, rate limits and malformed responses.
 export async function refreshDue(env: Env) {
+  try {
+    await collectArticles(env)
+  } catch {
+    // The cleanup queue survives a transient storage outage.
+    console.error('Could not reclaim withdrawn articles.')
+  }
   const now = Date.now()
   const {results} = await env.DB.prepare('SELECT * FROM blog_sources WHERE next_check <= ? ORDER BY next_check LIMIT 8')
     .bind(now)
