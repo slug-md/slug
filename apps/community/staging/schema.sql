@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS staging_cpu (
+  path TEXT PRIMARY KEY,
+  cpu_ms INTEGER NOT NULL,
+  wall_ms INTEGER NOT NULL,
+  outcome TEXT NOT NULL
+) WITHOUT ROWID;

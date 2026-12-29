@@ -7,7 +7,9 @@ import {defineConfig} from 'vite'
 export default defineConfig(({mode}) => {
   const comments = /\/apps\/comments\/src\//
   const demo = mode === 'demo' || mode === 'e2e'
-  const out = demo ? 'out/' + mode : 'dist'
+  const staging = mode === 'staging'
+  const configPath = staging ? 'staging/stage.generated.json' : demo ? 'worker/local.jsonc' : 'worker/wrangler.jsonc'
+  const out = demo || staging ? 'out/' + mode : 'dist'
   return {
     // Vinext cleans the top-level output before building either environment.
     build: {outDir: out},
@@ -24,7 +26,7 @@ export default defineConfig(({mode}) => {
       solid({include: comments}),
       mathFonts(),
       vinext({react: {exclude: comments}, nextConfig: {assetPrefix: '/community-assets'}}),
-      cloudflare({configPath: demo ? 'worker/local.jsonc' : 'worker/wrangler.jsonc', viteEnvironment: {name: 'ssr'}}),
+      cloudflare({configPath, viteEnvironment: {name: 'ssr'}}),
     ],
   }
 })

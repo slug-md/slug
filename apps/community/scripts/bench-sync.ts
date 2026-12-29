@@ -1,9 +1,9 @@
 // From the workspace root: pnpm exec tsx apps/community/scripts/bench-sync.ts [--background | --notify] [--v2] 100 1000 10000
 // Emits NDJSON per pass. Fixture generation, migrations and progress probes are outside the timer.
 import assert from 'node:assert/strict'
-import {createHash, generateKeyPairSync} from 'node:crypto'
+import {generateKeyPairSync} from 'node:crypto'
 import {fileURLToPath} from 'node:url'
-import type {D1Database, D1PreparedStatement, D1Result} from '@cloudflare/workers-types'
+import {countWrites} from './count-writes'
 import {getPlatformProxy} from 'wrangler'
 import * as contract from '@slug/contract'
 import comments from '../../comments/worker'
@@ -13,6 +13,7 @@ import {deploymentIssuer} from '../test/deployment-issuer'
 import {notifyDeployment} from '../worker/deployments'
 import type {Env} from '../worker'
 import {manageBlogs, refreshDue} from '../worker/blogs'
+import {fixturePublication} from './fixture-publication'
 
 const origin = 'https://community.example'
 const viewer = {id: 12, login: 'writer'}
@@ -25,12 +26,6 @@ const baseUrl = 'https://writer.github.io/journal'
 const issuer = process.argv.includes('--notify') ? deploymentIssuer(origin) : null
 const background = !!issuer || process.argv.includes('--background')
 const usePublication = process.argv.includes('--v2')
-const serializePublication = Reflect.get(contract, 'serializeCommunityPublication')
-if (usePublication) assert(typeof serializePublication === 'function', 'This checkout only supports v1')
-
-function hash(text: string) {
-  return createHash('sha256').update(text).digest('hex')
-}
 
 function metrics() {
   return {
@@ -54,75 +49,6 @@ function metrics() {
 }
 type Metrics = ReturnType<typeof metrics>
 
-// Miniflare includes index and trigger writes in statement metadata. Unwrap
-// instrumented statements before passing them to D1's native batch method.
-function countWrites(db: D1Database, record: (n: number) => void) {
-  const raw = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
-  function tally<T>(r: D1Result<T>) {
-    record(r.meta.rows_written)
-    return r
-  }
-  function wrap(statement: D1PreparedStatement): D1PreparedStatement {
-    const result = {
-      bind: (...args: unknown[]) => wrap(statement.bind(...args)),
-      run: async <T>() => tally(await statement.run<T>()),
-      all: async <T>() => tally(await statement.all<T>()),
-      first: statement.first.bind(statement),
-      raw: statement.raw.bind(statement),
-    }
-    raw.set(result, statement)
-    return result
-  }
-  return {
-    prepare: (query: string) => wrap(db.prepare(query)),
-    batch: async <T>(statements: D1PreparedStatement[]) =>
-      (await db.batch<T>(statements.map(statement => raw.get(statement)!))).map(tally<T>),
-  } as D1Database
-}
-
-function publication(n: number) {
-  const files = new Map<string, string>()
-  function post(i: number, edited = false) {
-    const canonicalUrl = baseUrl + '/posts/' + i
-    const title = 'Test post ' + i + (edited ? ' edited' : '')
-    const publishedAt = '2025-12-01T00:00:00.000Z'
-    const body = contract.serializeCommunityBody({
-      version: 1,
-      canonicalUrl,
-      lang: 'en',
-      html: '<h1>' + title + '</h1><p>Import test</p>',
-      tags: ['field', 'notes'],
-      toc: [],
-      readingTime: 1,
-      modifiedAt: publishedAt,
-    })
-    const bodyHash = hash(body)
-    files.set(baseUrl + '/' + contract.communityArticlePath(bodyHash), body)
-    return {canonicalUrl, title, publishedAt, description: 'A short excerpt', topics: ['field', 'notes'], bodyHash}
-  }
-  const articles = Array.from({length: n}, (_, i) => post(i))
-  function publish() {
-    const source: contract.CommunityManifest = {version: 1, owner, repo, baseUrl, articles}
-    function emit(file: string, json: string) {
-      files.set(baseUrl + '/' + file, json)
-    }
-    const manifest: string = usePublication
-      ? serializePublication(source, hash, emit)
-      : contract.serializeCommunityManifest(source)
-    emit(contract.COMMUNITY_MANIFEST, manifest)
-    return Buffer.byteLength(manifest)
-  }
-  return {
-    files,
-    publish,
-    edit() {
-      articles[0] = post(0, true)
-      articles.push(post(n))
-      return publish()
-    },
-  }
-}
-
 async function measure(n: number) {
   const proxy = await getPlatformProxy<Env>({
     configPath: fileURLToPath(new URL('../worker/wrangler.jsonc', import.meta.url)),
@@ -133,7 +59,7 @@ async function measure(n: number) {
   try {
     const {DB: db} = proxy.env
     await migrate(db)
-    const {files, publish, edit} = publication(n)
+    const {files, publish, edit} = fixturePublication(n, {owner, repo, baseUrl}, usePublication)
     const commentsEnv = {
       COMMUNITY_ORIGIN: origin,
       GITHUB_APP_ID: '42',
@@ -271,10 +197,10 @@ async function measure(n: number) {
       }
       throw new Error('Sync did not complete')
     }
-    const bytes = publish()
+    const bytes = Buffer.byteLength(publish())
     await phase('initial', n, bytes)
     await phase('unchanged', n, bytes)
-    await phase('edit-and-add', n + 1, edit())
+    await phase('edit-and-add', n + 1, Buffer.byteLength(edit()))
     assert.equal(
       await db
         .prepare('SELECT title FROM blog_articles WHERE canonical_url=?')
