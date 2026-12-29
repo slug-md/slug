@@ -11,23 +11,47 @@ import {
   REACTION_CONTENTS,
   normalizeDiscussionTitle,
   parseIncomingArticleUrl,
+  parsePagesBaseUrl,
   publishedArticle,
   type ArticleMetadata,
 } from '@slug/contract'
 import {HttpError, threadParams, type Env} from './runtime'
 import type {Thread, Comment, Entry, Page, SubjectUpdate} from '../src/types'
+import type {ExecutionContext} from '@cloudflare/workers-types'
 
-// Only app credentials and public repository configuration live across requests.
+export type Lifetime = Pick<ExecutionContext, 'waitUntil'>
+type Pending<T> = Map<string, {promise: Promise<T>; until: number}>
+
+// Overlapping public reads can share parsed data, never request-owned streams.
+// Keep the producer alive if its caller disconnects. A canceled invocation
+// must not leave future callers waiting on an abandoned promise.
+function shareRead<T>(pending: Pending<T>, key: string, ctx: Lifetime | undefined, read: () => Promise<T>) {
+  const current = pending.get(key)
+  if (current && current.until > Date.now()) return current.promise
+  if (!ctx || (!current && pending.size >= 64)) return read()
+  const promise = read().finally(() => {
+    if (pending.get(key)?.promise === promise) pending.delete(key)
+  })
+  pending.set(key, {promise, until: Date.now() + 10_000})
+  // Callers still receive the original error through the awaited promise.
+  ctx.waitUntil(promise.catch(() => undefined))
+  return promise
+}
+
+// Never cache reader credentials, personalized responses or discussion bodies.
 // Octokit shares its installation token cache through the App instance.
 let instance: {id: string; key: string; app: App} | undefined
-const repositories = new Map<string, Awaited<ReturnType<typeof loadRepository>>>()
+type Configuration = Awaited<ReturnType<typeof loadRepository>>
+const repositories = new Map<string, Configuration>()
+const setups: Pending<Configuration> = new Map()
 export function resetAppCache() {
   repositories.clear()
+  setups.clear()
   instance = undefined
 }
 function application(env: Env) {
   if (instance?.id === env.GITHUB_APP_ID && instance.key === env.GITHUB_PRIVATE_KEY) return instance.app
-  repositories.clear()
+  resetAppCache()
   const pem = env.GITHUB_PRIVATE_KEY.replace(/\\n/g, '\n')
   const privateKey = pem.includes('BEGIN RSA PRIVATE KEY')
     ? createPrivateKey(pem).export({format: 'pem', type: 'pkcs8'}).toString()
@@ -57,16 +81,51 @@ async function loadRepository(app: App, owner: string, repo: string) {
     throw new HttpError(422, 'Enable GitHub Pages and Discussions on a public repository.')
   const slug = installation.data.app_slug
   if (!slug) throw new HttpError(502, 'Cannot identify the installed GitHub App.')
-  const recovery: Recovery = {slug: slug.toLowerCase()}
-  return {client, repository, pagesUrl: pages.html_url, expires: Date.now() + 600_000, recovery}
+  const recovery: Recovery = {slug: slug.toLowerCase(), scans: new Map()}
+  const pagesBase = parsePagesBaseUrl(pages.html_url)
+  const publicReads: Pending<ThreadNode> = new Map()
+  const pageSizes = new Map<string, number>()
+  return {client, repository, pagesBase, expires: Date.now() + 600_000, recovery, publicReads, pageSizes}
+}
+
+function configuration(env: Env, owner: string, repo: string, ctx: Lifetime | undefined, fresh = false) {
+  const app = application(env)
+  const key = (owner + '/' + repo).toLowerCase()
+  const cached = repositories.get(key)
+  if (!fresh && cached && cached.expires > Date.now()) return cached
+  return shareRead(setups, key, ctx, async () => {
+    try {
+      const config = await loadRepository(app, owner, repo)
+      if (app !== instance?.app || repositories.get(key) !== cached) return config
+      if (
+        cached &&
+        cached.repository.id === config.repository.id &&
+        cached.pagesBase.ok &&
+        config.pagesBase.ok &&
+        cached.pagesBase.value.baseUrl === config.pagesBase.value.baseUrl &&
+        cached.recovery.slug === config.recovery.slug
+      ) {
+        config.recovery = cached.recovery
+        config.pageSizes = cached.pageSizes
+      }
+      if (!repositories.has(key) && repositories.size >= 256) repositories.delete(repositories.keys().next().value!)
+      repositories.set(key, config)
+      return config
+    } catch (error) {
+      const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined
+      if ((status === 404 || status === 422) && app === instance?.app && repositories.get(key) === cached)
+        repositories.delete(key)
+      throw error
+    }
+  })
 }
 // Report only readiness for a public Pages site. Never return installation or repository metadata.
-export async function commentsStatus(url: URL, env: Env) {
+export async function commentsStatus(url: URL, env: Env, ctx?: Lifetime) {
   const match = /^\/api\/status\/([a-z0-9-]{1,39})\/([a-z0-9_.-]{1,100})$/i.exec(url.pathname)
   const category = url.searchParams.get('category') ?? DEFAULT_CATEGORY
   if (!match || !validCategory(category)) throw new HttpError(400, 'Invalid repository or category.')
   try {
-    const {repository} = await loadRepository(application(env), match[1], match[2])
+    const {repository} = await configuration(env, match[1], match[2], ctx, true)
     const enabled = repository.discussionCategories.nodes.some(item => item.slug === category)
     return Response.json(enabled ? {enabled} : {enabled, reason: 'category'})
   } catch (error) {
@@ -76,19 +135,14 @@ export async function commentsStatus(url: URL, env: Env) {
   }
 }
 
-export async function verifyArticle(url: URL, env: Env) {
+export async function verifyArticle(url: URL, env: Env, ctx?: Lifetime) {
   const {owner, repo, article, category} = threadParams(url)
-  const app = application(env)
-  const key = (owner + '/' + repo).toLowerCase()
-  let config = repositories.get(key)
-  if (!config || config.expires <= Date.now()) {
-    config = await loadRepository(app, owner, repo)
-    if (repositories.size >= 256) repositories.delete(repositories.keys().next().value!)
-    repositories.set(key, config)
-  }
-  const {client, repository, pagesUrl} = config
-  const identity = parseIncomingArticleUrl(article, pagesUrl, {disallowedOrigin: url.origin})
-  if (!identity.ok) throw new HttpError(403, 'Article is outside the published GitHub Pages site.')
+  const config = await configuration(env, owner, repo, ctx)
+  const {client, repository, pagesBase} = config
+  // Reuse the parsed Pages base, but check the raw article URL and this
+  // request's forbidden origin every time, including on a cache hit.
+  const identity = pagesBase.ok && parseIncomingArticleUrl(article, pagesBase.value, {disallowedOrigin: url.origin})
+  if (!identity || !identity.ok) throw new HttpError(403, 'Article is outside the published GitHub Pages site.')
   const categoryId = repository.discussionCategories.nodes.find(c => c.slug === category)?.id
   return {
     client,
@@ -96,7 +150,11 @@ export async function verifyArticle(url: URL, env: Env) {
     repo,
     repoId: repository.databaseId,
     repositoryId: repository.id,
+    base: pagesBase.value,
     recovery: config.recovery,
+    publicReads: config.publicReads,
+    pageSizes: config.pageSizes,
+    ctx,
     category,
     categoryId,
     identity: identity.value,
@@ -145,7 +203,8 @@ const fields =
   reactionFields
 const pageInfo = 'pageInfo{hasNextPage hasPreviousPage startCursor endCursor}'
 type Candidate = {id: string; title: string; body: string; author: {__typename: string; login: string} | null}
-type Recovery = {slug: string; snapshot?: {expires: number; paths: Map<string, string | null>}}
+type Paths = Map<string, string | null>
+type Recovery = {slug: string; snapshot?: {expires: number; paths: Paths}; scans: Pending<Paths>}
 
 function recordCandidate(paths: Map<string, string | null>, path: string, id: string | null) {
   if (paths.has(path) && paths.get(path) !== id) paths.set(path, null)
@@ -156,7 +215,7 @@ function recordCandidate(paths: Map<string, string | null>, path: string, id: st
 // Never cache partial results or reuse a negative result to authorize creation.
 async function scanDiscussions(a: Article) {
   const paths = new Map<string, string | null>()
-  const base = a.identity.origin + a.identity.encodedBasePath
+  const prefix = a.identity.decodedBasePath + '/' + ARTICLE_ROUTE_SEGMENT + '/'
   let after: string | null = null
   do {
     const result: {repository: {discussions: Page<Candidate>}} = await a.client.graphql(
@@ -172,9 +231,9 @@ async function scanDiscussions(a: Article) {
         continue
       // openingPost emits either <url> or [escaped title](<url>) on line one.
       const link = /^(?:<([^<>]+)>|\[.*\]\(<([^<>]+)>\))$/.exec(d.body.split(/\r?\n/, 1)[0]!)
-      const parsed = link && parseIncomingArticleUrl(link[1] ?? link[2]!, base)
+      const parsed = link && parseIncomingArticleUrl(link[1] ?? link[2]!, a.base)
       const title = normalizeDiscussionTitle(d.title)
-      const pathTitle = title.startsWith(a.identity.decodedBasePath + '/' + ARTICLE_ROUTE_SEGMENT + '/')
+      const pathTitle = title.startsWith(prefix)
       if (!parsed?.ok) {
         if (pathTitle) recordCandidate(paths, title, null)
         continue
@@ -194,17 +253,18 @@ async function scanDiscussions(a: Article) {
 
 async function findExisting(a: Article, fresh: boolean) {
   const cached = a.recovery.snapshot
-  const paths = !fresh && cached && cached.expires > Date.now() ? cached.paths : await scanDiscussions(a)
+  const paths = fresh
+    ? await scanDiscussions(a)
+    : cached && cached.expires > Date.now()
+      ? cached.paths
+      : await shareRead(a.recovery.scans, 'all', a.ctx, () => scanDiscussions(a))
   const id = paths.get(a.identity.decodedPath)
   if (id === null) throw new HttpError(409, 'Conflicting GitHub Discussions. Check the article links and titles.')
   return id
 }
 
-export async function discussionId(env: Env, a: Article, create: boolean) {
+export async function discussionId(env: Env, a: Article, create: boolean, row: {discussion: string | null} | null) {
   const keys = [a.repoId, a.identity.decodedPath]
-  const row = await env.DB.prepare('SELECT discussion FROM threads WHERE repo_id=? AND path=?')
-    .bind(...keys)
-    .first<{discussion: string | null}>()
   if (row?.discussion) return row.discussion
   let id = await findExisting(a, Boolean(row) || create)
   if (!id && !create) return null
@@ -274,74 +334,100 @@ function threadCommentsSelection(connArgs: string) {
   )
 }
 
-export async function readThread(
-  client: Pick<Octokit, 'graphql'>,
-  id: string,
-  a: Article,
-  cursor: {after?: string | null; before?: string | null; limit?: number} = {},
-) {
+type Cursor = {after?: string | null; before?: string | null; limit?: number}
+type Reader = Pick<Octokit, 'graphql'>
+type ThreadContext = Pick<Article, 'client' | 'publicReads' | 'repositoryId' | 'pageSizes' | 'ctx'>
+type ThreadWindow = Pick<ThreadNode, 'id' | 'repository' | 'comments'>
+
+export function readThread(client: Reader, id: string, a: ThreadContext, cursor: Cursor = {}) {
+  if (
+    !cursor.after &&
+    !cursor.before &&
+    (cursor.limit ?? COMMENT_PAGE_SIZE) === COMMENT_PAGE_SIZE &&
+    client === a.client
+  ) {
+    return shareRead(a.publicReads, id, a.ctx, () => fetchThread(client, id, a, cursor))
+  }
+  return fetchThread(client, id, a, cursor)
+}
+
+function verifyDiscussion<T extends ThreadWindow>(node: T | null, id: string, article: ThreadContext) {
+  if (!node || node.id !== id || node.repository?.id !== article.repositoryId || node.repository.isPrivate)
+    throw new HttpError(409, 'The mapped discussion has been moved or removed.')
+  return node
+}
+
+async function fetchThread(client: Reader, id: string, a: ThreadContext, cursor: Cursor) {
   const pageSize = Math.min(COMMENT_PAGE_SIZE, Math.max(1, cursor.limit ?? COMMENT_PAGE_SIZE))
+  const initial = !cursor.before && !cursor.after
+  // Only the size of a previous window is retained. Query both ends together
+  // when useful, without downloading short discussions twice.
+  const tailLimit = initial && pageSize === COMMENT_PAGE_SIZE ? a.pageSizes.get(id) : undefined
   const useBefore = Boolean(cursor.before)
   const varDecl = useBefore ? '$before:String,$limit:Int!' : '$after:String,$limit:Int!'
   const connArgs = useBefore ? 'last:$limit,before:$before' : 'first:$limit,after:$after'
   const vars = useBefore
     ? {id, before: cursor.before, limit: pageSize}
-    : {id, after: cursor.after ?? null, limit: pageSize}
+    : {id, after: cursor.after || null, limit: pageSize, ...(tailLimit ? {tailLimit} : {})}
 
   const r = await client.graphql<{node: ThreadNode | null}>(
     'query($id:ID!,' +
       varDecl +
+      (tailLimit ? ',$tailLimit:Int!' : '') +
       '){node(id:$id){... on Discussion{id url locked upvoteCount viewerHasUpvoted viewerCanUpvote ' +
       reactionFields +
       ' repository{id isPrivate} ' +
       threadCommentsSelection(connArgs) +
+      (tailLimit ? ' tailComments:' + threadCommentsSelection('last:$tailLimit') : '') +
       '}}}',
     vars,
   )
-  if (!r.node || r.node.repository?.id !== a.repositoryId || r.node.repository.isPrivate)
-    throw new HttpError(409, 'The mapped discussion has been moved or removed.')
-
-  let node = r.node
-  if (!cursor.after && !cursor.before && node.comments.pageInfo.hasNextPage) {
-    const total = node.comments.totalCount ?? 0
-    const remaining = total - node.comments.nodes.length
-    if (remaining > 0 && remaining <= COMMENT_PAGE_SIZE && node.comments.pageInfo.endCursor) {
-      const rest = await client.graphql<{node: {comments: Page<Comment>} | null}>(
-        'query($id:ID!,$after:String,$limit:Int!){node(id:$id){... on Discussion{' +
-          threadCommentsSelection('first:$limit,after:$after') +
-          '}}}',
-        {id, after: node.comments.pageInfo.endCursor, limit: COMMENT_PAGE_SIZE},
-      )
-      if (rest.node?.comments) {
-        const existingIds = new Set(node.comments.nodes.map(c => c.id))
-        const deduped = rest.node.comments.nodes.filter(c => !existingIds.has(c.id))
-        node = {
-          ...node,
-          comments: {
-            totalCount: rest.node.comments.totalCount ?? node.comments.totalCount,
-            nodes: [...node.comments.nodes, ...deduped],
-            pageInfo: {
-              ...rest.node.comments.pageInfo,
-              hasPreviousPage: false,
-              startCursor: node.comments.pageInfo.startCursor ?? null,
-            },
-          },
-        }
-        if (!node.comments.pageInfo.hasNextPage) {
-          return node
-        }
-      }
-    }
-
-    const tail = await client.graphql<{node: {comments: Page<Comment>} | null}>(
-      'query($id:ID!,$limit:Int!){node(id:$id){... on Discussion{' + threadCommentsSelection('last:$limit') + '}}}',
-      {id, limit: COMMENT_PAGE_SIZE},
-    )
-    if (tail.node?.comments) {
-      return {...node, tailComments: tail.node.comments}
-    }
+  const node = verifyDiscussion(r.node, id, a)
+  if (!initial) return node
+  const first = node.comments
+  const tail = node.tailComments
+  if (tail) delete node.tailComments
+  if (!first.pageInfo.hasNextPage) {
+    if (pageSize === COMMENT_PAGE_SIZE) a.pageSizes.delete(id)
+    return node
   }
+
+  const remaining = (first.totalCount ?? 0) - first.nodes.length
+  const needed = remaining > 0 ? Math.min(remaining, COMMENT_PAGE_SIZE) : COMMENT_PAGE_SIZE
+  if (pageSize === COMMENT_PAGE_SIZE && needed !== tailLimit) {
+    if (!tailLimit && a.pageSizes.size >= 128) a.pageSizes.delete(a.pageSizes.keys().next().value!)
+    a.pageSizes.set(id, needed)
+  }
+
+  // A thread can grow, shrink or have different visibility for this reader.
+  // Only use an aliased tail if it actually covers the live result.
+  if (remaining > 0 && remaining <= COMMENT_PAGE_SIZE && first.pageInfo.endCursor) {
+    const rest =
+      tail && tail.nodes.length >= remaining ? tail : await readWindow(client, id, a, first.pageInfo.endCursor)
+    const existingIds = new Set(first.nodes.map(c => c.id))
+    node.comments = {
+      totalCount: rest.totalCount ?? first.totalCount,
+      nodes: [...first.nodes, ...rest.nodes.filter(c => !existingIds.has(c.id))],
+      pageInfo: {...rest.pageInfo, hasPreviousPage: false, startCursor: first.pageInfo.startCursor ?? null},
+    }
+    if (!rest.pageInfo.hasNextPage) return node
+  }
+  node.tailComments = tail && tail.nodes.length === COMMENT_PAGE_SIZE ? tail : await readWindow(client, id, a)
   return node
+}
+
+// Cold reads and stale size hints use the original bounded second request.
+// Recheck the repository in case the discussion moved between queries.
+async function readWindow(client: Reader, id: string, a: ThreadContext, after?: string) {
+  const result = await client.graphql<{node: ThreadWindow | null}>(
+    'query($id:ID!,' +
+      (after ? '$after:String,' : '') +
+      '$limit:Int!){node(id:$id){... on Discussion{id repository{id isPrivate} ' +
+      threadCommentsSelection(after ? 'first:$limit,after:$after' : 'last:$limit') +
+      '}}}',
+    {id, limit: COMMENT_PAGE_SIZE, ...(after ? {after} : {})},
+  )
+  return verifyDiscussion(result.node, id, a).comments
 }
 type DiscussionGuard = {id: string; locked: boolean; repository: {id: string; isPrivate: boolean}}
 function checkThread(thread: DiscussionGuard | undefined, id: string, article: Article) {

@@ -1,8 +1,7 @@
-import {CommentLanguage, localizedQuery, useCommentMessages} from './i18n'
-import {type FormEvent, useContext, useEffect, useId, useRef, useState} from 'react'
-import {flushSync} from 'react-dom'
-import {Button, LinkButton, Textarea} from '@primer/react'
-import {MarkGithubIcon, MarkdownIcon, SignOutIcon} from '@primer/octicons-react'
+import {createEffect, createSignal, createUniqueId, flush} from 'solid-js'
+import {localizedQuery, useCommentLanguage, useCommentMessages} from './i18n'
+import {Button, LinkButton} from './Button'
+import {Icon} from './Icon'
 import clsx from 'clsx'
 import {SafeHtml} from './SafeHtml'
 import {request} from './api'
@@ -16,6 +15,7 @@ export interface ComposerProps {
   metadata?: import('@slug/contract').ArticleMetadata
   query: string
   target?: string
+  active?: boolean
   login?: string | null
   locked?: boolean
   embed?: boolean
@@ -30,289 +30,272 @@ export interface ComposerProps {
   onPosted: (created?: Comment | Entry) => Promise<void> | void
 }
 
-export function Composer({
-  query,
-  metadata,
-  target,
-  login = null,
-  locked = false,
-  embed = false,
-  threadUrl,
-  authBusy = false,
-  authError = '',
-  onLogout,
-  onSignIn,
-  onUseSession,
-  onCancel,
-  onError,
-  onPosted,
-}: ComposerProps) {
+export function Composer(props: ComposerProps) {
   const messages = useCommentMessages()
-  const language = useContext(CommentLanguage)
-  const [body, setBody] = useState('')
-  const [activeTab, setActiveTab] = useState<'write' | 'preview'>('write')
-  const [previewHtml, setPreviewHtml] = useState('')
-  const [previewLoading, setPreviewLoading] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const language = useCommentLanguage()
+  const [body, setBody] = createSignal('')
+  const [preview, setPreview] = createSignal(false)
+  const [previewHtml, setPreviewHtml] = createSignal('')
+  const [previewLoading, setPreviewLoading] = createSignal(false)
+  const [busy, setBusy] = createSignal(false)
+  const [error, setError] = createSignal('')
 
-  const editorRef = useRef<HTMLTextAreaElement>(null)
-  const writeTabRef = useRef<HTMLButtonElement>(null)
-  const previewTabRef = useRef<HTMLButtonElement>(null)
-  const baseId = useId()
-  const writeTabId = `${baseId}-write-tab`
-  const previewTabId = `${baseId}-preview-tab`
+  let editor!: HTMLTextAreaElement
+  let writeTab!: HTMLButtonElement
+  let previewTab!: HTMLButtonElement
+  let previewRequest = 0
+  const id = createUniqueId()
 
-  const isReply = Boolean(target)
-  const isAuthenticated = isReply || Boolean(login)
-  const canWrite = isAuthenticated && !locked
-  const label = isReply ? messages.writeReply : messages.writeComment
-  const placeholder = locked ? messages.locked : !isAuthenticated ? messages.signInHint : label + '...'
+  const isReply = () => Boolean(props.target)
+  const isAuthenticated = () => isReply() || Boolean(props.login)
+  const canWrite = () => isAuthenticated() && !props.locked
+  const label = () => (isReply() ? messages().writeReply : messages().writeComment)
+  const placeholder = () =>
+    props.locked ? messages().locked : !isAuthenticated() ? messages().signInHint : label() + '...'
+  const displayedError = () => error() || props.authError
+  function submitLabel() {
+    if (isReply()) return busy() ? messages().replying : messages().reply
+    return busy() ? messages().commenting : messages().comment
+  }
 
-  useEffect(() => {
-    if (!isReply) return
-    if (editorRef.current && !editorRef.current.closest('[hidden]')) {
-      editorRef.current.focus()
-    } else {
-      previewTabRef.current?.focus()
-    }
-  }, [isReply])
+  createEffect(
+    () => isReply() && (props.active ?? true),
+    active => {
+      if (active) {
+        if (preview()) previewTab.focus()
+        else editor.focus()
+      }
+    },
+  )
+
+  function reportError(e: unknown) {
+    const message = (e as Error).message
+    setError(message)
+    props.onError?.(message)
+  }
 
   async function selectPreview() {
-    setActiveTab('preview')
-    if (!body.trim() || !canWrite) {
-      setPreviewHtml('')
+    const current = ++previewRequest
+    setPreview(true)
+    setPreviewHtml('')
+    if (!body().trim() || !canWrite()) {
       setPreviewLoading(false)
       return
     }
     setPreviewLoading(true)
     setError('')
     try {
-      const r = await request<{html: string}>(query, {action: 'preview', body})
-      setPreviewHtml(r.html)
+      const result = await request<{html: string}>(props.query, {action: 'preview', body: body()})
+      if (current === previewRequest) setPreviewHtml(result.html)
     } catch (e) {
-      const msg = (e as Error).message
-      setPreviewHtml('')
-      setError(msg)
-      onError?.(msg)
+      if (current === previewRequest) reportError(e)
     } finally {
-      setPreviewLoading(false)
+      if (current === previewRequest) setPreviewLoading(false)
     }
   }
 
   function selectWrite() {
-    flushSync(() => {
-      setActiveTab('write')
-    })
-    if (canWrite) {
-      editorRef.current?.focus()
+    // Ignore any in-flight preview of the previous draft.
+    previewRequest++
+    setPreview(false)
+    setPreviewLoading(false)
+    if (canWrite()) {
+      flush()
+      editor.focus()
     }
   }
 
-  async function handleSubmit(event: FormEvent) {
+  async function handleSubmit(event: SubmitEvent) {
     event.preventDefault()
-    if (!canWrite || busy || !body.trim()) return
+    if (!canWrite() || busy() || !body().trim()) return
     setBusy(true)
     setError('')
     try {
-      const result = await request<{comment?: Comment | Entry}>(query, {
-        action: isReply ? 'reply' : 'comment',
-        target,
-        body,
-        metadata,
+      const result = await request<{comment?: Comment | Entry}>(props.query, {
+        action: isReply() ? 'reply' : 'comment',
+        target: props.target,
+        body: body(),
+        metadata: props.metadata,
       })
+      previewRequest++
+      setPreviewLoading(false)
       setBody('')
       setPreviewHtml('')
-      setActiveTab('write')
-      await onPosted(result.comment)
+      setPreview(false)
+      await props.onPosted(result.comment)
     } catch (e) {
-      const msg = (e as Error).message
-      setError(msg)
-      onError?.(msg)
+      reportError(e)
     } finally {
       setBusy(false)
     }
   }
 
-  function handleTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
+  function handleTabKeyDown(event: KeyboardEvent) {
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault()
-      const next = event.currentTarget === writeTabRef.current ? previewTabRef.current : writeTabRef.current
-      next?.focus()
+      const next = event.currentTarget === writeTab ? previewTab : writeTab
+      next.focus()
     } else if (event.key === 'Home') {
       event.preventDefault()
-      writeTabRef.current?.focus()
+      writeTab.focus()
     } else if (event.key === 'End') {
       event.preventDefault()
-      previewTabRef.current?.focus()
+      previewTab.focus()
     }
   }
 
-  const displayedError = error || authError
-
   return (
-    <form onSubmit={e => void handleSubmit(e)}>
-      <div className={styles.tabs}>
-        <div className={styles.tabNav}>
-          <div role="tablist" aria-label={label} className={styles.tabList}>
+    <form onSubmit={event => void handleSubmit(event)}>
+      <div class={styles.tabs}>
+        <div class={styles.tabNav}>
+          <div role="tablist" aria-label={label()} class={styles.tabList}>
             <button
-              ref={writeTabRef}
-              id={writeTabId}
+              ref={element => {
+                writeTab = element
+              }}
+              id={`${id}-write-tab`}
               type="button"
               role="tab"
-              aria-selected={activeTab === 'write'}
-              tabIndex={activeTab === 'write' ? 0 : -1}
-              disabled={busy}
-              className={styles.tab}
+              aria-controls={`${id}-write`}
+              aria-selected={preview() ? 'false' : 'true'}
+              tabindex={preview() ? -1 : 0}
+              disabled={busy()}
+              class={styles.tab}
               onClick={selectWrite}
               onKeyDown={handleTabKeyDown}
             >
-              {messages.write}
+              {messages().write}
             </button>
             <button
-              ref={previewTabRef}
-              id={previewTabId}
+              ref={element => {
+                previewTab = element
+              }}
+              id={`${id}-preview-tab`}
               type="button"
               role="tab"
-              aria-selected={activeTab === 'preview'}
-              tabIndex={activeTab === 'preview' ? 0 : -1}
-              disabled={busy}
-              className={styles.tab}
+              aria-controls={`${id}-preview`}
+              aria-selected={preview() ? 'true' : 'false'}
+              tabindex={preview() ? 0 : -1}
+              disabled={busy()}
+              class={styles.tab}
               onClick={() => void selectPreview()}
               onKeyDown={handleTabKeyDown}
             >
-              {messages.preview}
+              {messages().preview}
             </button>
           </div>
         </div>
 
-        <div role="tabpanel" aria-labelledby={writeTabId} hidden={activeTab !== 'write'}>
-          <div className={styles.tabPanelInner}>
-            <Textarea
-              ref={editorRef}
-              block
+        <div id={`${id}-write`} role="tabpanel" aria-labelledby={`${id}-write-tab`} hidden={preview()}>
+          <div class={styles.tabPanelInner}>
+            <textarea
+              ref={element => {
+                editor = element
+              }}
               rows={4}
-              aria-label={label}
-              placeholder={placeholder}
-              value={body}
-              disabled={!canWrite || busy}
-              resize={canWrite ? 'vertical' : 'none'}
-              className={styles.textarea}
-              onChange={event => setBody(event.target.value)}
+              aria-label={label()}
+              aria-describedby={displayedError() ? `${id}-error` : undefined}
+              placeholder={placeholder()}
+              value={body()}
+              disabled={!canWrite() || busy()}
+              class={styles.textarea}
+              onInput={event => setBody(event.currentTarget.value)}
             />
-            <div className={styles.hints}>
+            <div class={styles.hints}>
               <LinkButton
                 href={MARKDOWN_DOCS_URL}
                 target="_blank"
                 rel="noreferrer"
                 variant="invisible"
                 size="small"
-                leadingVisual={MarkdownIcon}
-                className={styles.hintLink}
+                class={styles.hintLink}
               >
-                {messages.markdown}
+                <Icon name="markdown" />
+                {messages().markdown}
               </LinkButton>
             </div>
           </div>
         </div>
 
         <div
+          id={`${id}-preview`}
           role="tabpanel"
-          aria-labelledby={previewTabId}
-          hidden={activeTab !== 'preview'}
-          tabIndex={activeTab === 'preview' ? 0 : undefined}
+          aria-labelledby={`${id}-preview-tab`}
+          hidden={!preview()}
+          tabindex={preview() ? 0 : undefined}
         >
-          <div className={styles.tabPanelInner}>
-            <div className={clsx(styles.preview, 'markdown-body')}>
-              {previewLoading ? (
-                <p className={styles.previewPlaceholder}>{messages.rendering}</p>
-              ) : previewHtml ? (
-                <SafeHtml html={previewHtml} className="markdown-body" />
+          <div class={styles.tabPanelInner}>
+            <div class={clsx(styles.preview, 'markdown-body')}>
+              {previewLoading() ? (
+                <p class={styles.previewPlaceholder}>{messages().rendering}</p>
+              ) : previewHtml() ? (
+                <SafeHtml html={previewHtml()} class="markdown-body" preview />
               ) : (
-                <p className={styles.previewPlaceholder}>{messages.emptyPreview}</p>
+                <p class={styles.previewPlaceholder}>{messages().emptyPreview}</p>
               )}
             </div>
           </div>
         </div>
       </div>
 
-      <div className={styles.formActions}>
-        {displayedError && (
-          <p className={styles.errorText} role="alert">
-            {displayedError}
+      <div class={styles.formActions}>
+        {displayedError() && (
+          <p id={`${id}-error`} class={styles.errorText} role="alert">
+            {displayedError()}
           </p>
         )}
 
-        {!isReply && embed && threadUrl && (
-          <div className={styles.embedMeta}>
-            {!isAuthenticated && onUseSession && (
+        {!isReply() && props.embed && props.threadUrl && (
+          <div class={styles.embedMeta}>
+            {!isAuthenticated() && props.onUseSession && (
               <>
-                <button type="button" className={styles.embedAction} disabled={authBusy} onClick={onUseSession}>
-                  {messages.useSession}
+                <button
+                  type="button"
+                  class={styles.embedAction}
+                  disabled={props.authBusy}
+                  onClick={() => props.onUseSession?.()}
+                >
+                  {messages().useSession}
                 </button>
                 <span aria-hidden="true">·</span>
               </>
             )}
-            <a className={styles.embedLink} href={threadUrl} target="_blank" rel="noreferrer">
-              {messages.continueThread}
+            <a class={styles.embedLink} href={props.threadUrl} target="_blank" rel="noreferrer">
+              {messages().continueThread}
             </a>
           </div>
         )}
 
-        {isReply ? (
-          <>
-            <Button type="button" disabled={busy} onClick={onCancel}>
-              {messages.cancel}
+        {isReply() ? (
+          <Button disabled={busy()} onClick={props.onCancel}>
+            {messages().cancel}
+          </Button>
+        ) : isAuthenticated() ? (
+          props.onLogout && (
+            <Button variant="invisible" disabled={busy() || props.authBusy} onClick={props.onLogout}>
+              <Icon name="sign-out" />
+              {messages().signOut}
             </Button>
-            <Button type="submit" variant="primary" disabled={busy || !body.trim()}>
-              {busy ? messages.replying : messages.reply}
-            </Button>
-          </>
-        ) : isAuthenticated ? (
-          <>
-            {onLogout && (
-              <Button
-                type="button"
-                variant="invisible"
-                leadingVisual={SignOutIcon}
-                disabled={busy || authBusy}
-                onClick={onLogout}
-              >
-                {messages.signOut}
-              </Button>
-            )}
-            <Button type="submit" variant="primary" disabled={busy || !body.trim() || locked}>
-              {busy ? messages.commenting : messages.comment}
-            </Button>
-          </>
+          )
+        ) : props.embed && props.onSignIn ? (
+          <Button variant="primary" disabled={props.authBusy} onClick={props.onSignIn}>
+            <Icon name="mark-github" />
+            {messages().signIn}
+          </Button>
         ) : (
-          <>
-            {embed && onSignIn ? (
-              <Button
-                type="button"
-                variant="primary"
-                leadingVisual={MarkGithubIcon}
-                disabled={authBusy}
-                onClick={onSignIn}
-              >
-                {messages.signIn}
-              </Button>
-            ) : (
-              <LinkButton
-                href={'/auth/login?' + localizedQuery(query, language)}
-                target={embed ? '_blank' : '_self'}
-                rel="noreferrer"
-                variant="primary"
-                leadingVisual={MarkGithubIcon}
-              >
-                {messages.signIn}
-              </LinkButton>
-            )}
-            <Button type="submit" variant="primary" disabled>
-              {messages.comment}
-            </Button>
-          </>
+          <LinkButton
+            href={'/auth/login?' + localizedQuery(props.query, language())}
+            target={props.embed ? '_blank' : '_self'}
+            rel="noreferrer"
+            variant="primary"
+          >
+            <Icon name="mark-github" />
+            {messages().signIn}
+          </LinkButton>
         )}
+        <Button type="submit" variant="primary" disabled={!canWrite() || busy() || !body().trim()}>
+          {submitLabel()}
+        </Button>
       </div>
     </form>
   )

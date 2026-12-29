@@ -78,42 +78,6 @@
   color: var(--fgColor-muted);
 }
 
-.loadingBox {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--base-size-12);
-  min-block-size: 200px;
-  color: var(--fgColor-muted);
-}
-
-.loadingLight {
-  display: block;
-}
-
-.loadingDark {
-  display: none;
-}
-
-:root[data-color-mode='dark'] .loadingLight {
-  display: none;
-}
-
-:root[data-color-mode='dark'] .loadingDark {
-  display: block;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-color-mode='auto'] .loadingLight {
-    display: none;
-  }
-
-  :root[data-color-mode='auto'] .loadingDark {
-    display: block;
-  }
-}
-
 .errorNotice {
   display: flex;
   flex-wrap: wrap;
@@ -136,4 +100,50 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--base-size-12);
+}
+
+.sort {
+  display: inline-flex;
+  gap: var(--borderWidth-thin);
+  border: var(--borderWidth-thin) solid var(--controlTrack-borderColor-rest);
+  border-radius: var(--borderRadius-medium);
+  background: var(--controlTrack-bgColor-rest);
+}
+
+.sortButton {
+  min-block-size: var(--control-medium-size);
+  margin-block: calc(var(--base-size-2) * -0.5);
+  padding: 0 var(--control-medium-paddingInline-normal);
+  border: var(--borderWidth-thin) solid transparent;
+  border-radius: var(--borderRadius-medium);
+  background: transparent;
+  color: var(--fgColor-default);
+  cursor: pointer;
+}
+
+.sortButton:first-child {
+  margin-inline-start: calc(var(--base-size-2) * -0.5);
+}
+
+.sortButton:last-child {
+  margin-inline-end: calc(var(--base-size-2) * -0.5);
+}
+
+/* Keep each segment the same width as its selected label. */
+.sortButton::after {
+  content: attr(data-label);
+  display: block;
+  visibility: hidden;
+  block-size: 0;
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.sortButton:hover {
+  background: var(--controlTrack-bgColor-hover);
+}
+
+.sortButton[aria-pressed='true'] {
+  font-weight: var(--base-text-weight-semibold);
+  background: var(--controlKnob-bgColor-rest);
+  border-color: var(--controlKnob-borderColor-rest);
 }

@@ -1,10 +1,19 @@
 import {embedOrigin} from '../src/embedOrigin'
-import {authorize, callback, exchangeEmbed, getViewer, logout} from './session'
+import {authorize, callback, exchangeEmbed, getViewer, logout, threadState} from './session'
 import {githubBackoff} from './octokit'
-import {commentsStatus, resetAppCache, discussionId, verifyArticle, readThread, replies, mutate} from './github'
+import {
+  commentsStatus,
+  resetAppCache,
+  discussionId,
+  verifyArticle,
+  readThread,
+  replies,
+  mutate,
+  type Lifetime,
+} from './github'
 import {HttpError, requireSameOrigin, threadParams, type Env} from './runtime'
 
-async function api(request: Request, env: Env, url: URL) {
+async function api(request: Request, env: Env, url: URL, ctx?: Lifetime) {
   let data: Record<string, unknown> = {}
   const write = request.method === 'POST'
   if (write) {
@@ -23,32 +32,37 @@ async function api(request: Request, env: Env, url: URL) {
     )
       throw new HttpError(400, 'Enter a comment of up to 65536 characters.')
   } else if (request.method !== 'GET') throw new HttpError(405, 'Unsupported method.')
-  const viewer = await getViewer(request, env)
-  if (write && !viewer) throw new HttpError(401, 'Sign in with GitHub to participate.')
-  if (viewer && data.action === 'preview') {
+  const author = write ? await getViewer(request, env) : null
+  if (write && !author) throw new HttpError(401, 'Sign in with GitHub to participate.')
+  if (author && data.action === 'preview') {
     const {owner, repo} = threadParams(url)
-    const result = await viewer.client.request('POST /markdown', {
+    const result = await author.client.request('POST /markdown', {
       text: String(data.body),
       mode: 'gfm',
       context: owner + '/' + repo,
     })
     return Response.json({html: result.data})
   }
-  const article = await verifyArticle(url, env)
-  const client = viewer?.client ?? article.client
+  const article = await verifyArticle(url, env, ctx)
   const create =
     write &&
     (data.action === 'comment' ||
       ((data.action === 'reaction' || data.action === 'upvote') &&
         (data.target === undefined || data.target === null) &&
         data.add === true))
-  const id = await discussionId(env, article, create)
+  const {mapping, viewer} = await threadState(
+    env,
+    article.repoId,
+    article.identity.decodedPath,
+    write ? undefined : request,
+  )
+  const id = await discussionId(env, article, create, mapping)
   if (!write) {
     const parent = url.searchParams.get('parent')
     if (parent && id) {
       return Response.json(
         await replies(
-          client,
+          viewer?.client ?? article.client,
           parent,
           {before: url.searchParams.get('replyBefore'), after: url.searchParams.get('replyAfter')},
           id,
@@ -59,7 +73,7 @@ async function api(request: Request, env: Env, url: URL) {
     const rawLimit = Number(url.searchParams.get('limit'))
     const limit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 15 ? rawLimit : 15
     const thread = id
-      ? await readThread(client, id, article, {
+      ? await readThread(viewer?.client ?? article.client, id, article, {
           after: url.searchParams.get('after'),
           before: url.searchParams.get('before'),
           limit,
@@ -67,14 +81,15 @@ async function api(request: Request, env: Env, url: URL) {
       : null
     return Response.json({login: viewer?.login ?? null, thread, origin: article.identity.origin})
   }
-  if (!id || !viewer) throw new HttpError(409, 'Discussion is unavailable.')
-  const result = await mutate(viewer.client, id, data, article)
+  if (!id || !author) throw new HttpError(409, 'Discussion is unavailable.')
+  const result = await mutate(author.client, id, data, article)
+  article.publicReads.delete(id)
   return Response.json({ok: true, ...result})
 }
-async function route(request: Request, env: Env) {
+async function route(request: Request, env: Env, ctx?: Lifetime) {
   const url = new URL(request.url)
-  if (url.pathname.startsWith('/api/status/') && request.method === 'GET') return commentsStatus(url, env)
-  if (url.pathname === '/api/thread') return api(request, env, url)
+  if (url.pathname.startsWith('/api/status/') && request.method === 'GET') return commentsStatus(url, env, ctx)
+  if (url.pathname === '/api/thread') return api(request, env, url, ctx)
   if (url.pathname === '/auth/exchange' && request.method === 'POST') {
     requireSameOrigin(request)
     return exchangeEmbed(request, env)
@@ -87,8 +102,8 @@ async function route(request: Request, env: Env) {
   if (url.pathname === '/auth/login') return authorize(request, env)
   if (url.pathname === '/auth/callback') return callback(request, env)
   const asset = await env.ASSETS.fetch(request)
-  if (!asset.headers.get('content-type')?.includes('text/html')) return asset
   const response = new Response(asset.body, asset)
+  if (!response.headers.get('content-type')?.includes('text/html')) return response
   let ancestors = "'none'"
   if (url.pathname === '/thread/' && url.searchParams.get('embed') === '1') {
     const {article} = threadParams(url)
@@ -98,10 +113,10 @@ async function route(request: Request, env: Env) {
   return response
 }
 export default {
-  async fetch(request: Request, env: Env) {
+  async fetch(request: Request, env: Env, ctx?: Lifetime) {
     let response: Response
     try {
-      response = await route(request, env)
+      response = await route(request, env, ctx)
     } catch (e) {
       const backoff = githubBackoff(e)
       const status = e instanceof HttpError ? e.status : (backoff?.status ?? 502)
@@ -120,10 +135,9 @@ export default {
       response = Response.json({error: message}, {status})
       if (backoff) response.headers.set('Retry-After', String(backoff.seconds))
     }
-    const result = new Response(response.body, response)
-    result.headers.set('Cache-Control', 'private, no-store')
-    result.headers.set('Referrer-Policy', 'no-referrer')
-    result.headers.set('X-Content-Type-Options', 'nosniff')
-    return result
+    response.headers.set('Cache-Control', 'private, no-store')
+    response.headers.set('Referrer-Policy', 'no-referrer')
+    response.headers.set('X-Content-Type-Options', 'nosniff')
+    return response
   },
 }

@@ -1,6 +1,6 @@
 # Slug comments
 
-The Cloudflare Worker serves a Vinext-built thread page at `/thread/` and the same page inside a blog iframe. GitHub Discussions holds every comment, reply and reaction. D1 holds the article-to-discussion mapping, short-lived OAuth state and encrypted session credentials.
+The Cloudflare Worker serves a static Solid 2 + Vite thread page at `/thread/` and the same page inside a blog iframe. GitHub Discussions holds every comment, reply and reaction. D1 holds the article-to-discussion mapping, short-lived OAuth state and encrypted session credentials.
 
 ## Enable comments on a blog
 
@@ -33,11 +33,17 @@ Setting `comments: false` hides the embed and prevents a new thread for that pos
 
 **Upgrading** — Rebuild and publish each blog with the new generator before deploying the updated Worker. Verify that the manifest is available at the Pages base. Earlier manifest filenames and category files cannot authorize new threads. Existing D1 mappings need no migration.
 
-The Worker reuses Octokit's installation token cache and caches public repository, category and Pages settings for ten minutes per warm isolate. Restart local development to pick up changed settings immediately.
+The Worker reuses Octokit's installation token cache and caches public repository, category and Pages settings for ten minutes per warm isolate. The readiness endpoint checks GitHub afresh and updates those settings for subsequent thread requests. The Worker validates every incoming article URL against the verified Pages base. Restart local development to pick up changed settings immediately.
 
 ## GitHub requests in Workers
 
 The Worker uses `@octokit/core` and `@octokit/app`. The full SDK's throttling plugin shares queues across invocations, which can stall concurrent requests in workerd. Keep the full SDK in the Node.js blog build.
+
+Overlapping requests in the same isolate can share repository setup, read-only recovery scans, and anonymous initial reads of the same mapped discussion. The Worker shares only pending work and drops each result on completion. Reader-specific queries, cursor requests, and mutations run independently. The browser also combines overlapping background refreshes when a tab regains focus or connectivity.
+
+The first read fetches up to 15 comments. When another page is needed, the Worker remembers how many comments to request from the end, up to 15, for at most 128 discussions per cached repository. Subsequent reads can fetch both ends in one GraphQL query. The current result determines whether to merge the pages, show a gap or request more comments. The Worker keeps no cache of comment bodies or reader reactions.
+
+For a signed-in read the Worker looks up the session and article mapping together in D1. The first-party session takes precedence over a partitioned session while valid. Writes still authenticate first and check the live discussion, repository and lock state before mutating GitHub.
 
 The Worker retries GET requests and explicit GraphQL queries once on HTTP 502, 503 or 504 unless GitHub asks it to wait. The retry hook skips mutations. GitHub rate limits return HTTP 429 with `Retry-After` and preserve the installation and repository caches. When GitHub sends HTTP 503 with `Retry-After`, the Worker returns HTTP 503 with the delay.
 
@@ -71,7 +77,21 @@ pnpm exec wrangler d1 migrations apply DB --remote -c worker/wrangler.jsonc
 pnpm run deploy
 ```
 
+## Asset delivery
+
+Cloudflare serves Vite's hashed files under `/assets/` directly. Vite copies [the cache rules](app/public/_headers) into the build. Browsers can reuse these files for a year, so keep unversioned files out of that directory.
+
+The [Worker routes](worker/wrangler.jsonc) cover both HTML pages, API calls and sign-in. The Worker sets `private, no-store` and computes the allowed iframe parent for each embedded thread. Include any new HTML entry points in those routes. Unmatched files fall back to the Worker, which also keeps missing chunks uncached. An explicit `!/assets/*` rule would send even missing files to the static service and apply the long cache lifetime to a 404.
+
+The thread loads MathJax and Mermaid independently when a comment or reply with matching markup approaches the viewport. A cross-origin iframe may have to wait until the card is visible. Composer previews start immediately. The original sanitized source stays in place while the renderer loads or if a request fails.
+
+The [MathJax build plugin](mathFonts.ts) keeps character metrics and common SVG outlines in the math renderer. A formula that needs other outlines loads those files in parallel and redraws the SVG from the compiled equation. Mermaid shares its dark theme and common utilities across diagram types. When updating either library, check the generated chunks and run the browser tests, which cover deferred loading, a failed font request and theme switching.
+
 ## Local development
+
+Run `pnpm --filter comments build` from the workspace root to produce both HTML entry points in `apps/comments/dist/client`. The landing page is static. The hosted thread and the iframe share one Solid application, with a loading indicator in the HTML while JavaScript starts. The UI uses native controls, Primer tokens, CSS modules and individual Octicons.
+
+Run `pnpm exec playwright test -c apps/comments/playwright.config.ts` to exercise both thread modes in Chromium, Firefox and WebKit.
 
 Browser and integration tests use fixtures and run without GitHub credentials. To try real discussions, put development credentials in the ignored `apps/comments/worker/.dev.vars`. From the workspace root, run `pnpm ports` and register `http://localhost:<comments-port>/auth/callback` as the development callback. Apply migrations to this checkout's local D1 database and start the Worker.
 

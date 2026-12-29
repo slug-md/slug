@@ -6,7 +6,13 @@
   "main": "index.ts",
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": {"directory": "../dist/client", "binding": "ASSETS", "run_worker_first": true},
+  "assets": {
+    "directory": "../dist/client",
+    "binding": "ASSETS",
+    // Keep HTML (including normalized paths) behind the per-request frame policy.
+    // Asset misses must fall through to the Worker so a 404 never becomes immutable.
+    "run_worker_first": ["/", "/index*", "/thread*", "/api/*", "/auth/*", "//*", "/*%*"],
+  },
   "d1_databases": [
     {
       "binding": "DB",

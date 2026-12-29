@@ -227,43 +227,86 @@ export async function callback(req: Request, env: Env) {
   if (row.challenge) return complete(env, digest(id), row.challenge, row.destination, headers)
   return new Response(null, {status: 303, headers})
 }
-async function sessionId(req: Request, env: Env, firstPartyOnly = false) {
-  const raw = getCookie(req, cookieConfig(new URL(req.url)).session)
-  if (raw) {
-    const id = digest(raw)
-    if (
-      firstPartyOnly ||
-      !getCookie(req, embedName) ||
-      (await env.DB.prepare('SELECT 1 FROM sessions WHERE id=? AND expires>?').bind(id, Date.now()).first())
-    )
-      return id
+
+// Resolve the partitioned cookie inside the read or delete, using the same
+// primary-key indexes. A live first-party session always takes precedence.
+function sessionFilter(raw: string, embedded: string, now: number) {
+  if (!embedded) return {sql: 'id=?', values: [digest(raw)]}
+  const linked = '(SELECT session_id FROM embed_sessions WHERE id=?)'
+  if (!raw) return {sql: 'id=' + linked, values: [digest(embedded)]}
+  return {
+    sql: 'id=COALESCE((SELECT id FROM sessions WHERE id=? AND expires>?), ' + linked + ')',
+    values: [digest(raw), now, digest(embedded)],
   }
-  const embedded = getCookie(req, embedName)
-  if (firstPartyOnly || !embedded) return null
-  return env.DB.prepare('SELECT session_id FROM embed_sessions WHERE id=?')
-    .bind(digest(embedded))
-    .first<string>('session_id')
 }
 
 export async function logout(req: Request, env: Env) {
   const cookies = cookieConfig(new URL(req.url))
-  const id = await sessionId(req, env)
-  if (id) await env.DB.prepare('DELETE FROM sessions WHERE id=?').bind(id).run()
+  const raw = getCookie(req, cookies.session)
+  const embedded = getCookie(req, embedName)
+  if (raw || embedded) {
+    const {sql, values} = sessionFilter(raw, embedded, Date.now())
+    await env.DB.prepare('DELETE FROM sessions WHERE ' + sql)
+      .bind(...values)
+      .run()
+  }
   const headers = new Headers()
   headers.append('Set-Cookie', cookie(cookies.session, '', 0, cookies.sessionSameSite, cookies.secure))
-  if (getCookie(req, embedName)) headers.append('Set-Cookie', cookie(embedName, '', 0, 'None', true) + '; Partitioned')
+  if (embedded) headers.append('Set-Cookie', cookie(embedName, '', 0, 'None', true) + '; Partitioned')
   return Response.json({ok: true}, {headers})
 }
+type Session = {id: string; login: string; credentials: string}
+
+function activeSession(req: Request, firstPartyOnly = false) {
+  if (!req.headers.has('cookie')) return null
+  const raw = getCookie(req, cookieConfig(new URL(req.url)).session)
+  const embedded = firstPartyOnly ? '' : getCookie(req, embedName)
+  if (!raw && !embedded) return null
+  const now = Date.now()
+  const {sql, values} = sessionFilter(raw, embedded, now)
+  return {sql: sql + ' AND expires>?', values: [...values, now]}
+}
+
 export async function getViewer(req: Request, env: Env, firstPartyOnly = false) {
-  const id = await sessionId(req, env, firstPartyOnly)
-  if (!id) return null
-  const row = await env.DB.prepare('SELECT login,credentials FROM sessions WHERE id=? AND expires>?')
-    .bind(id, Date.now())
-    .first<{login: string; credentials: string}>()
-  if (!row) return null
+  const filter = activeSession(req, firstPartyOnly)
+  if (!filter) return null
+  const row = await env.DB.prepare('SELECT id,login,credentials FROM sessions WHERE ' + filter.sql)
+    .bind(...filter.values)
+    .first<Session>()
+  return row && viewerFromSession(env, row)
+}
+
+// On reads, resolve both primary keys in one D1 round trip. Starting with a
+// single row keeps a valid login on empty threads and the mapping on logout.
+// Writes have already authenticated before looking up the repository.
+export async function threadState(env: Env, repoId: number, path: string, req?: Request) {
+  const filter = req && activeSession(req)
+  if (!filter) {
+    const mapping = await env.DB.prepare('SELECT discussion FROM threads WHERE repo_id=? AND path=?')
+      .bind(repoId, path)
+      .first<{discussion: string | null}>()
+    return {mapping, viewer: null}
+  }
+  type State = (Session | {id: null}) & {repo_id: number | null; discussion: string | null}
+  const row = await env.DB.prepare(
+    'SELECT repo_id,discussion,id,login,credentials FROM (SELECT 1) ' +
+      'LEFT JOIN threads ON repo_id=? AND path=? LEFT JOIN sessions ON ' +
+      filter.sql,
+  )
+    .bind(repoId, path, ...filter.values)
+    .first<State>()
+  if (!row) throw new HttpError(503, 'Cannot read the thread state.')
+  return {
+    mapping: row.repo_id === null ? null : {discussion: row.discussion},
+    viewer: row.id === null ? null : await viewerFromSession(env, row),
+  }
+}
+
+async function viewerFromSession(env: Env, row: Session) {
   let tokens = open(env, row.credentials)
   if (tokens.expires < Date.now() + 60000) {
     if (!tokens.refresh_token) return null
+    const {id} = row
     const lease = Date.now() + 60000
     const claim = await env.DB.prepare(
       'UPDATE sessions SET refresh_lock=? WHERE id=? AND credentials=? AND refresh_lock < ?',
@@ -284,5 +327,11 @@ export async function getViewer(req: Request, env: Env, firstPartyOnly = false) 
       throw error
     }
   }
-  return {login: row.login, client: new WorkerOctokit({auth: tokens.access_token})}
+  let client: InstanceType<typeof WorkerOctokit> | undefined
+  return {
+    login: row.login,
+    get client() {
+      return (client ??= new WorkerOctokit({auth: tokens.access_token}))
+    },
+  }
 }

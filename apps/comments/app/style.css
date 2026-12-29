@@ -1,3 +1,8 @@
+@import '@primer/primitives/dist/css/primitives.css';
+@import '@primer/primitives/dist/css/functional/themes/light.css';
+@import '@primer/primitives/dist/css/functional/themes/dark.css';
+@import 'github-markdown-css/github-markdown.css';
+
 /* Semantic elements are scoped to the standalone discussion document. */
 /* stylelint-disable selector-max-type */
 :root {
@@ -55,6 +60,47 @@ main {
   margin-inline: auto;
   padding: var(--base-size-24) var(--base-size-16);
   overflow-wrap: break-word;
+}
+
+.loadingBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--base-size-12);
+  min-block-size: 200px;
+  color: var(--fgColor-muted);
+}
+
+.loadingLight {
+  display: block;
+}
+
+.loadingDark {
+  display: none;
+}
+
+:root[data-color-mode='dark'] .loadingLight {
+  display: none;
+}
+
+:root[data-color-mode='dark'] .loadingDark {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-color-mode='auto'] .loadingLight {
+    display: none;
+  }
+
+  :root[data-color-mode='auto'] .loadingDark {
+    display: block;
+  }
+}
+
+.landing {
+  display: grid;
+  gap: var(--base-size-8);
 }
 
 :root[data-embed='true'] {

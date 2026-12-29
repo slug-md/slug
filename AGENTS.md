@@ -11,7 +11,7 @@ Finish the standalone generator and optional comments service first. Aggregation
 
 ## Comments service
 
-The Vinext UI in `apps/comments/app/` and `apps/comments/src/` serves both the iframe and the first-party thread. The Worker verifies the repository's Pages URL and per-article opt-in before reading or writing GitHub Discussions. Use installation credentials for setup and thread creation, and the reader's session for authored actions. GitHub owns discussion content. D1 owns session and mapping state. Keep credentials out of Pages artifacts, frame messages and client storage.
+The Solid 2 + Vite UI in `apps/comments/app/` and `apps/comments/src/` serves both the iframe and the first-party thread. Build comments controls with Primer tokens and CSS modules. The Worker verifies the repository's Pages URL and per-article opt-in before reading or writing GitHub Discussions. Use installation credentials for setup and thread creation, and the reader's session for authored actions. GitHub owns discussion content. D1 owns session and mapping state. Keep credentials out of Pages artifacts, frame messages and client storage.
 
 The legacy projects are references for product ideas. Their interfaces and behavior can change freely during the rewrite. Use the local D1 tests for sessions and concurrent writes, and run `pnpm exec playwright test -c apps/comments/playwright.config.ts` for the comments browser flows.
 
@@ -27,7 +27,7 @@ Run commands from the workspace root. Choose checks that exercise the changed pa
 
 | Change                                               | Check                                                                             |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------- |
-| TypeScript, React or CSS                             | `pnpm typecheck` and `pnpm lint`                                                  |
+| TypeScript, JSX or CSS                               | `pnpm typecheck` and `pnpm lint`                                                  |
 | Compiler, Markdown, GitHub normalization or contract | `pnpm test` (Vitest suites under `apps/blog/test/` and `packages/contract/test/`) |
 | Routes, base paths, feed or exported files           | `pnpm --filter blog build:pages` to assemble and verify the sample Pages artifact |
 | Browser behavior or navigation on Pages              | `pnpm exec playwright test` against the Pages-like fixture server                 |

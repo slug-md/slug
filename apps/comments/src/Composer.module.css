@@ -60,11 +60,38 @@
 }
 
 .textarea {
+  display: block;
+  inline-size: 100%;
   min-block-size: var(--composer-editor-min-block-size);
+  padding: var(--base-size-12);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  box-shadow: var(--shadow-inset);
+  background-color: var(--bgColor-default);
+  color: var(--fgColor-default);
+  /* stylelint-disable-next-line primer/typography -- Match Primer Textarea's 20px line box. */
+  line-height: var(--base-size-20);
+  resize: vertical;
 }
 
-.textarea [data-component='Textarea'] {
-  min-block-size: calc(var(--composer-editor-min-block-size) - var(--borderWidth-thin) * 2);
+.textarea::placeholder {
+  color: var(--fgColor-muted);
+  opacity: 1;
+}
+
+.textarea:focus {
+  border-color: var(--borderColor-accent-emphasis);
+  outline: var(--focus-outline);
+  outline-offset: calc(-1 * var(--borderWidth-thin));
+}
+
+.textarea:disabled {
+  border-color: var(--borderColor-disabled);
+  box-shadow: none;
+  background-color: var(--bgColor-disabled);
+  color: var(--fgColor-disabled);
+  cursor: not-allowed;
+  resize: none;
 }
 
 .hints {
@@ -72,7 +99,7 @@
   margin-block-start: var(--base-size-8);
 }
 
-.hintLink {
+.hints .hintLink {
   color: var(--fgColor-muted);
 }
 

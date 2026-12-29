@@ -5,9 +5,11 @@ import {TeX} from 'mathjax-full/js/input/tex.js'
 import {AllPackages} from 'mathjax-full/js/input/tex/AllPackages.js'
 import {mathjax} from 'mathjax-full/js/mathjax.js'
 import {SVG} from 'mathjax-full/js/output/svg.js'
+import fonts from 'virtual:slug-math-paths'
+import {withGlyphs} from './mathGlyphs'
 
 interface MathEngine {
-  render: (tex: string, display: boolean) => string
+  render: (tex: string, display: boolean, signal: AbortSignal) => Promise<string>
 }
 
 let engine: MathEngine | null = null
@@ -24,9 +26,16 @@ function getMathEngine(): MathEngine {
   const doc = mathjax.document('', {InputJax: tex, OutputJax: svg})
 
   engine = {
-    render(source: string, display: boolean): string {
-      const node = doc.convert(source, {display})
-      return adaptor.outerHTML(node)
+    async render(source, display, signal) {
+      const {node, loading} = withGlyphs(fonts, () => doc.convert(source, {display}))
+      if (!loading) return adaptor.outerHTML(node)
+
+      // Save this equation before another conversion takes over the shared
+      // renderer. Recompiling the TeX would register labels and macros twice.
+      const equation = svg.math
+      await loading
+      if (signal.aborted) return ''
+      return adaptor.outerHTML(doc.outputJax.typeset(equation, doc))
     },
   }
   return engine
@@ -55,11 +64,11 @@ export function stripMathDelimiters(raw: string, display: boolean): string {
   return trimmed
 }
 
-export function renderMathToSafeSvg(rawTex: string, display: boolean): {tex: string; svgHtml: string} | null {
+async function renderMathToSafeSvg(rawTex: string, display: boolean, signal: AbortSignal) {
   const tex = stripMathDelimiters(rawTex, display)
   if (!tex) return null
 
-  const rawHtml = getMathEngine().render(tex, display)
+  const rawHtml = await getMathEngine().render(tex, display, signal)
   const svgMatch = /<svg\b[\s\S]*<\/svg>/i.exec(rawHtml)
   if (!svgMatch) return null
 
@@ -87,45 +96,34 @@ function buildMathContainer(tex: string, svgHtml: string, display: boolean): HTM
   return container
 }
 
-export function hydrateMathElements(container: HTMLElement): void {
-  const mathRenderers = Array.from(container.querySelectorAll('math-renderer'))
-  for (const el of mathRenderers) {
-    const rawText = el.textContent ?? ''
-    const display =
-      el.classList.contains('js-display-math') ||
-      el.getAttribute('display') === 'block' ||
-      rawText.trim().startsWith('$$')
-    try {
-      const rendered = renderMathToSafeSvg(rawText, display)
-      if (!rendered) continue
-      const mjx = buildMathContainer(rendered.tex, rendered.svgHtml, display)
-      if (!mjx) continue
-      el.replaceWith(mjx)
-    } catch {
-      // Leave original formula source readable if rendering fails
-    }
-  }
-
-  const mathBlocks = new Set<HTMLElement>()
+export async function hydrateMathElements(container: HTMLElement, signal: AbortSignal): Promise<void> {
+  // Preserve the compilation order for labels and macros shared by formulas.
+  const targets = new Set(container.querySelectorAll<HTMLElement>('math-renderer'))
   for (const pre of container.querySelectorAll<HTMLElement>('pre[lang="math"], pre[data-type="math"]')) {
-    mathBlocks.add(pre)
+    targets.add(pre)
   }
   for (const code of container.querySelectorAll<HTMLElement>('pre > code.language-math')) {
-    if (code.parentElement) {
-      mathBlocks.add(code.parentElement)
-    }
+    if (code.parentElement) targets.add(code.parentElement)
   }
 
-  for (const pre of mathBlocks) {
-    const rawText = pre.querySelector('code')?.textContent ?? pre.textContent ?? ''
-    try {
-      const rendered = renderMathToSafeSvg(rawText, true)
-      if (!rendered) continue
-      const mjx = buildMathContainer(rendered.tex, rendered.svgHtml, true)
-      if (!mjx) continue
-      pre.replaceWith(mjx)
-    } catch {
-      // Leave original fenced math code block intact on error
-    }
-  }
+  await Promise.all(
+    Array.from(targets, async el => {
+      if (signal.aborted || !el.isConnected) return
+      const block = el.tagName === 'PRE'
+      const rawText = (block ? el.querySelector('code') : null)?.textContent ?? el.textContent ?? ''
+      const display =
+        block ||
+        el.classList.contains('js-display-math') ||
+        el.getAttribute('display') === 'block' ||
+        rawText.trim().startsWith('$$')
+      try {
+        const rendered = await renderMathToSafeSvg(rawText, display, signal)
+        if (!rendered || signal.aborted || !el.isConnected) return
+        const mjx = buildMathContainer(rendered.tex, rendered.svgHtml, display)
+        if (mjx) el.replaceWith(mjx)
+      } catch {
+        // Leave the original formula or code block readable on failure.
+      }
+    }),
+  )
 }

@@ -44,6 +44,23 @@ it('completes concurrent installation reads when the original caller disconnects
   await aborted
   for (const result of await others) expect(result).toMatchObject({data: {ok: true}, attempts: 1, tokens: 1})
 })
+it('shares an anonymous thread read across a caller disconnect and fetches again after completion', async () => {
+  const controller = new AbortController()
+  const first = call('/thread', controller.signal)
+  await expect.poll(() => call('/counts'), {interval: 10}).toEqual({callers: 1, reads: 1})
+  const aborted = expect(first).rejects.toMatchObject({name: 'AbortError'})
+  controller.abort()
+  await aborted
+
+  const followers = Promise.all(Array.from({length: 8}, () => call('/thread')))
+  try {
+    await expect.poll(() => call('/counts'), {interval: 10}).toMatchObject({callers: 9})
+  } finally {
+    expect(await call('/release')).toEqual({reads: 1, waits: 1})
+  }
+  for (const thread of await followers) expect(thread).toMatchObject({id: 'discussion', upvoteCount: 1})
+  expect(await call('/thread')).toMatchObject({id: 'discussion', upvoteCount: 2})
+})
 it('retries a failed query once and never replays a failed mutation', async () => {
   expect(await call('/query')).toMatchObject({attempts: 2, error: expect.stringContaining('unavailable')})
   expect(await call('/mutation')).toMatchObject({attempts: 1, error: expect.stringContaining('unavailable')})

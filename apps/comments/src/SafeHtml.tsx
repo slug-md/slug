@@ -1,7 +1,5 @@
-'use client'
-
 import DOMPurify from 'dompurify'
-import {useEffect, useMemo, useRef} from 'react'
+import {createEffect, createMemo, onSettled} from 'solid-js'
 import {hydrateCodeCopyButtons} from './copyCode'
 
 const MATH_SELECTOR = 'math-renderer, pre[lang="math"], pre[data-type="math"], pre > code.language-math'
@@ -122,78 +120,98 @@ function findHashTarget(container: HTMLElement, rawHash: string): Element | null
   )
 }
 
-export function SafeHtml({html, className = 'markdown-body'}: {html: string; className?: string}) {
-  const containerRef = useRef<HTMLDivElement>(null)
-  const sanitized = useMemo(() => ({__html: sanitizeCommentHtml(html)}), [html])
+// Leave the sanitized source in place until its renderer is ready.
+function renderRichContent(container: HTMLElement, preview: boolean) {
+  const math = container.querySelector(MATH_SELECTOR)
+  const mermaid = container.querySelector(MERMAID_SELECTOR)
+  if (!math && !mermaid) return
 
-  useEffect(() => {
-    const container = containerRef.current
-    if (!container) return
+  const controller = new AbortController()
+  const {signal} = controller
+  let observer: IntersectionObserver | undefined
+  const current = () => !signal.aborted && container.isConnected
 
-    function handleClick(event: MouseEvent) {
-      if (!container) return
-      const anchor = (event.target as Element | null)?.closest?.('a')
-      if (!anchor) return
+  // A stale tab can lose access to a chunk after deployment. Keep the
+  // sanitized source readable and let the other renderer load independently.
+  async function renderMath() {
+    const renderer = await import('./renderMath').catch(() => null)
+    if (renderer && current()) await renderer.hydrateMathElements(container, signal)
+  }
 
-      const toggle = anchor.closest('.email-hidden-toggle')
-      if (toggle) {
-        event.preventDefault()
-        const replyBlock = findHiddenEmailReply(toggle)
-        if (replyBlock) {
-          const expanded = replyBlock.classList.toggle('expanded')
-          anchor.setAttribute('aria-expanded', String(expanded))
-        }
-        return
+  async function renderMermaid() {
+    const renderer = await import('./renderMermaid').catch(() => null)
+    if (!renderer || !current()) return
+    await renderer.hydrateMermaidElements(container, signal)
+    if (current()) hydrateCodeCopyButtons(container)
+  }
+
+  function start() {
+    observer?.disconnect()
+    if (!current()) return
+    if (math) void renderMath()
+    if (mermaid) void renderMermaid()
+  }
+
+  if (preview || !window.IntersectionObserver) {
+    start()
+  } else {
+    observer = new IntersectionObserver(
+      entries => {
+        if (entries.some(entry => entry.isIntersecting)) start()
+      },
+      {rootMargin: '600px 0px'},
+    )
+    // In a short cross-origin frame only the comment header might be visible.
+    observer.observe(container.parentElement ?? container)
+  }
+
+  return () => {
+    observer?.disconnect()
+    controller.abort()
+  }
+}
+
+export function SafeHtml(props: {html: string; class?: string; preview?: boolean}) {
+  let container!: HTMLDivElement
+
+  function handleClick(event: MouseEvent) {
+    const anchor = (event.target as Element | null)?.closest?.('a')
+    if (!anchor) return
+
+    const toggle = anchor.closest('.email-hidden-toggle')
+    if (toggle) {
+      event.preventDefault()
+      const replyBlock = findHiddenEmailReply(toggle)
+      if (replyBlock) {
+        const expanded = replyBlock.classList.toggle('expanded')
+        anchor.setAttribute('aria-expanded', String(expanded))
       }
-
-      const href = anchor.getAttribute('href') ?? ''
-      if (href.startsWith('#') && href.length > 1 && window.parent !== window) {
-        const target = findHashTarget(container, href)
-        if (target) {
-          event.preventDefault()
-          target.scrollIntoView()
-        }
-      }
+      return
     }
 
+    const href = anchor.getAttribute('href') ?? ''
+    if (href.startsWith('#') && href.length > 1 && window.parent !== window) {
+      const target = findHashTarget(container, href)
+      if (target) {
+        event.preventDefault()
+        target.scrollIntoView()
+      }
+    }
+  }
+
+  onSettled(() => {
     container.addEventListener('click', handleClick)
+    return () => container.removeEventListener('click', handleClick)
+  })
+
+  // Keep live diagrams and copy controls intact when an unrelated part of the comment changes.
+  const body = createMemo(() => props.html)
+  createEffect(body, html => {
+    container.innerHTML = sanitizeCommentHtml(html)
     hydrateCodeCopyButtons(container)
 
-    const hasMath = Boolean(container.querySelector(MATH_SELECTOR))
-    const hasMermaid = Boolean(container.querySelector(MERMAID_SELECTOR))
-    if (!hasMath && !hasMermaid) {
-      return () => {
-        container.removeEventListener('click', handleClick)
-      }
-    }
+    return renderRichContent(container, Boolean(props.preview))
+  })
 
-    const controller = new AbortController()
-
-    if (hasMath) {
-      void import('./renderMath').then(({hydrateMathElements}) => {
-        if (!controller.signal.aborted && container.isConnected) {
-          hydrateMathElements(container)
-        }
-      })
-    }
-
-    if (hasMermaid) {
-      void import('./renderMermaid').then(({hydrateMermaidElements}) => {
-        if (!controller.signal.aborted && container.isConnected) {
-          return hydrateMermaidElements(container, controller.signal).then(() => {
-            if (!controller.signal.aborted && container.isConnected) {
-              hydrateCodeCopyButtons(container)
-            }
-          })
-        }
-      })
-    }
-
-    return () => {
-      controller.abort()
-      container.removeEventListener('click', handleClick)
-    }
-  }, [sanitized])
-
-  return <div ref={containerRef} className={className} dangerouslySetInnerHTML={sanitized} />
+  return <div ref={element => (container = element)} class={props.class ?? 'markdown-body'} />
 }

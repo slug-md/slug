@@ -26,7 +26,7 @@
   appearance: none;
 }
 
-.reactionToggle:hover:not(:disabled),
+.reactionToggle:hover:not(:disabled, [aria-disabled='true']),
 .reactionToggle[aria-expanded='true'] {
   background-color: var(--button-default-bgColor-hover);
   border-color: var(--button-default-borderColor-hover);
@@ -149,6 +149,7 @@
 }
 
 .reactionToggle:disabled,
+.reactionToggle[aria-disabled='true'],
 .upvoteButton:disabled,
 .reactionButton:disabled,
 .dropdownItem:disabled {

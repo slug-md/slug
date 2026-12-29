@@ -9,30 +9,25 @@
     "deploy": "pnpm build && wrangler deploy -c worker/wrangler.jsonc"
   },
   "dependencies": {
-    "@slug/contract": "workspace:*",
+    "@github/relative-time-element": "^5.5.0",
     "@octokit/app": "^16.1.4",
     "@octokit/core": "^7.0.8",
-    "@primer/octicons-react": "^19.43.0",
     "@primer/primitives": "^11.10.0",
-    "@primer/react": "^38.48.0",
+    "@slug/contract": "workspace:*",
+    "@solidjs/web": "^2.0.5",
     "clsx": "^2.1.1",
     "dompurify": "^3.3.0",
     "github-markdown-css": "^5.9.0",
     "mathjax-full": "^3.2.1",
     "mermaid": "13.0.0-beta.6",
-    "react": "latest",
-    "react-dom": "latest",
-    "react-server-dom-webpack": "^19.3.1",
-    "vinext": "^1.4.7"
+    "solid-js": "^2.0.6"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4",
     "@octokit/graphql-schema": "^16.0.0",
+    "@primer/octicons": "^19.43.0",
+    "@solidjs/vite-plugin": "^3.0.1",
     "@types/node": "latest",
-    "@types/react": "latest",
-    "@types/react-dom": "latest",
-    "@vitejs/plugin-react": "^6.3.1",
-    "@vitejs/plugin-rsc": "^0.5.41",
     "typescript": "latest",
     "vite": "^8.4.1",
     "wrangler": "^4"

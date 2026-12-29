@@ -1,8 +1,9 @@
-import {CommentLanguage, useCommentMessages} from './i18n'
-import {Activity, useContext, useRef, useState} from 'react'
-import {Avatar, Button, Label, Link, RelativeTime, Timeline} from '@primer/react'
+import '@github/relative-time-element'
+import {createMemo, createSignal, For, Show} from 'solid-js'
 import clsx from 'clsx'
 import type {Comment, Entry, Page, SubjectUpdate} from './types'
+import {useCommentLanguage, useCommentMessages} from './i18n'
+import {Button} from './Button'
 import {SafeHtml} from './SafeHtml'
 import {Composer} from './Composer'
 import {Reactions} from './Reactions'
@@ -16,7 +17,7 @@ const GHOST_USER = {
 }
 
 function isViewerEntry(entry: Entry, viewerLogin?: string | null): boolean {
-  if (!viewerLogin) return false
+  if (!viewerLogin || entry.deletedAt) return false
   return Boolean(entry.viewerDidAuthor) || entry.author?.login === viewerLogin
 }
 
@@ -29,32 +30,63 @@ function resolveAuthor(entry: Entry) {
   }
 }
 
-function EntryTimestamp({entry}: {entry: Entry}) {
-  const language = useContext(CommentLanguage)
-  if (entry.url) {
-    return (
-      <Link className={styles.timeLink} href={entry.url} muted inline target="_blank" rel="noreferrer">
-        <RelativeTime key={language} lang={language} datetime={entry.createdAt} />
-      </Link>
-    )
-  }
+type Author = ReturnType<typeof resolveAuthor>
+
+function Avatar(props: {author: Author; reply?: boolean}) {
+  const size = props.reply ? 30 : 32
   return (
-    <span className={styles.timeMuted}>
-      <RelativeTime key={language} lang={language} datetime={entry.createdAt} />
-    </span>
+    <a
+      class={props.reply ? styles.replyAvatar : styles.avatarLink}
+      href={props.author.url}
+      target="_blank"
+      rel="noreferrer"
+      tabindex={-1}
+      aria-hidden="true"
+    >
+      <img class={styles.avatar} src={props.author.avatarUrl} alt="" width={size} height={size} />
+    </a>
   )
 }
 
-export function CommentCard({
-  comment,
-  canWrite,
-  viewerLogin,
-  query,
-  reload,
-  onMutate,
-  onReplyAdded,
-  onError,
-}: {
+function EntryMeta(props: {author: Author; entry: Entry}) {
+  const messages = useCommentMessages()
+  const language = useCommentLanguage()
+  const badge = createMemo(() => {
+    const association = props.entry.authorAssociation
+    const labels = messages().badges
+    return association && Object.hasOwn(labels, association) ? labels[association as keyof typeof labels] : null
+  })
+
+  return (
+    <>
+      <a class={styles.authorLink} href={props.author.url} target="_blank" rel="noreferrer">
+        {props.author.login}
+      </a>
+      <Show
+        when={props.entry.url}
+        fallback={
+          <span class={styles.timeMuted}>
+            <relative-time lang={language()} datetime={props.entry.createdAt} />
+          </span>
+        }
+      >
+        <a class={styles.timeLink} href={props.entry.url} target="_blank" rel="noreferrer">
+          <relative-time lang={language()} datetime={props.entry.createdAt} />
+        </a>
+      </Show>
+      <Show when={!props.entry.isMinimized && props.entry.lastEditedAt}>
+        <span class={styles.edited} title={`${messages().edited} ${props.entry.lastEditedAt}`}>
+          • {messages().edited}
+        </span>
+      </Show>
+      <Show when={badge()}>
+        <span class={styles.authorLabel}>{badge()}</span>
+      </Show>
+    </>
+  )
+}
+
+interface CommentCardProps {
   comment: Comment
   canWrite: boolean
   viewerLogin?: string | null
@@ -63,321 +95,242 @@ export function CommentCard({
   onMutate: (data: Payload) => Promise<SubjectUpdate | undefined>
   onReplyAdded?: (parentId: string, reply: Entry) => void
   onError?: (message: string) => void
-}) {
+}
+
+function Reply(props: Pick<CommentCardProps, 'canWrite' | 'viewerLogin' | 'onMutate'> & {entry: Entry}) {
   const messages = useCommentMessages()
-  function associationLabel(association?: string) {
-    const labels = messages.badges
-    return association && Object.hasOwn(labels, association) ? labels[association as keyof typeof labels] : null
-  }
-  const [replyOpen, setReplyOpen] = useState(false)
-  const [replyMounted, setReplyMounted] = useState(false)
-  const replyTriggerRef = useRef<HTMLButtonElement>(null)
-  const [moreReplies, setMoreReplies] = useState<Page<Entry> | null>(null)
-  const [loadingReplies, setLoadingReplies] = useState(false)
-  const [replyLoadError, setReplyLoadError] = useState('')
+  const author = createMemo(() => resolveAuthor(props.entry))
+  return (
+    <li class={styles.reply} data-viewer-authored={isViewerEntry(props.entry, props.viewerLogin) ? 'true' : undefined}>
+      <Show when={!props.entry.deletedAt}>
+        <Avatar author={author()} reply />
+      </Show>
+      <div class={styles.replyContent}>
+        <Show when={!props.entry.deletedAt} fallback={<p class={styles.deleted}>{messages().deletedReply}</p>}>
+          <h3 class={styles.replyTitle}>
+            <EntryMeta entry={props.entry} author={author()} />
+          </h3>
+          <Show when={!props.entry.isMinimized} fallback={<p class={styles.minimized}>{messages().minimized}</p>}>
+            <SafeHtml class={clsx(styles.replyBody, 'markdown-body')} html={props.entry.bodyHTML} />
+          </Show>
+          <footer class={styles.replyFooter}>
+            <Reactions
+              reactionGroups={props.entry.reactionGroups}
+              canReact={props.canWrite}
+              onToggleReaction={async (content, add) => {
+                await props.onMutate({action: 'reaction', target: props.entry.id, content, add})
+              }}
+            />
+          </footer>
+        </Show>
+      </div>
+    </li>
+  )
+}
 
-  const page = moreReplies ?? comment.replies
-  const author = resolveAuthor(comment)
-  const badge = associationLabel(comment.authorAssociation)
-  const isDeleted = Boolean(comment.deletedAt)
-  const canUpvoteComment = canWrite && (comment.viewerCanUpvote ?? true)
-  const replyCount = page.totalCount ?? page.nodes.length
-  const hasEarlierReplies = Boolean(page.pageInfo.hasPreviousPage)
-  const hasLaterReplies = !hasEarlierReplies && Boolean(page.pageInfo.hasNextPage)
-  const hiddenRepliesCount = Math.max(1, (page.totalCount ?? page.nodes.length + 1) - page.nodes.length)
+export function CommentCard(props: CommentCardProps) {
+  const messages = useCommentMessages()
+  const [editor, setEditor] = createSignal<'closed' | 'open' | 'hidden'>('closed')
+  let replyTrigger!: HTMLButtonElement
+  const [moreReplies, setMoreReplies] = createSignal<Page<Entry> | null>(null)
+  const [loadingReplies, setLoadingReplies] = createSignal(false)
+  const [replyLoadError, setReplyLoadError] = createSignal('')
+  const author = createMemo(() => resolveAuthor(props.comment))
+  const page = () => moreReplies() ?? props.comment.replies
+  const replyCount = () => page().totalCount ?? page().nodes.length
+  const hasEarlierReplies = () => page().pageInfo.hasPreviousPage
+  const hasLaterReplies = () => !hasEarlierReplies() && page().pageInfo.hasNextPage
+  const hiddenRepliesCount = () => Math.max(1, replyCount() - page().nodes.length)
 
-  async function loadEarlierReplies() {
-    if (loadingReplies || !page.pageInfo.startCursor) return
+  async function loadReplies(direction: 'earlier' | 'later') {
+    const earlier = direction === 'earlier'
+    const cursor = earlier ? page().pageInfo.startCursor : page().pageInfo.endCursor
+    if (loadingReplies() || (earlier && !cursor)) return
     setLoadingReplies(true)
     setReplyLoadError('')
     try {
-      const params = new URLSearchParams(query)
-      params.set('parent', comment.id)
-      params.set('replyBefore', page.pageInfo.startCursor)
+      const params = new URLSearchParams(props.query)
+      params.set('parent', props.comment.id)
+      params.set(earlier ? 'replyBefore' : 'replyAfter', cursor ?? '')
       const result = await request<Page<Entry>>(params.toString())
-      const existingIds = new Set(page.nodes.map(n => n.id))
-      const older = result.nodes.filter(n => !existingIds.has(n.id))
+      const current = page()
+      const existingIds = new Set(current.nodes.map(n => n.id))
+      const added = result.nodes.filter(n => !existingIds.has(n.id))
+      const {hasPreviousPage, hasNextPage, startCursor, endCursor} = result.pageInfo
       setMoreReplies({
-        totalCount: result.totalCount ?? page.totalCount,
-        nodes: [...older, ...page.nodes],
-        pageInfo: {
-          ...page.pageInfo,
-          hasPreviousPage: result.pageInfo.hasPreviousPage,
-          startCursor: result.pageInfo.startCursor,
-        },
+        totalCount: result.totalCount ?? current.totalCount,
+        nodes: earlier ? [...added, ...current.nodes] : [...current.nodes, ...added],
+        pageInfo: earlier
+          ? {...current.pageInfo, hasPreviousPage, startCursor}
+          : {...current.pageInfo, hasNextPage, endCursor},
       })
     } catch (e) {
       const msg = (e as Error).message
       setReplyLoadError(msg)
-      onError?.(msg)
+      props.onError?.(msg)
     } finally {
       setLoadingReplies(false)
     }
   }
 
-  async function loadMoreReplies() {
-    if (loadingReplies) return
-    setLoadingReplies(true)
-    setReplyLoadError('')
-    try {
-      const params = new URLSearchParams(query)
-      params.set('parent', comment.id)
-      params.set('replyAfter', page.pageInfo.endCursor ?? '')
-      const result = await request<Page<Entry>>(params.toString())
-      const existingIds = new Set(page.nodes.map(n => n.id))
-      const newer = result.nodes.filter(n => !existingIds.has(n.id))
-      setMoreReplies({
-        totalCount: result.totalCount ?? page.totalCount,
-        nodes: [...page.nodes, ...newer],
-        pageInfo: {
-          ...page.pageInfo,
-          hasNextPage: result.pageInfo.hasNextPage,
-          endCursor: result.pageInfo.endCursor,
-        },
-      })
-    } catch (e) {
-      const msg = (e as Error).message
-      setReplyLoadError(msg)
-      onError?.(msg)
-    } finally {
-      setLoadingReplies(false)
+  async function mutateReply(data: Payload) {
+    const updated = await props.onMutate(data)
+    if (updated) {
+      setMoreReplies(
+        prev =>
+          prev && {
+            ...prev,
+            nodes: prev.nodes.map(n => (n.id === updated.id ? {...n, ...updated} : n)),
+          },
+      )
     }
+    return updated
+  }
+
+  function closeEditor(state: 'closed' | 'hidden') {
+    setEditor(state)
+    requestAnimationFrame(() => replyTrigger.focus())
+  }
+
+  async function replyPosted(created?: Entry) {
+    if (created && 'bodyHTML' in created) {
+      setMoreReplies(prev => {
+        if (!prev || prev.nodes.some(n => n.id === created.id)) return prev
+        return {
+          ...prev,
+          totalCount: (prev.totalCount ?? prev.nodes.length) + 1,
+          nodes: [...prev.nodes, created],
+        }
+      })
+      props.onReplyAdded?.(props.comment.id, created)
+    } else {
+      await props.reload()
+      setMoreReplies(null)
+    }
+    closeEditor('closed')
   }
 
   return (
-    <div className={styles.comment}>
+    <div class={styles.comment}>
       <article
-        className={styles.commentArticle}
-        data-viewer-authored={!isDeleted && isViewerEntry(comment, viewerLogin) ? 'true' : undefined}
+        class={styles.commentArticle}
+        data-viewer-authored={isViewerEntry(props.comment, props.viewerLogin) ? 'true' : undefined}
       >
-        {isDeleted ? (
-          <p className={clsx(styles.commentBody, styles.deleted)}>{messages.deleted}</p>
-        ) : (
-          <>
-            <header className={styles.commentHeader}>
-              <h2 className={styles.commentTitle}>
-                <span className={styles.titleMeta}>
-                  <a
-                    className={styles.avatarLink}
-                    href={author.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    tabIndex={-1}
-                    aria-hidden="true"
-                  >
-                    <Avatar src={author.avatarUrl} alt="" size={32} />
-                  </a>
-                  <a className={styles.authorLink} href={author.url} target="_blank" rel="noreferrer">
-                    <span>{author.login}</span>
-                  </a>
-                  <EntryTimestamp entry={comment} />
-                  {!comment.isMinimized && comment.lastEditedAt && (
-                    <span className={styles.edited} title={`${messages.edited} ${comment.lastEditedAt}`}>
-                      • {messages.edited}
-                    </span>
-                  )}
-                  {badge && <Label className={styles.authorLabel}>{badge}</Label>}
-                </span>
-              </h2>
-            </header>
+        <Show
+          when={!props.comment.deletedAt}
+          fallback={<p class={clsx(styles.commentBody, styles.deleted)}>{messages().deleted}</p>}
+        >
+          <header class={styles.commentHeader}>
+            <h2 class={styles.commentTitle}>
+              <Avatar author={author()} />
+              <EntryMeta entry={props.comment} author={author()} />
+            </h2>
+          </header>
 
-            {comment.isMinimized ? (
-              <p className={clsx(styles.commentBody, styles.minimized)}>{messages.minimized}</p>
-            ) : (
-              <SafeHtml className={clsx(styles.commentBody, 'markdown-body')} html={comment.bodyHTML} />
-            )}
+          <Show
+            when={!props.comment.isMinimized}
+            fallback={<p class={clsx(styles.commentBody, styles.minimized)}>{messages().minimized}</p>}
+          >
+            <SafeHtml class={clsx(styles.commentBody, 'markdown-body')} html={props.comment.bodyHTML} />
+          </Show>
 
-            <footer className={styles.commentFooter}>
-              <Reactions
-                upvoteCount={comment.upvoteCount ?? 0}
-                viewerHasUpvoted={comment.viewerHasUpvoted ?? false}
-                canUpvote={canUpvoteComment}
-                onToggleUpvote={async nextUpvoted => {
-                  await onMutate({action: 'upvote', target: comment.id, add: nextUpvoted})
-                }}
-                reactionGroups={comment.reactionGroups}
-                canReact={canWrite}
-                onToggleReaction={async (content, nextReacted) => {
-                  await onMutate({action: 'reaction', target: comment.id, content, add: nextReacted})
-                }}
-              />
-              {replyCount > 0 && <span className={styles.replyCount}>{messages.replies(replyCount)}</span>}
-            </footer>
-          </>
-        )}
+          <footer class={styles.commentFooter}>
+            <Reactions
+              upvoteCount={props.comment.upvoteCount ?? 0}
+              viewerHasUpvoted={props.comment.viewerHasUpvoted ?? false}
+              canUpvote={props.canWrite && (props.comment.viewerCanUpvote ?? true)}
+              onToggleUpvote={async add => {
+                await props.onMutate({action: 'upvote', target: props.comment.id, add})
+              }}
+              reactionGroups={props.comment.reactionGroups}
+              canReact={props.canWrite}
+              onToggleReaction={async (content, add) => {
+                await props.onMutate({action: 'reaction', target: props.comment.id, content, add})
+              }}
+            />
+            <Show when={replyCount() > 0}>
+              <span class={styles.replyCount}>{messages().replies(replyCount())}</span>
+            </Show>
+          </footer>
+        </Show>
 
-        {(page.nodes.length > 0 || hasEarlierReplies || hasLaterReplies || replyLoadError) && (
-          <div className={styles.replies}>
-            {hasEarlierReplies && (
-              <div className={styles.moreReplies}>
+        <Show when={page().nodes.length || hasEarlierReplies() || hasLaterReplies() || replyLoadError()}>
+          <div class={styles.replies}>
+            <Show when={hasEarlierReplies()}>
+              <div class={styles.moreReplies}>
                 <Button
                   size="small"
                   variant="invisible"
-                  disabled={loadingReplies}
-                  onClick={() => void loadEarlierReplies()}
+                  disabled={loadingReplies()}
+                  onClick={() => void loadReplies('earlier')}
                 >
-                  {loadingReplies ? messages.loadingReplies : messages.previous(hiddenRepliesCount)}
+                  {loadingReplies() ? messages().loadingReplies : messages().previous(hiddenRepliesCount())}
                 </Button>
               </div>
-            )}
+            </Show>
 
-            {page.nodes.length > 0 && (
-              <Timeline clipSidebar="start">
-                {page.nodes.map(reply => {
-                  if (reply.deletedAt) {
-                    return (
-                      <Timeline.Item className={styles.reply} key={reply.id}>
-                        <Timeline.Body>
-                          <p className={styles.deleted}>{messages.deletedReply}</p>
-                        </Timeline.Body>
-                      </Timeline.Item>
-                    )
-                  }
-                  const replyAuthor = resolveAuthor(reply)
-                  const replyBadge = associationLabel(reply.authorAssociation)
-                  return (
-                    <Timeline.Item
-                      className={styles.reply}
-                      key={reply.id}
-                      data-viewer-authored={isViewerEntry(reply, viewerLogin) ? 'true' : undefined}
-                    >
-                      <Timeline.Badge>
-                        <a
-                          className={styles.avatarLink}
-                          href={replyAuthor.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          tabIndex={-1}
-                          aria-hidden="true"
-                        >
-                          <Avatar src={replyAuthor.avatarUrl} alt="" size={30} />
-                        </a>
-                      </Timeline.Badge>
-                      <Timeline.Body>
-                        <h3 className={styles.replyTitle}>
-                          <span className={styles.titleMeta}>
-                            <a className={styles.authorLink} href={replyAuthor.url} target="_blank" rel="noreferrer">
-                              <span>{replyAuthor.login}</span>
-                            </a>
-                            <EntryTimestamp entry={reply} />
-                            {!reply.isMinimized && reply.lastEditedAt && (
-                              <span className={styles.edited} title={`${messages.edited} ${reply.lastEditedAt}`}>
-                                • {messages.edited}
-                              </span>
-                            )}
-                            {replyBadge && <Label className={styles.authorLabel}>{replyBadge}</Label>}
-                          </span>
-                        </h3>
-                        {reply.isMinimized ? (
-                          <p className={styles.minimized}>{messages.minimized}</p>
-                        ) : (
-                          <SafeHtml className={clsx(styles.replyBody, 'markdown-body')} html={reply.bodyHTML} />
-                        )}
-                        <footer className={styles.replyFooter}>
-                          <Reactions
-                            reactionGroups={reply.reactionGroups}
-                            canReact={canWrite}
-                            onToggleReaction={async (content, nextReacted) => {
-                              const updated = await onMutate({
-                                action: 'reaction',
-                                target: reply.id,
-                                content,
-                                add: nextReacted,
-                              })
-                              if (updated) {
-                                setMoreReplies(prev =>
-                                  prev
-                                    ? {
-                                        ...prev,
-                                        nodes: prev.nodes.map(n => (n.id === updated.id ? {...n, ...updated} : n)),
-                                      }
-                                    : null,
-                                )
-                              }
-                            }}
-                          />
-                        </footer>
-                      </Timeline.Body>
-                    </Timeline.Item>
-                  )
-                })}
-              </Timeline>
-            )}
+            <ol class={styles.timeline}>
+              <For each={page().nodes} keyed={reply => reply.id}>
+                {reply => (
+                  <Reply
+                    entry={reply()}
+                    viewerLogin={props.viewerLogin}
+                    canWrite={props.canWrite}
+                    onMutate={mutateReply}
+                  />
+                )}
+              </For>
+            </ol>
 
-            {hasLaterReplies && (
-              <div className={styles.moreReplies}>
+            <Show when={hasLaterReplies()}>
+              <div class={styles.moreReplies}>
                 <Button
                   size="small"
                   variant="invisible"
-                  disabled={loadingReplies}
-                  onClick={() => void loadMoreReplies()}
+                  disabled={loadingReplies()}
+                  onClick={() => void loadReplies('later')}
                 >
-                  {loadingReplies ? messages.loadingReplies : messages.moreReplies}
+                  {loadingReplies() ? messages().loadingReplies : messages().moreReplies}
                 </Button>
               </div>
-            )}
-
-            {replyLoadError && (
-              <p className={styles.errorText} role="alert">
-                {replyLoadError}
+            </Show>
+            <Show when={replyLoadError()}>
+              <p class={styles.errorText} role="alert">
+                {replyLoadError()}
               </p>
-            )}
+            </Show>
           </div>
-        )}
+        </Show>
 
-        {canWrite && !isDeleted && (
-          <div className={styles.replyArea}>
-            {!replyOpen && (
+        <Show when={props.canWrite && !props.comment.deletedAt}>
+          <div class={styles.replyArea}>
+            <Show when={editor() !== 'open'}>
               <button
-                ref={replyTriggerRef}
-                type="button"
-                className={styles.replyPromptButton}
-                onClick={() => {
-                  setReplyMounted(true)
-                  setReplyOpen(true)
+                ref={element => {
+                  replyTrigger = element
                 }}
+                type="button"
+                class={styles.replyPromptButton}
+                onClick={() => setEditor('open')}
               >
-                {messages.writeReply}
+                {messages().writeReply}
               </button>
-            )}
-            {replyMounted && (
-              <Activity mode={replyOpen ? 'visible' : 'hidden'}>
+            </Show>
+            {/* Keep a cancelled draft and the textarea selection until the reply is posted. */}
+            <Show when={editor() !== 'closed'}>
+              <div hidden={editor() !== 'open'}>
                 <Composer
-                  query={query}
-                  target={comment.id}
-                  onError={onError}
-                  onCancel={() => {
-                    setReplyOpen(false)
-                    requestAnimationFrame(() => replyTriggerRef.current?.focus())
-                  }}
-                  onPosted={async created => {
-                    if (created && 'bodyHTML' in created) {
-                      setMoreReplies(prev => {
-                        if (!prev) return prev
-                        if (prev.nodes.some(n => n.id === created.id)) return prev
-                        return {
-                          ...prev,
-                          totalCount: (prev.totalCount ?? prev.nodes.length) + 1,
-                          nodes: [...prev.nodes, created],
-                        }
-                      })
-                      onReplyAdded?.(comment.id, created)
-                      setReplyOpen(false)
-                      setReplyMounted(false)
-                      requestAnimationFrame(() => replyTriggerRef.current?.focus())
-                      return
-                    }
-                    await reload()
-                    setMoreReplies(null)
-                    setReplyOpen(false)
-                    setReplyMounted(false)
-                    requestAnimationFrame(() => replyTriggerRef.current?.focus())
-                  }}
+                  query={props.query}
+                  target={props.comment.id}
+                  active={editor() === 'open'}
+                  onError={props.onError}
+                  onCancel={() => closeEditor('hidden')}
+                  onPosted={replyPosted}
                 />
-              </Activity>
-            )}
+              </div>
+            </Show>
           </div>
-        )}
+        </Show>
       </article>
     </div>
   )

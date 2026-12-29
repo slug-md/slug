@@ -1,17 +1,15 @@
 import DOMPurify from 'dompurify'
-import {createMermaid, type Mermaid} from 'mermaid'
+import {createMermaid} from 'mermaid'
 import {attachMermaidPanZoom} from './mermaidPanZoom'
 
-let mermaidEngine: Mermaid | null = null
+const mermaid = createMermaid()
+mermaid.initialize({
+  startOnLoad: false,
+  securityLevel: 'strict',
+  sequence: {useMaxWidth: true},
+  suppressErrorRendering: true,
+})
 let diagramCounter = 0
-let renderQueue: Promise<unknown> = Promise.resolve()
-
-function getMermaidEngine(): Mermaid {
-  if (!mermaidEngine) {
-    mermaidEngine = createMermaid()
-  }
-  return mermaidEngine
-}
 
 function sanitizeMermaidSvg(svg: string): string {
   return DOMPurify.sanitize(svg, {
@@ -21,36 +19,15 @@ function sanitizeMermaidSvg(svg: string): string {
   })
 }
 
-async function renderPairInternal(source: string): Promise<{lightSvg: string; darkSvg: string}> {
-  const mermaid = getMermaidEngine()
-  const idx = ++diagramCounter
-
-  const renderTheme = async (theme: 'default' | 'dark', suffix: string) => {
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      theme,
-      sequence: {useMaxWidth: true},
-      suppressErrorRendering: true,
-    })
-    await mermaid.parse(source)
-    const {svg} = await mermaid.render(`comment-mermaid-${idx}-${suffix}`, source)
-    return sanitizeMermaidSvg(svg)
-  }
-
-  const lightSvg = await renderTheme('default', 'light')
-  const darkSvg = await renderTheme('dark', 'dark')
-  return {lightSvg, darkSvg}
-}
-
-/**
- * Render a Mermaid v13 diagram into sanitized light and dark SVGs, serialized through
- * a queue so concurrent comments never race shared theme initialization.
- */
-export function renderMermaidLightDark(source: string): Promise<{lightSvg: string; darkSvg: string}> {
-  const task = renderQueue.then(() => renderPairInternal(source))
-  renderQueue = task.catch(() => {})
-  return task
+// Mermaid 13's render validates the source. Per-render theme options let
+// both SVGs share the engine without mutating its configuration mid-render.
+async function renderMermaidLightDark(source: string) {
+  const id = `comment-mermaid-${++diagramCounter}`
+  const [light, dark] = await Promise.all([
+    mermaid.render(id + '-light', source, {config: {theme: 'default'}}),
+    mermaid.render(id + '-dark', source, {config: {theme: 'dark'}}),
+  ])
+  return {lightSvg: sanitizeMermaidSvg(light.svg), darkSvg: sanitizeMermaidSvg(dark.svg)}
 }
 
 interface MermaidTarget {

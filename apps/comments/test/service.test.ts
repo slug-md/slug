@@ -3,6 +3,7 @@ import {validate} from '@octokit/graphql-schema'
 import {afterEach, beforeAll, afterAll, beforeEach, it, expect, vi} from 'vitest'
 import {getPlatformProxy} from 'wrangler'
 import {readFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
 import {resetAppCache} from '../worker/github'
 import {WorkerOctokit} from '../worker/octokit'
 import worker from '../worker'
@@ -220,6 +221,7 @@ it('caches repository configuration but validates every article URL without fetc
   const res = await worker.fetch(new Request(endpoint), env)
   expect(await res.json()).toMatchObject({login: null, thread: null})
   expect((await worker.fetch(new Request(endpoint.replace('blog.example', 'other.example')), env)).status).toBe(403)
+  expect((await worker.fetch(new Request(endpoint.replace(origin, 'https://blog.example')), env)).status).toBe(403)
   expect(creates).toBe(0)
   expect(github.graphql).toHaveBeenCalledTimes(2)
   expect(fetch).not.toHaveBeenCalled()
@@ -557,6 +559,8 @@ it('loads 16-30 comments forward without overlap, loads tailComments past 30, an
       expect(args.limit).toBe(15)
       return {
         node: {
+          id: 'thread',
+          repository: {id: 'repo', isPrivate: false},
           comments: {
             totalCount: 22,
             nodes: makeNodes(16, 7),
@@ -628,6 +632,8 @@ it('loads 16-30 comments forward without overlap, loads tailComments past 30, an
       expect(args.limit).toBe(15)
       return {
         node: {
+          id: 'thread',
+          repository: {id: 'repo', isPrivate: false},
           comments: {
             totalCount: 45,
             nodes: makeNodes(31, 15),
@@ -670,6 +676,124 @@ it('loads 16-30 comments forward without overlap, loads tailComments past 30, an
     await worker.fetch(new Request(endpoint + '&parent=ours&replyBefore=r-start'), env)
   ).json()) as {nodes: {id: string}[]}
   expect(prevReplies.nodes.map(n => n.id)).toEqual(['r-old'])
+})
+
+it('seeds thread setup from status and invalidates it when a fresh check disables the site', async () => {
+  const status = () => worker.fetch(new Request(origin + '/api/status/octo/journal'), env)
+  expect(await (await status()).json()).toEqual({enabled: true})
+  expect((await worker.fetch(new Request(endpoint), env)).status).toBe(200)
+  expect(github.graphql.mock.calls.filter(([query]) => query.includes('discussionCategories('))).toHaveLength(1)
+  github.graphql.mockResolvedValueOnce({repository: {databaseId: 3, isPrivate: true}})
+  expect(await (await status()).json()).toEqual({enabled: false})
+  github.graphql.mockResolvedValueOnce({repository: {databaseId: 3, isPrivate: true}})
+  expect((await worker.fetch(new Request(endpoint), env)).status).toBe(422)
+})
+
+it('uses a previous window size without caching comments, including when a discussion grows or shrinks', async () => {
+  await worker.fetch(new Request(origin + '/api/status/octo/journal'), env)
+  await env.DB.prepare('INSERT INTO threads(repo_id,path,discussion) VALUES (?,?,?)')
+    .bind(3, '/journal/posts/%41', 'thread')
+    .run()
+  let count = 20
+  let version = 0
+  const page = (start: number, size: number) => {
+    const end = Math.min(start + size, count)
+    return {
+      nodes: Array.from({length: end - start}, (_, i) => ({id: start + i + 1, bodyHTML: String(version)})),
+      totalCount: count,
+      pageInfo: {
+        hasNextPage: end < count,
+        hasPreviousPage: start > 0,
+        startCursor: 'c' + (start + 1),
+        endCursor: 'c' + end,
+      },
+    }
+  }
+  github.graphql.mockImplementation(async (query: string, {limit, tailLimit, after}) => {
+    expect(Boolean(tailLimit)).toBe(query.includes('tailComments:comments(last:$tailLimit)'))
+    const last = query.includes('comments(last:$limit)')
+    const start = last ? count - limit : after ? Number(after.slice(1)) : 0
+    return {
+      node: {
+        id: 'thread',
+        repository: {id: 'repo', isPrivate: false},
+        comments: page(start, limit),
+        ...(tailLimit ? {tailComments: page(Math.max(0, count - tailLimit), tailLimit)} : {}),
+      },
+    }
+  })
+  async function read(total: number, calls: number, tail?: number) {
+    count = total
+    version++
+    github.graphql.mockClear()
+    const response = await worker.fetch(new Request(endpoint), env)
+    const {thread} = (await response.json()) as {
+      thread: {comments: ReturnType<typeof page>; tailComments?: ReturnType<typeof page>}
+    }
+    expect(github.graphql).toHaveBeenCalledTimes(calls)
+    expect(github.graphql.mock.calls[0]![1].tailLimit).toBe(tail)
+    expect(thread.comments).toEqual(page(0, total > 30 ? 15 : total))
+    expect(thread.tailComments).toEqual(total > 30 ? page(total - 15, 15) : undefined)
+  }
+  await read(20, 2)
+  await read(20, 1, 5)
+  await read(16, 1, 5)
+  await read(30, 2, 1)
+  await read(31, 1, 15)
+  await read(45, 1, 15)
+  await read(15, 1, 15)
+  await read(1, 1)
+
+  // Do not expose a page if a discussion moved between requests.
+  count = 45
+  github.graphql
+    .mockResolvedValueOnce({node: {id: 'thread', repository: {id: 'repo'}, comments: page(0, 15)}})
+    .mockResolvedValueOnce({node: {id: 'thread', repository: {id: 'elsewhere'}, comments: page(30, 15)}})
+  expect((await worker.fetch(new Request(endpoint), env)).status).toBe(409)
+})
+
+it('keeps viewer state separate from a pending anonymous read and forgets failed reads', async () => {
+  await login()
+  remoteId = 'thread'
+  await worker.fetch(new Request(endpoint, {headers: {cookie}}), env)
+  const ctx = {waitUntil: vi.fn()}
+  const get = (signedIn = false) => worker.fetch(new Request(endpoint, {headers: signedIn ? {cookie} : {}}), env, ctx)
+  const waiting = Promise.withResolvers<never>()
+  github.graphql.mockClear()
+  github.graphql.mockReturnValueOnce(waiting.promise)
+  const first = get()
+  await vi.waitFor(() => expect(github.graphql).toHaveBeenCalledTimes(1))
+  github.userGraph.mockResolvedValueOnce({
+    node: {
+      id: 'thread',
+      repository: {id: 'repo', isPrivate: false},
+      viewerHasUpvoted: true,
+      comments: {nodes: [], pageInfo: {hasNextPage: false}},
+    },
+  })
+  expect(await (await get(true)).json()).toMatchObject({login: 'reader', thread: {viewerHasUpvoted: true}})
+  waiting.reject(new Error('unavailable'))
+  expect((await first).status).toBe(502)
+  expect(await (await get()).json()).toMatchObject({login: null, thread: {id: 'thread'}})
+  expect(github.graphql).toHaveBeenCalledTimes(2)
+})
+
+it('resolves both cookies in one read and falls back to the embed only when the first-party session is stale', async () => {
+  await login()
+  const embedded = 'b'.repeat(43)
+  await env.DB.prepare('INSERT INTO embed_sessions(id,session_id) SELECT ?,id FROM sessions')
+    .bind(createHash('sha256').update(embedded).digest('base64url'))
+    .run()
+  await env.DB.prepare("UPDATE sessions SET login='embedded'").run()
+  await login()
+  const both = cookie + '; __Host-slug-embed=' + embedded
+  const read = async () => (await worker.fetch(new Request(endpoint, {headers: {cookie: both}}), env)).json()
+  expect(await read()).toMatchObject({login: 'reader', thread: null})
+  await env.DB.prepare("UPDATE sessions SET expires=0 WHERE login='reader'").run()
+  expect(await read()).toMatchObject({login: 'embedded', thread: null})
+  cookie = both
+  expect((await post({}, origin + '/auth/logout')).status).toBe(200)
+  expect(await read()).toMatchObject({login: null, thread: null})
 })
 
 afterEach(() => {

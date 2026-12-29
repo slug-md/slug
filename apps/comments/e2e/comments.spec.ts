@@ -79,6 +79,50 @@ test('changes the embedded language without losing drafts and carries it to the 
   expect(new Set(queries)).toEqual(new Set(['?' + query]))
 })
 
+test('recovers a failed first load when the browser comes back online', async ({page}) => {
+  let offline = true
+  await page.route('**/api/thread?*', route => {
+    if (offline) return route.fulfill({status: 503, json: {error: 'Temporarily offline'}})
+    return route.fulfill({json: {login: 'reader', origin: 'https://blog.example', thread: null}})
+  })
+  await page.goto('/thread/?' + query)
+  await expect(page.getByRole('alert')).toHaveText('Temporarily offline')
+  offline = false
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(page.getByRole('textbox', {name: 'Write a comment'})).toBeEnabled()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('shares a pending background refresh across iframe events and refreshes again after it finishes', async ({
+  context,
+  page,
+}) => {
+  await embedPage(page)
+  const pending = Promise.withResolvers<void>()
+  let reads = 0
+  await context.route('**/api/thread?*', async route => {
+    const read = ++reads
+    if (read === 2) await pending.promise
+    return route.fulfill({json: {login: read === 2 ? 'reader' : null, origin: 'https://blog.example', thread: null}})
+  })
+  await page.goto(article)
+  const editor = page.frameLocator('iframe').getByRole('textbox', {name: 'Write a comment'})
+  await expect(editor).toBeDisabled()
+  await editor.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect.poll(() => reads).toBe(2)
+  await editor.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('online'))
+  })
+  pending.resolve()
+  await expect(editor).toBeEnabled()
+  expect(reads).toBe(2)
+
+  await editor.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(editor).toBeDisabled()
+  expect(reads).toBe(3)
+})
+
 test('sends article metadata with the first embedded comment', async ({context, page}) => {
   await embedPage(page)
   let metadata: unknown
@@ -362,15 +406,169 @@ test('a signed-in reader can expand hidden items, sort, upvote, reply, and react
     })),
   ).toEqual({start: 3, end: 9})
 
+  // Changing the order must move the card with its editor still attached.
+  await frame.getByRole('button', {name: 'Newest'}).click()
+  await expect(frame.locator('article').last().getByRole('textbox')).toHaveValue('My inline reply')
+  await frame.getByRole('button', {name: 'Oldest'}).click()
+  await expect(replyEditor).toHaveValue('My inline reply')
+
   await firstCard.getByRole('button', {name: 'Reply', exact: true}).click()
   await expect(firstCard.getByText('My inline reply', {exact: true})).toBeVisible()
   await expect(firstCard.locator('textarea')).toHaveCount(0)
+})
+
+test('navigates reactions by keyboard and rolls back a rejected reaction', async ({page}) => {
+  const response = Promise.withResolvers<void>()
+  await page.route('**/api/thread?*', async route => {
+    const data = route.request().postDataJSON()
+    if (data?.action === 'reaction') {
+      expect(data).toMatchObject({target: 'thread', content: 'EYES', add: true})
+      await response.promise
+      return route.fulfill({status: 503, json: {error: 'GitHub unavailable'}})
+    }
+    return route.fulfill({
+      json: {
+        login: 'reader',
+        origin: 'https://blog.example',
+        thread: {
+          id: 'thread',
+          url: 'https://github.com/author/journal/discussions/1',
+          locked: false,
+          reactionGroups: [{content: 'EYES', viewerHasReacted: false, reactors: {totalCount: 1}}],
+          comments: {totalCount: 0, pageInfo: {hasNextPage: false, endCursor: null}, nodes: []},
+        },
+      },
+    })
+  })
+  await page.goto('/thread/?' + query)
+
+  const trigger = page.getByRole('button', {name: 'Add reaction'})
+  const eyes = page.getByRole('menuitemcheckbox', {name: 'Eyes'})
+  const thumbsUp = page.getByRole('menuitemcheckbox', {name: '+1'})
+  await trigger.press('ArrowUp')
+  await expect(eyes).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(thumbsUp).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+
+  await page.keyboard.press('Enter')
+  await expect(thumbsUp).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await expect(eyes).toBeFocused()
+  await expect(eyes).toHaveAttribute('aria-checked', 'false')
+  await page.keyboard.press('Enter')
+  try {
+    await expect(trigger).toBeFocused()
+    await expect(trigger).toBeDisabled()
+    await expect(page.getByRole('button', {name: 'Eyes (2)'})).toHaveAttribute('aria-pressed', 'true')
+  } finally {
+    response.resolve()
+  }
+  await expect(page.locator('main [role=alert]')).toContainText('GitHub unavailable')
+  await expect(page.getByRole('button', {name: 'Eyes (1)'})).toHaveAttribute('aria-pressed', 'false')
+  await expect(trigger).toBeEnabled()
+})
+
+async function serveComments(page: Page, bodies: string[]) {
+  const pageInfo = {endCursor: null, hasNextPage: false}
+  const nodes = bodies.map((bodyHTML, index) => ({
+    id: String(index + 1),
+    author: {login: 'reader', avatarUrl: 'https://avatars.githubusercontent.com/u/1'},
+    bodyHTML,
+    createdAt: '2026-04-01T12:00:00Z',
+    reactionGroups: [],
+    replies: {nodes: [], totalCount: 0, pageInfo},
+  }))
+  await page.route('**/api/thread?*', route =>
+    route.fulfill({
+      json: {
+        login: 'reader',
+        origin: new URL(article).origin,
+        thread: {
+          id: 'thread',
+          url: 'https://github.com/author/journal/discussions/1',
+          locked: false,
+          comments: {nodes, totalCount: nodes.length, pageInfo},
+        },
+      },
+    }),
+  )
+}
+
+function trackScripts(page: Page) {
+  const scripts: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('.js')) scripts.push(path)
+  })
+  return {scripts, fonts: () => scripts.filter(path => path.includes('slug-math-paths'))}
+}
+
+test('waits for a distant rich comment in an auto-height iframe before loading its renderers', async ({page}) => {
+  const {scripts, fonts} = trackScripts(page)
+  await embedPage(page)
+  await serveComments(page, [
+    ...Array.from({length: 24}, () => '<p>Plain comment</p>'),
+    '<math-renderer>$\\mathfrak{X}$</math-renderer><pre lang="mermaid"><code>flowchart LR\nA --&gt; B</code></pre>',
+  ])
+  await page.goto(article)
+  const last = page.frameLocator('iframe').locator('article').last()
+  await expect(last.locator('math-renderer')).toHaveText('$\\mathfrak{X}$')
+  await expect(page.locator('body')).toHaveAttribute('data-height', /\d{4,}/)
+  await page.locator('iframe').evaluate(async frame => {
+    frame.style.height = document.body.dataset.height + 'px'
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+  await expect(last).not.toBeInViewport()
+  expect(scripts).toHaveLength(1)
+
+  await last.scrollIntoViewIfNeeded()
+  await expect(last.locator('mjx-container svg path[data-c="1D51B"]')).toHaveCount(1)
+  await expect(last.locator('.mermaid-diagram-light svg, .mermaid-diagram-dark svg')).toHaveCount(2)
+  expect(fonts()).toHaveLength(1)
+})
+
+test('keeps a formula readable when extra glyphs fail and still renders the next formula', async ({page}) => {
+  const errors: Error[] = []
+  page.on('pageerror', error => errors.push(error))
+  await serveComments(page, ['<math-renderer>$\\mathfrak{X}$</math-renderer><math-renderer>$E=mc^2$</math-renderer>'])
+  await page.route('**/assets/*slug-math-paths-*.js', route => route.abort())
+  const failed = page.waitForEvent('requestfailed', request => request.url().includes('slug-math-paths'))
+  await page.goto('/thread/?' + query)
+  await failed
+  await expect(page.locator('mjx-container svg')).toHaveAttribute('aria-label', 'E=mc^2')
+  await expect(page.locator('math-renderer')).toHaveText('$\\mathfrak{X}$')
+  expect(errors).toEqual([])
+})
+
+test('loads missing alphabets once across comments and preserves equation labels', async ({page}) => {
+  const {fonts} = trackScripts(page)
+  const expression = '\\mathfrak{X} + \\boldsymbol{\\beta}'
+  await serveComments(page, [
+    '<math-renderer class="js-display-math">' +
+      expression +
+      '\\tag{1}\\label{eq:first}</math-renderer>' +
+      '<math-renderer>\\eqref{eq:first}</math-renderer>',
+    '<math-renderer>' + expression + '</math-renderer>',
+  ])
+  await page.goto('/thread/?' + query)
+  for (const code of ['1D51B', '1D737']) {
+    await expect(page.locator('mjx-container svg path[data-c="' + code + '"][d^="M"]')).toHaveCount(2)
+  }
+  await expect(
+    page.locator('article').first().locator('mjx-container').last().locator('path[data-c="31"]'),
+  ).toHaveCount(1)
+  await expect(page.locator('mjx-container [data-mml-node="merror"]')).toHaveCount(0)
+  expect(fonts()).toHaveLength(2)
 })
 
 test('renders GitHub Discussions math formulas and Mermaid v13 diagrams client-side with theme switching and preview support', async ({
   context,
   page,
 }) => {
+  const {fonts} = trackScripts(page)
   const hosted = 'https://comments.example/thread/?' + query
   await page.route(article, route =>
     route.fulfill({
@@ -555,6 +753,7 @@ test('renders GitHub Discussions math formulas and Mermaid v13 diagrams client-s
     0,
   )
   await expect(preview).not.toContainText('Loading')
+  expect(fonts()).toEqual([])
 })
 
 test('renders permalink code snippets, retargeted links, email toggles, task lists, and copy buttons', async ({

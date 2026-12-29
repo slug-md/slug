@@ -1,7 +1,7 @@
-import {createContext, useContext} from 'react'
+import {createContext, useContext, type Accessor} from 'solid-js'
 import type {InterfaceLanguage} from '@slug/contract'
 
-export const CommentLanguage = createContext<InterfaceLanguage>('en')
+export const CommentLanguage = createContext<Accessor<InterfaceLanguage>>(() => 'en')
 
 const en = {
   title: 'Article discussion',
@@ -455,8 +455,13 @@ export const commentMessages: Record<InterfaceLanguage, typeof en> = {
   es,
 }
 
+export function useCommentLanguage() {
+  return useContext(CommentLanguage)
+}
+
 export function useCommentMessages() {
-  return commentMessages[useContext(CommentLanguage)]
+  const language = useCommentLanguage()
+  return () => commentMessages[language()]
 }
 
 export function localizedQuery(query: string, language: InterfaceLanguage) {
