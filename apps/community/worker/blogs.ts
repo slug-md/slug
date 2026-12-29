@@ -24,7 +24,10 @@ import {
   stageArticles,
 } from './publication'
 
+const minute = 60_000
 const hour = 3_600_000
+const backoff = (failures: number) => Math.min(hour, minute * 2 ** failures)
+const coolingDown = () => new HttpError(429, 'GitHub Pages verification is temporarily rate limited. Try again later.')
 const stale = () => new HttpError(409, 'This blog changed during sync. Reload and try again.')
 
 interface Source {
@@ -38,6 +41,7 @@ interface Source {
   revision: string
   manifest_hash: string
   failures: number
+  retry_after: number
 }
 
 interface Repository {
@@ -62,13 +66,37 @@ export async function listBlogs(db: D1Database, viewer: Viewer) {
   return results
 }
 
-async function verify(env: Env, origin: string, viewer: Viewer, repo: string) {
+// Accept only delta-seconds or a canonical HTTP date. Cap an upstream mistake
+// at one day and retain our normal exponential retry floor.
+function retryDelay(value: string | null) {
+  if (!value) return
+  if (/^[0-9]+$/.test(value)) return Math.min(Number(value), 86_400) * 1000
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime()) || date.toUTCString() !== value) return
+  return Math.min(date.getTime() - Date.now(), 24 * hour)
+}
+
+async function verify(env: Env, origin: string, viewer: Viewer, repo: string, source?: Source) {
   const url = new URL('/auth/pages', origin)
   url.search = new URLSearchParams({owner: viewer.login, repo}).toString()
   // No reader cookie or GitHub token is needed. The service uses its own installation.
   const response = await env.COMMENTS.fetch(new Request(url, {redirect: 'manual'}))
   if (response.status === 422) return null
   const failure = new HttpError(503, 'GitHub Pages verification is unavailable. Try again later.')
+  if (response.status === 429 || response.status === 503) {
+    const delay = retryDelay(response.headers.get('Retry-After'))
+    if (source && (response.status === 429 || delay !== undefined)) {
+      // A newer deployment may already have invalidated this revision. The
+      // same repository and owner still share this upstream limit.
+      const until = Date.now() + Math.max(backoff(source.failures), delay ?? 0)
+      await env.DB.prepare(
+        'UPDATE blog_sources SET retry_after=max(retry_after, ?) WHERE repo_id=? AND author_id=? AND community_origin=?',
+      )
+        .bind(until, source.repo_id, viewer.id, origin)
+        .run()
+    }
+    if (response.status === 429) throw coolingDown()
+  }
   if (!response.ok) throw failure
   const info = (await response.json()) as Repository
   if (
@@ -185,7 +213,8 @@ async function disconnect(db: D1Database, source: Source) {
 
 async function refresh(env: Env, source: Source, limit = continuationCopies) {
   const {community_origin: origin, author_id: id, author_login: login, repo} = source
-  const site = await verify(env, origin, {id, login}, repo)
+  if (source.retry_after > Date.now()) throw coolingDown()
+  const site = await verify(env, origin, {id, login}, repo, source)
   if (!site || site.repoId !== source.repo_id || !(await publish(env, origin, site, source, limit))) {
     await disconnect(env.DB, source)
     return 'Blog disconnected because the repository or its public opt-in is no longer available.'
@@ -199,6 +228,12 @@ export async function manageBlogs(env: Env, origin: string, viewer: Viewer, data
   if (action === 'connect') {
     if (!validCommunityRepo(repo) || !validCommunityOwner(viewer.login))
       throw new HttpError(400, 'Enter a GitHub repository name.')
+    const limited = await env.DB.prepare(
+      'SELECT 1 FROM blog_sources WHERE author_id=? AND repo=? COLLATE NOCASE AND retry_after>?',
+    )
+      .bind(viewer.id, repo, Date.now())
+      .first()
+    if (limited) throw coolingDown()
     const site = await verify(env, origin, viewer, repo)
     if (!site)
       throw new HttpError(422, 'Use a public GitHub Pages repository you own with the Slug GitHub App installed.')
@@ -219,8 +254,6 @@ export async function manageBlogs(env: Env, origin: string, viewer: Viewer, data
   return 'Blog disconnected.'
 }
 
-const minute = 60_000
-
 async function refreshScheduled(env: Env, source: Source, limit: number) {
   const now = Date.now()
   const revision = crypto.randomUUID()
@@ -229,10 +262,10 @@ async function refreshScheduled(env: Env, source: Source, limit: number) {
   const claim = await env.DB.prepare(
     `
     UPDATE blog_sources SET revision=?, lease_until=?
-    WHERE repo_id=? AND revision=? AND next_check<=? AND lease_until<=?
+    WHERE repo_id=? AND revision=? AND next_check<=? AND lease_until<=? AND retry_after<=?
   `,
   )
-    .bind(revision, now + 5 * minute, source.repo_id, source.revision, now, now)
+    .bind(revision, now + 5 * minute, source.repo_id, source.revision, now, now, now)
     .run()
   if (!claim.meta.changes) return
 
@@ -243,14 +276,13 @@ async function refreshScheduled(env: Env, source: Source, limit: number) {
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 503
     if (status !== 409) console.error('Blog refresh failed', source.repo_id, status)
-    const delay = Math.min(hour, minute * 2 ** source.failures)
     await env.DB.prepare(
       `
-      UPDATE blog_sources SET next_check=?, failures=min(failures+1,6), lease_until=0
+      UPDATE blog_sources SET next_check=max(?,retry_after), failures=min(failures+1,6), lease_until=0
       WHERE repo_id=? AND revision=?
     `,
     )
-      .bind(Date.now() + delay, source.repo_id, revision)
+      .bind(Date.now() + backoff(source.failures), source.repo_id, revision)
       .run()
   }
 }
@@ -268,11 +300,11 @@ export async function refreshDue(env: Env) {
   const now = Date.now()
   const {results} = await env.DB.prepare(
     `
-    SELECT * FROM blog_sources WHERE next_check<=? AND lease_until<=?
+    SELECT * FROM blog_sources WHERE next_check<=? AND lease_until<=? AND retry_after<=?
     ORDER BY next_check, repo_id LIMIT 8
   `,
   )
-    .bind(now, now)
+    .bind(now, now, now)
     .all<Source>()
   if (!results.length) return
   // Two sources with three concurrent copies each fit six outgoing

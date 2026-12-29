@@ -17,6 +17,7 @@ import {articleUrl} from '../src/urls'
 import type {Env} from '../worker'
 import {articleImage} from '../worker/article-image'
 import {listBlogs, manageBlogs, refreshDue} from '../worker/blogs'
+import {notifyDeployment} from '../worker/deployments'
 import {setFollowing} from '../worker/follows'
 import {feed} from '../worker/forum'
 import {profile} from '../worker/profiles'
@@ -24,6 +25,7 @@ import {collectArticles} from '../worker/publication'
 import {readArticle} from '../worker/reader'
 import {reading, rendering} from '../worker/render'
 import {migrate} from './database'
+import {deploymentIssuer} from './deployment-issuer'
 
 const origin = 'https://community.example'
 const viewer = {id: 12, login: 'writer'}
@@ -287,7 +289,6 @@ it('keeps the last complete index after GitHub, network, parsing and manifest id
   const before = await articles()
   for (const response of [
     new Response(null, {status: 404}), // An older Comments Worker lacks the lookup route.
-    new Response(null, {status: 429}),
     Response.json({...site, ownerId: 0}),
   ]) {
     verify.mockResolvedValueOnce(response)
@@ -432,6 +433,98 @@ it('releases failed leases, doubles the retry delay up to an hour and resets aft
     expect(await articles()).toEqual(before)
     await refreshDue(env)
     expect(await schedule()).toEqual({lease_until: 0, failures: 0, next_check: Date.now() + 3_600_000})
+  } finally {
+    clock.mockRestore()
+    log.mockRestore()
+  }
+})
+
+it('keeps a verification cooldown through a signed deployment, manual sync and duplicate connection', async () => {
+  await connect()
+  const before = await articles()
+  await due()
+  verify.mockClear()
+  pages.mockClear()
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const issuer = deploymentIssuer(origin)
+  vi.stubGlobal('fetch', async () => Response.json(issuer.jwks))
+  try {
+    verify.mockResolvedValueOnce(new Response(null, {status: 429, headers: {'Retry-After': '900'}}))
+    await refreshDue(env)
+    expect(await schedule()).toEqual({lease_until: 0, failures: 1, next_check: now + 900_000})
+    await notifyDeployment(
+      new Request(origin + '/api/deployments', {
+        method: 'POST',
+        headers: {Authorization: 'Bearer ' + (await issuer.issue())},
+      }),
+      {...env, DEPLOYMENT_ORIGIN: origin},
+    )
+    expect(await schedule()).toMatchObject({failures: 0})
+    clock.mockReturnValue(now + 899_999)
+    await refreshDue(env)
+    await expect(sync()).rejects.toMatchObject({status: 429})
+    await expect(connect()).rejects.toMatchObject({status: 429})
+    expect(verify).toHaveBeenCalledTimes(1)
+    expect(pages).not.toHaveBeenCalled()
+    expect(await articles()).toEqual(before)
+    clock.mockReturnValue(now + 900_000)
+    await refreshDue(env)
+    expect(verify).toHaveBeenCalledTimes(2)
+    expect(pages).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.unstubAllGlobals()
+    clock.mockRestore()
+    log.mockRestore()
+  }
+})
+
+it('honors an HTTP date from a manual verification outage while permitting disconnect', async () => {
+  await connect()
+  const now = Date.parse('2026-04-17T10:00:00Z')
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  verify.mockClear()
+  try {
+    verify.mockResolvedValueOnce(
+      new Response(null, {status: 503, headers: {'Retry-After': new Date(now + 300_000).toUTCString()}}),
+    )
+    await expect(sync()).rejects.toMatchObject({status: 503})
+    await due()
+    clock.mockReturnValue(now + 299_999)
+    await refreshDue(env)
+    await expect(sync()).rejects.toMatchObject({status: 429})
+    expect(verify).toHaveBeenCalledTimes(1)
+    await manageBlogs(env, origin, viewer, {action: 'disconnect', repoId})
+    expect(await blogs()).toEqual([])
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('bounds verification delays, ignores malformed values, and preserves the exponential retry floor', async () => {
+  await connect()
+  await due()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-04-17T10:00:00Z'))
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    for (const [value, minutes] of [
+      [null, 1],
+      ['1e4', 2],
+      ['2027-01-01', 4],
+      ['10', 8],
+      ['9999999999', 1440],
+    ] as const) {
+      const headers = new Headers()
+      if (value) headers.set('Retry-After', value)
+      verify.mockResolvedValueOnce(new Response(null, {status: 429, headers}))
+      await refreshDue(env)
+      const retry = Date.now() + minutes * 60_000
+      expect(await schedule()).toMatchObject({next_check: retry, lease_until: 0})
+      clock.mockReturnValue(retry)
+    }
+    await refreshDue(env)
+    expect(await schedule()).toMatchObject({failures: 0})
   } finally {
     clock.mockRestore()
     log.mockRestore()
