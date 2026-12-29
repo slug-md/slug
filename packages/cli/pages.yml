@@ -5,10 +5,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: pages
@@ -17,6 +14,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -28,9 +28,47 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+      - name: Notify Slug Community
+        if: >-
+          success() && steps.deployment.outcome == 'success' &&
+          vars.SLUG_COMMUNITY_ORIGIN != '' && github.ref_type == 'branch' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          SLUG_COMMUNITY_ORIGIN: ${{ vars.SLUG_COMMUNITY_ORIGIN }}
+        run: |
+          node --input-type=module <<'NODE'
+          try {
+            const {SLUG_COMMUNITY_ORIGIN: origin, ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN} = process.env
+            const site = new URL(origin)
+            if (site.protocol !== 'https:' || site.origin !== origin) throw new Error()
+            const endpoint = origin + '/api/deployments'
+            const issuer = new URL(ACTIONS_ID_TOKEN_REQUEST_URL)
+            if (issuer.protocol !== 'https:' || !ACTIONS_ID_TOKEN_REQUEST_TOKEN) throw new Error()
+            issuer.searchParams.set('audience', endpoint)
+            const options = {redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(8000)}
+            const response = await fetch(issuer, {
+              ...options, headers: {Authorization: 'Bearer ' + ACTIONS_ID_TOKEN_REQUEST_TOKEN},
+            })
+            if (!response.ok) throw new Error()
+            const {value} = await response.json()
+            if (typeof value !== 'string' || !value) throw new Error()
+            const result = await fetch(endpoint, {
+              ...options, method: 'POST', headers: {Authorization: 'Bearer ' + value},
+            })
+            if (!result.ok) throw new Error()
+          } catch {
+            console.warn('::warning::Community notification failed. The published blog will be checked on schedule.')
+          }
+          NODE

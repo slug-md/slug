@@ -76,6 +76,14 @@ Install the Community host's GitHub App on your public personal repository. Sign
 
 Sharing is off by default. Enabling it publishes a public `community.json` index and compiled articles under `community/articles/`. Larger indexes also use `community/manifests/` at the Pages base path. The separate `comments.json` file controls creation of new Discussions. The build makes no requests to Community. To stop sharing, remove the setting or set `community: false` and republish. See the [Community guide](apps/community/README.md#connect-a-blog) for limits and removal.
 
+#### Optional deployment notifications
+
+For a connected blog, set the repository variable `SLUG_COMMUNITY_ORIGIN` under **Settings → Secrets and variables → Actions → Variables** to the trusted Community host’s HTTPS origin, for example `https://community.example.com`. Omit the trailing slash and path. Remove the variable to disable notifications.
+
+The [Pages workflow below](#publish-an-existing-repository) and `slug init --pages` include **Notify Slug Community**. For an existing workflow, copy that step after `actions/deploy-pages` in the `github-pages` environment. Keep `id: deployment` on the Pages step. Only the deploy job needs [`id-token: write`](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+
+After a successful push or manual deployment from a branch, the runner requests a short-lived [GitHub OIDC token](https://docs.github.com/en/actions/reference/security/oidc) for the Community endpoint. It sends the token with an empty POST to request an earlier pull. Community still verifies the published site. A failed notification leaves the deployment successful and periodic checks continue.
+
 ### Publishing checks
 
 For deployment, grant the build job `pages: read` and choose **GitHub Actions** under **Settings → Pages → Source**. Slug stops if branch publishing could overwrite the deployment. A build summary lists the site link, post count and comments status. A warning identifies unlisted root Markdown files such as `Example GFM.md`; move them into `posts/` or register them under `pages`.
@@ -396,10 +404,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: pages
@@ -408,6 +413,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -424,12 +432,50 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+      - name: Notify Slug Community
+        if: >-
+          success() && steps.deployment.outcome == 'success' &&
+          vars.SLUG_COMMUNITY_ORIGIN != '' && github.ref_type == 'branch' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          SLUG_COMMUNITY_ORIGIN: ${{ vars.SLUG_COMMUNITY_ORIGIN }}
+        run: |
+          node --input-type=module <<'NODE'
+          try {
+            const {SLUG_COMMUNITY_ORIGIN: origin, ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN} = process.env
+            const site = new URL(origin)
+            if (site.protocol !== 'https:' || site.origin !== origin) throw new Error()
+            const endpoint = origin + '/api/deployments'
+            const issuer = new URL(ACTIONS_ID_TOKEN_REQUEST_URL)
+            if (issuer.protocol !== 'https:' || !ACTIONS_ID_TOKEN_REQUEST_TOKEN) throw new Error()
+            issuer.searchParams.set('audience', endpoint)
+            const options = {redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(8000)}
+            const response = await fetch(issuer, {
+              ...options, headers: {Authorization: 'Bearer ' + ACTIONS_ID_TOKEN_REQUEST_TOKEN},
+            })
+            if (!response.ok) throw new Error()
+            const {value} = await response.json()
+            if (typeof value !== 'string' || !value) throw new Error()
+            const result = await fetch(endpoint, {
+              ...options, method: 'POST', headers: {Authorization: 'Bearer ' + value},
+            })
+            if (!result.ok) throw new Error()
+          } catch {
+            console.warn('::warning::Community notification failed. The published blog will be checked on schedule.')
+          }
+          NODE
 ```
 
 When `upload` is enabled (the default), the action resolves the site's base URL from `actions/configure-pages`—covering `<owner>.github.io`, project paths, and custom domains automatically—and stages the verified output via `actions/upload-pages-artifact`. Pass `upload: false` (and optionally `drafts: true`, or `comments-origin: false` to suppress comments configured in `slug.yml`) in pull request workflows to validate content and artifact invariants without deploying. Creative Commons and OSI licenses are detected automatically from GitHub or a root `LICENSE` file, and custom domains in a root `CNAME` file are picked up during local and dry-run builds. For a local build, see the [optional CLI](#optional-local-cli). The [shared settings resolver](apps/blog/scripts/build-config.ts) and [Action inputs](action.yml) describe environment overrides.
