@@ -8,7 +8,7 @@ import {
   parsePagesBaseUrl,
   serializeCommentsManifest,
   serializeCommunityBody,
-  serializeCommunityManifest,
+  serializeCommunityPublication,
   type CommunityImage,
 } from '@slug/contract'
 import type {ArticleRecord, ArticleTranslation, PublicationModel} from './types'
@@ -61,10 +61,14 @@ export function commentsManifest(model: PublicationModel) {
   return serializeCommentsManifest(model.articles.filter(post => !post.sharedDiscussion), model.site.discussionCategory)
 }
 
-type EmitBody = (file: string, json: string) => void
+type EmitFile = (file: string, json: string) => void
 type ResolveImage = (asset: string) => CommunityImage | undefined
 
-function articleBody(post: ArticleRecord, versions: ArticleRecord[], siteLang: string, emit?: EmitBody, image?: ResolveImage) {
+function digest(json: string) {
+  return createHash('sha256').update(json).digest('hex')
+}
+
+function articleBody(post: ArticleRecord, versions: ArticleRecord[], siteLang: string, emit?: EmitFile, image?: ResolveImage) {
   const publicUrls = new Set(versions.map(version => version.canonicalUrl))
   const translations = post.translations?.filter(version => publicUrls.has(version.canonicalUrl))
   const images = post.assets.flatMap(asset => image?.(asset) ?? [])
@@ -80,18 +84,18 @@ function articleBody(post: ArticleRecord, versions: ArticleRecord[], siteLang: s
     translations: translations && translations.length > 1 ? translations : undefined,
     images: images.length ? images : undefined,
   })
-  const hash = createHash('sha256').update(body).digest('hex')
+  const hash = digest(body)
   emit?.(communityArticlePath(hash), body)
   return hash
 }
 
-function communityManifest({site, articles}: PublicationModel, emit?: EmitBody, image?: ResolveImage) {
+function communityManifest({site, articles}: PublicationModel, emit?: EmitFile, image?: ResolveImage) {
   // Group after filtering so a draft or a post from another section can't
   // displace the first public version, even in a local draft preview.
   const posts = articles.filter(post => post.section === ARTICLE_ROUTE_SEGMENT && !post.draft)
   const {owner, repo, baseUrl, commentsOrigin, discussionCategory} = site
   const comments = site.comments && commentsOrigin && parsePagesBaseUrl(commentsOrigin).ok
-  return serializeCommunityManifest({
+  return serializeCommunityPublication({
     version: 1,
     owner,
     repo,
@@ -105,13 +109,13 @@ function communityManifest({site, articles}: PublicationModel, emit?: EmitBody, 
       const bodyHash = articleBody(post, versions, site.lang, emit, image)
       return {canonicalUrl, title, description, publishedAt, topics, discussionUrl, bodyHash}
     }),
-  })
+  }, digest, emit)
 }
 
-/** Visit each full body one at a time so a large archive doesn't duplicate all of its HTML in memory. */
-export function publicationManifests(model: PublicationModel, emitBody?: EmitBody, image?: ResolveImage) {
+/** Visit each body and manifest part individually so we never buffer the entire archive of HTML. */
+export function publicationManifests(model: PublicationModel, emitFile?: EmitFile, image?: ResolveImage) {
   return {
     [COMMENTS_MANIFEST]: model.site.comments ? commentsManifest(model) : undefined,
-    [COMMUNITY_MANIFEST]: model.site.community ? communityManifest(model, emitBody, image) : undefined,
+    [COMMUNITY_MANIFEST]: model.site.community ? communityManifest(model, emitFile, image) : undefined,
   }
 }

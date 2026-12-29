@@ -11,8 +11,10 @@ import {copyPublicationAssets} from '../scripts/copy-assets'
 import {
   COMMUNITY_IMAGE_MAX_BYTES,
   communityArticlePath,
+  communityManifestPartPath,
   parseCommunityBody,
   parseCommunityManifest,
+  parseCommunityRoot,
 } from '@slug/contract'
 import {previewRoutes} from '../scripts/check'
 import {buildSearchIndex, searchDocuments} from '../src/build/search-index'
@@ -712,11 +714,15 @@ function translatedPost(fields: string, title: string, date = '2026-01-01') {
   return dated.replaceAll('2026-01-01', date).replace('published:', fields + '\npublished:') + '# ' + title
 }
 
-it('verifies the full Solid archive under a project prefix before replacing the site', async () => {
+async function loadSolidRenderer(): Promise<typeof import('../scripts/build-solid')> {
   // The app preserves JSX for its own Vite plugins. Use the production script
   // loader for the renderer and its build-only React icon component.
   const {tsImport} = await import('tsx/esm/api')
-  const {renderSolid}: typeof import('../scripts/build-solid') = await tsImport('../scripts/build-solid.ts', import.meta.url)
+  return tsImport('../scripts/build-solid.ts', import.meta.url)
+}
+
+it('verifies the full Solid archive under a project prefix before replacing the site', async () => {
+  const {renderSolid} = await loadSolidRenderer()
   const section = '湖 100%'
   write('slug.yml', `lang: en\ncommunity: true\ncomments: true\nsections: {"${section}": posts}`)
   for (let n = 1; n <= PAGE_SIZE; n++) {
@@ -778,6 +784,36 @@ it('verifies the full Solid archive under a project prefix before replacing the 
   await expect(buildStaticSite(config(), {renderPages: renderSolid})).rejects.toThrow('reserved pagination directory')
   expect(read('index.html')).toBe(previous)
 }, 120000)
+
+it('packages and verifies every hashed Community manifest part under the project prefix', async () => {
+  const {renderSolid} = await loadSolidRenderer()
+  write('slug.yml', 'community: true')
+  // Cross the 1 MiB threshold with four real pages instead of rendering thousands.
+  for (let i = 1; i <= 4; i++) {
+    write('posts/' + i + '.md', translatedPost('title: ' + '猫'.repeat(90_000), 'Post ' + i))
+  }
+  const {model} = await buildStaticSite({...config(), comments: false}, {renderPages: renderSolid})
+  const dir = config().outputDir
+  const root = parseCommunityRoot(JSON.parse(fs.readFileSync(path.join(dir, 'community.json'), 'utf8')))
+  if (root.version !== 2) throw new Error('Expected a multipart Community archive.')
+  expect(root.parts).toHaveLength(2)
+  expect(fs.existsSync(path.join(dir, 'comments.json'))).toBe(false)
+  const verify = () => verifyPagesArtifact(dir, model, [], PAGE_SIZE)
+  for (const part of root.parts) {
+    const file = path.join(dir, communityManifestPartPath(part.hash))
+    const bytes = fs.readFileSync(file)
+    expect(bytes.length).toBe(part.bytes)
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(part.hash)
+    fs.writeFileSync(file, '[]')
+    expect(verify).toThrow('INVALID_MANIFEST')
+    fs.writeFileSync(file, bytes)
+  }
+  const stray = path.join(dir, communityManifestPartPath('0'.repeat(64)))
+  fs.writeFileSync(stray, '[]')
+  expect(verify).toThrow('INVALID_MANIFEST')
+  fs.unlinkSync(stray)
+  verify()
+}, 60_000)
 
 it('indexes only published posts and preserves the first public translation and shared discussion', async () => {
   write(

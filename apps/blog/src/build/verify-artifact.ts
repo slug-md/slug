@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import {COMMUNITY_ARTICLES_DIR, encodePathSegment} from '@slug/contract'
+import {COMMUNITY_ARTICLES_DIR, COMMUNITY_MANIFESTS_DIR, encodePathSegment} from '@slug/contract'
 import {countPosts, publicationManifests} from './article-groups'
 import {resolveAliasTarget} from './aliases'
 import {searchCacheTag} from './search-index'
@@ -392,21 +392,29 @@ export function verifyPagesArtifact(
       })
     }
   }
-  const bodies = new Set<string>()
+  const communityFiles = new Set<string>()
   const image = model.site.community ? publicationImages(outputDir, model.site.baseUrl) : undefined
+  function invalidFile(file: string, reason: string) {
+    const body = file.startsWith(COMMUNITY_ARTICLES_DIR + '/')
+    diagnostics.push({
+      file,
+      code: body ? 'INVALID_COMMUNITY_BODY' : 'INVALID_MANIFEST',
+      message: reason + (body ? ' Community article body' : ' Community manifest part'),
+    })
+  }
   const manifests = publicationManifests(model, (file, expected) => {
-    bodies.add(file)
+    communityFiles.add(file)
     const target = path.join(outputDir, file)
     if (!fs.statSync(target, {throwIfNoEntry: false})?.isFile() || !fs.readFileSync(target).equals(Buffer.from(expected))) {
-      diagnostics.push({file, code: 'INVALID_COMMUNITY_BODY', message: 'Missing or outdated Community article body'})
+      invalidFile(file, 'Missing or outdated')
     }
   }, image)
-  const bodyDirectory = path.join(outputDir, COMMUNITY_ARTICLES_DIR)
-  if (fs.existsSync(bodyDirectory)) {
-    for (const name of fs.readdirSync(bodyDirectory)) {
-      const file = COMMUNITY_ARTICLES_DIR + '/' + name
-      if (name.endsWith('.json') && !bodies.has(file))
-        diagnostics.push({file, code: 'INVALID_COMMUNITY_BODY', message: 'Unlisted Community article body'})
+  for (const directory of [COMMUNITY_ARTICLES_DIR, COMMUNITY_MANIFESTS_DIR]) {
+    const target = path.join(outputDir, directory)
+    if (!fs.existsSync(target)) continue
+    for (const name of fs.readdirSync(target)) {
+      const file = directory + '/' + name
+      if (name.endsWith('.json') && !communityFiles.has(file)) invalidFile(file, 'Unlisted')
     }
   }
   for (const [file, expected] of Object.entries(manifests)) {

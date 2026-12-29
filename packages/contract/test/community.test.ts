@@ -1,13 +1,20 @@
 import {expect, it} from 'vitest'
 import fixtures from '../fixtures/conformance-v1.json' with {type: 'json'}
 import {
+  COMMUNITY_MAX_ARTICLES,
+  COMMUNITY_MAX_PARTS,
+  COMMUNITY_PART_MAX_BYTES,
+  combineCommunityManifest,
   communityArticlePath,
+  communityManifestPartPath,
   communityTopics,
   parseCommunityBody,
   parseCommunityManifest,
+  parseCommunityRoot,
   parsePagesBaseUrl,
   serializeCommunityBody,
   serializeCommunityManifest,
+  serializeCommunityPublication,
   type CommunityBody,
   type CommunityManifest,
 } from '../src'
@@ -167,4 +174,121 @@ it('rejects a bad site or any malformed entry instead of silently publishing a p
   expect(() => serializeCommunityManifest({...site, articles: [{...post, description: '猫'.repeat(1500000)}]})).toThrow(
     /4 MiB/,
   )
+})
+
+it('keeps small archives and oversized individual records compatible with v1 without stray parts', () => {
+  function unexpectedDigest(): never {
+    throw new Error('Unexpected manifest part.')
+  }
+  const oversized = {...post, description: '猫'.repeat(400_000)}
+  const manifest = {
+    ...site,
+    articles: [
+      oversized,
+      ...['a', 'b'].map(stem => ({
+        ...post,
+        canonicalUrl: baseUrl + '/posts/' + stem,
+        title: 'x'.repeat(550_000),
+      })),
+    ],
+  }
+  const files: string[] = []
+  for (const snapshot of [site, {...site, articles: []}, manifest]) {
+    const json = serializeCommunityPublication(snapshot, unexpectedDigest, file => files.push(file))
+    expect(json).toBe(serializeCommunityManifest(snapshot))
+    expect(parseCommunityRoot(JSON.parse(json))).toEqual(snapshot)
+  }
+  expect(files).toEqual([])
+  expect(() =>
+    serializeCommunityPublication(
+      {...site, articles: [{...post, description: '猫'.repeat(1_500_000)}]},
+      unexpectedDigest,
+    ),
+  ).toThrow()
+})
+
+it('round-trips 10,000 posts with bounded UTF-8 parts and preserves full parts when prepending', () => {
+  const articles = Array.from({length: 10_000}, (_, i) => ({
+    ...post,
+    canonicalUrl: post.canonicalUrl + '-' + i,
+    discussionUrl: post.canonicalUrl + '-' + i,
+    description: '猫'.repeat(90),
+  }))
+  const publication = {...site, commentsOrigin: 'https://comments.example', category: 'general', articles}
+  expect(() => serializeCommunityManifest(publication)).toThrow(/4 MiB/)
+  // The contract delegates hashing to the publisher. Give equal content the same key across builds.
+  const identifiers = new Map<string, string>()
+  function digest(text: string): string {
+    if (!identifiers.has(text)) identifiers.set(text, identifiers.size.toString(16).padStart(64, '0'))
+    return identifiers.get(text)!
+  }
+  const files = new Map<string, string>()
+  const json = serializeCommunityPublication(publication, digest, (file, body) => files.set(file, body))
+  const root = parseCommunityRoot(JSON.parse(json))
+  if (root.version !== 2) throw new Error('Missing Community index.')
+  expect(root.parts.length).toBeGreaterThan(4)
+  expect(root.parts).toHaveLength(files.size)
+  const parts = root.parts.map(({hash, bytes, count}) => {
+    const text = files.get('community/manifests/' + hash + '.json')!
+    expect(digest(text)).toBe(hash)
+    expect(new TextEncoder().encode(text)).toHaveLength(bytes)
+    expect(bytes).toBeLessThanOrEqual(COMMUNITY_PART_MAX_BYTES)
+    const rows = JSON.parse(text)
+    expect(rows).toHaveLength(count)
+    return rows
+  })
+  expect(combineCommunityManifest(root, parts)).toEqual(publication)
+  const next = serializeCommunityPublication({...publication, articles: [post, ...articles]}, digest)
+  expect(JSON.parse(next).parts.slice(-root.parts.length + 1)).toEqual(root.parts.slice(1))
+})
+
+it('limits part references before fetching and validates the entire reassembled snapshot', () => {
+  expect(() => parseCommunityRoot({...site, articles: Array(COMMUNITY_MAX_ARTICLES + 1).fill(post)})).toThrow(
+    /Too many/,
+  )
+  const first = {hash: post.bodyHash, bytes: 500, count: 1}
+  const second = {...first, hash: 'cb'.repeat(32)}
+  const index = {version: 2, owner: site.owner, repo: site.repo, baseUrl, parts: [first, second]} as const
+  expect(communityManifestPartPath(first.hash)).toBe('community/manifests/' + first.hash + '.json')
+  for (const hash of ['../part', first.hash.toUpperCase(), first.hash.slice(1), '']) {
+    expect(() => communityManifestPartPath(hash)).toThrow()
+    expect(() => parseCommunityRoot({...index, parts: [{...first, hash}]})).toThrow()
+  }
+  for (const invalid of [
+    {parts: null},
+    {parts: []},
+    {parts: [first, first]},
+    {articles: []},
+    {owner: 'bad/account'},
+    {
+      parts: Array.from({length: COMMUNITY_MAX_PARTS + 1}, (_, i) => ({
+        ...first,
+        hash: i.toString(16).padStart(64, '0'),
+      })),
+    },
+    {parts: [{...first, bytes: COMMUNITY_PART_MAX_BYTES, count: COMMUNITY_MAX_ARTICLES}, second]},
+  ])
+    expect(() => parseCommunityRoot({...index, ...invalid})).toThrow()
+  for (const invalid of [
+    {bytes: 0},
+    {bytes: 0.5},
+    {bytes: COMMUNITY_PART_MAX_BYTES + 1},
+    {count: -1},
+    {count: 0},
+    {count: 1.5},
+    {path: '../other.json'},
+    {url: 'https://other.example'},
+  ])
+    expect(() => parseCommunityRoot({...index, parts: [{...first, ...invalid}]})).toThrow()
+  const root = parseCommunityRoot(index)
+  if (root.version !== 2) throw new Error('Missing Community index.')
+  for (const parts of [
+    [[post]],
+    [[post], null],
+    [[post], []],
+    [[post], [post, post]],
+    [[post], [post]],
+    [[post], [{...post, canonicalUrl: 'https://other.example/posts/a'}]],
+  ])
+    expect(() => combineCommunityManifest(root, parts)).toThrow()
 })
