@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import type {GetServerSidePropsContext} from 'next'
 import {
   communityArticlePath,
+  communityManifestPartPath,
   communityTopics,
   MANIFEST_MAX_BYTES,
   serializeCommunityBody,
@@ -560,4 +561,224 @@ it('serves verified local images through R2 only while the matching article is a
   expect((await articleImage(env, path, false)).status).toBe(404)
   await collectArticles(env)
   expect(await storedKeys()).toEqual([])
+})
+
+function partition(groups: CommunityArticle[][]) {
+  const parts = groups.map(group => {
+    const text = JSON.stringify(group)
+    const hash = createHash('sha256').update(text).digest('hex')
+    return {
+      text,
+      url: baseUrl + '/' + communityManifestPartPath(hash),
+      hash,
+      bytes: Buffer.byteLength(text),
+      count: group.length,
+    }
+  })
+  const root = {
+    owner,
+    repo,
+    baseUrl,
+    commentsOrigin: manifest.commentsOrigin,
+    category: manifest.category,
+    version: 2,
+    parts: parts.map(({hash, bytes, count}) => ({hash, bytes, count})),
+  }
+  return {root, parts}
+}
+
+it('verifies the root before requesting parts and retains the previous index on a partial or inconsistent deployment', async () => {
+  await connect()
+  const before = await articles()
+  const changed = {...first.entry, title: 'A different title'}
+  const {root, parts} = partition([[changed], [files[1].entry]])
+  const [a, b] = parts
+  pages.mockClear()
+  pages.mockResolvedValueOnce(Response.json({...root, repo: 'wrong'}))
+  await expect(sync()).rejects.toMatchObject({status: 422})
+  expect(pages).toHaveBeenCalledTimes(1)
+  pages.mockClear()
+  const badCount = {...root, parts: [{...root.parts[0], count: 2}, root.parts[1]]}
+  pages.mockResolvedValueOnce(Response.json(badCount)).mockResolvedValueOnce(new Response(a.text))
+  await expect(sync()).rejects.toMatchObject({status: 422})
+  expect(pages).toHaveBeenCalledTimes(2)
+  for (const problem of [
+    new Response(null, {status: 410}),
+    new Response(null, {status: 404}),
+    new Response(b.text.replace('plain', 'other')),
+    new Response(b.text.slice(0, -1)),
+    new Response(b.text + ' '),
+  ]) {
+    pages
+      .mockResolvedValueOnce(Response.json(root))
+      .mockResolvedValueOnce(new Response(a.text))
+      .mockResolvedValueOnce(problem)
+    await expect(sync()).rejects.toMatchObject({status: 422})
+    expect(await articles()).toEqual(before)
+    expect(await blogs()).toHaveLength(1)
+  }
+  const duplicate = partition([[changed], [first.entry]])
+  pages.mockResolvedValueOnce(Response.json(duplicate.root))
+  for (const {text} of duplicate.parts) pages.mockResolvedValueOnce(new Response(text))
+  await expect(sync()).rejects.toMatchObject({status: 422})
+  expect(await articles()).toEqual(before)
+  pages.mockClear()
+  pages
+    .mockResolvedValueOnce(Response.json(root))
+    .mockResolvedValueOnce(new Response(a.text))
+    .mockResolvedValueOnce(new Response(b.text))
+  await sync()
+  expect(pages.mock.calls.map(([request]) => request.url)).toEqual([baseUrl + '/community.json', a.url, b.url])
+  expect(await articles()).toMatchObject([{id: before[0].id, title: changed.title}, {id: before[1].id}])
+})
+
+it('resumes a verified multipart index without downloading parts or touching tags, then checks the Pages identity again', async () => {
+  const posts = Array.from({length: 18}, (_, i) => published({...body, canonicalUrl: baseUrl + '/posts/' + i}))
+  const entries = posts.map(post => post.entry)
+  const {root, parts} = partition([entries.slice(0, 9), entries.slice(9)])
+  const rootUrl = baseUrl + '/community.json'
+  pages.mockImplementation(async request => {
+    if (request.url.endsWith('/community.json')) return Response.json(root)
+    const part = parts.find(part => request.url === part.url)
+    if (part) return new Response(part.text)
+    const post = posts.find(post => request.url === post.url)
+    return post ? new Response(post.content) : new Response(null, {status: 404})
+  })
+  await connect()
+  expect(await storedKeys()).toHaveLength(8)
+  pages.mockClear()
+  await env.DB.prepare(
+    `CREATE TRIGGER prevent_retag BEFORE UPDATE OF topic ON blog_articles
+    BEGIN SELECT RAISE(ABORT, 'Rewrote article tags'); END`,
+  ).run()
+  try {
+    await sync()
+    await sync()
+  } finally {
+    await env.DB.prepare('DROP TRIGGER prevent_retag').run()
+  }
+  const requests = pages.mock.calls.map(([request]) => request.url)
+  expect(requests.filter(url => url === rootUrl)).toHaveLength(2)
+  expect(requests.filter(url => url !== rootUrl).sort()).toEqual(
+    posts
+      .slice(8)
+      .map(post => post.url)
+      .sort(),
+  )
+  expect(await storedKeys()).toHaveLength(18)
+  expect(await env.DB.prepare('SELECT * FROM article_cleanup').first()).toBeNull()
+  verify.mockResolvedValueOnce(Response.json({...site, baseUrl: 'https://changed.example'}))
+  await expect(sync()).rejects.toMatchObject({status: 422})
+  expect(await articles()).toHaveLength(18)
+})
+
+it('only writes the changed rows, preserves bookmarks and drops entries moved into the future', async () => {
+  const extra = standalone('other', article.publishedAt)
+  publish([...files, extra])
+  await connect()
+  const rows = await articles()
+  const id = rows.find(row => row.kind === 'article' && row.canonicalUrl === article.canonicalUrl)!.id
+  const plain = rows.find(row => row.kind === 'article' && row.canonicalUrl === files[1].entry.canonicalUrl)!.id
+  const save = env.DB.prepare("INSERT INTO bookmarks VALUES (12, 'article', ?, 1)")
+  await env.DB.batch([save.bind(id), save.bind(plain)])
+  const next = {...first, entry: {...first.entry, topics: ['cats', 'new']}}
+  const scheduled = {...files[1], entry: {...files[1].entry, publishedAt: '2999-01-01T00:00:00.000Z'}}
+  publish([next, scheduled, extra])
+  await env.DB.prepare(
+    `CREATE TRIGGER prevent_reindex BEFORE UPDATE ON blog_articles
+    WHEN OLD.canonical_url LIKE '%/posts/other' BEGIN SELECT RAISE(ABORT, 'Rewrote unmodified post'); END`,
+  ).run()
+  pages.mockClear()
+  try {
+    await sync()
+  } finally {
+    await env.DB.prepare('DROP TRIGGER prevent_reindex').run()
+  }
+  expect(pages).toHaveBeenCalledTimes(1)
+  expect((await read(id)).article.topics).toEqual(['cats', 'new'])
+  expect((await env.DB.prepare('SELECT entry_id FROM bookmarks WHERE user_id = 12').all()).results).toEqual([
+    {entry_id: id},
+  ])
+  await expect(read(plain)).rejects.toMatchObject({status: 404})
+  await collectArticles(env)
+  expect(await storedKeys()).toHaveLength(2)
+})
+
+it('keeps legacy article IDs and bodies when upgrading an unfinished v1 index', async () => {
+  const posts = Array.from({length: 9}, (_, i) => standalone('legacy-' + i, article.publishedAt))
+  publish(posts)
+  await connect()
+  const ids = (await articles()).map(row => row.id)
+  await env.DB.batch([
+    env.DB.prepare("UPDATE blog_sources SET manifest_hash=''"),
+    env.DB.prepare('UPDATE blog_articles SET revision=(SELECT revision FROM blog_sources)'),
+  ])
+  pages.mockClear()
+  await sync()
+  expect((await articles()).map(row => row.id)).toEqual(ids)
+  expect(pages.mock.calls.map(([request]) => request.url)).toEqual([baseUrl + '/community.json', posts[8].url])
+  expect(await storedKeys()).toHaveLength(9)
+})
+
+it('abandons an entire stale batch safely when posts are withdrawn during a continuation', async () => {
+  const posts = Array.from({length: 12}, (_, i) => standalone('batch-' + i, article.publishedAt))
+  publish(posts)
+  await connect()
+  const started = Promise.withResolvers<void>()
+  const pending = Promise.withResolvers<Response>()
+  const serving = pages.getMockImplementation()!
+  pages.mockImplementation(request => {
+    if (request.url === posts[11].url) {
+      started.resolve()
+      return pending.promise
+    }
+    return serving(request)
+  })
+  const late = sync()
+  await started.promise
+  publish(posts.slice(0, 8))
+  await sync()
+  pending.resolve(new Response(posts[11].content))
+  await expect(late).rejects.toMatchObject({status: 409})
+  expect(await storedKeys()).toHaveLength(12)
+  expect(await env.DB.prepare('SELECT count(*) FROM article_cleanup').first('count(*)')).toBe(1)
+  await env.DB.prepare('UPDATE article_cleanup SET delete_after=0').run()
+  await collectArticles(env)
+  expect(await storedKeys()).toHaveLength(8)
+  expect(await articles()).toHaveLength(8)
+})
+
+it('makes an upcoming publication due before the normal hourly check', async () => {
+  const now = Date.parse('2026-04-17T10:00:00Z')
+  const scheduled = now + 300_000
+  const post = standalone('soon', new Date(scheduled).toISOString())
+  publish([first, post])
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  try {
+    await connect()
+    const due = () => env.DB.prepare('SELECT next_check FROM blog_sources').first('next_check')
+    expect(await due()).toBe(scheduled)
+    await refreshDue(env)
+    expect(await articles()).toHaveLength(1)
+    clock.mockReturnValue(scheduled)
+    await refreshDue(env)
+    expect(await articles()).toHaveLength(2)
+    expect(await due()).toBe(scheduled + 3_600_000)
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('limits aggregate body bytes and resumes even when fewer than eight bodies fit', async () => {
+  const posts = Array.from({length: 6}, (_, i) => {
+    const post = {...body, canonicalUrl: baseUrl + '/posts/large-' + i}
+    return published(post, serializeCommunityBody(post) + ' '.repeat(750_000))
+  })
+  publish(posts)
+  await connect()
+  expect(await storedKeys()).toHaveLength(3)
+  expect(await articles()).toHaveLength(6)
+  await refreshDue(env)
+  expect(await storedKeys()).toHaveLength(6)
+  expect(await env.DB.prepare('SELECT * FROM article_cleanup').first()).toBeNull()
 })

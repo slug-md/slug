@@ -74,7 +74,7 @@ Set `community: true` in `slug.yml` and publish to GitHub Pages to share full ar
 
 Install the Community host's GitHub App on your public personal repository. Sign in to Community as the owner, open **Profile → Manage blogs**, enter the repository name and choose **Connect blog**. For an existing connection, use **Sync now** after publishing or wait for the scheduled check.
 
-Sharing is off by default. Enabling it publishes a public `community.json` index and compiled articles under `/community/articles/`. The build makes no requests to Community. To stop sharing, remove the setting or set `community: false` and republish. See the [Community guide](apps/community/README.md#connect-a-blog) for limits and removal.
+Sharing is off by default. Enabling it publishes a public `community.json` index and compiled articles under `community/articles/`. Larger indexes also use `community/manifests/` at the Pages base path. The separate `comments.json` file controls creation of new Discussions. The build makes no requests to Community. To stop sharing, remove the setting or set `community: false` and republish. See the [Community guide](apps/community/README.md#connect-a-blog) for limits and removal.
 
 ### Publishing checks
 

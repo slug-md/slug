@@ -4,7 +4,7 @@ import {
   COMMUNITY_MAX_ARTICLES,
   COMMUNITY_MAX_PARTS,
   COMMUNITY_PART_MAX_BYTES,
-  combineCommunityManifest,
+  readCommunityParts,
   communityArticlePath,
   communityManifestPartPath,
   communityTopics,
@@ -207,7 +207,7 @@ it('keeps small archives and oversized individual records compatible with v1 wit
   ).toThrow()
 })
 
-it('round-trips 10,000 posts with bounded UTF-8 parts and preserves full parts when prepending', () => {
+it('round-trips 10,000 posts with bounded UTF-8 parts and preserves full parts when prepending', async () => {
   const articles = Array.from({length: 10_000}, (_, i) => ({
     ...post,
     canonicalUrl: post.canonicalUrl + '-' + i,
@@ -237,12 +237,12 @@ it('round-trips 10,000 posts with bounded UTF-8 parts and preserves full parts w
     expect(rows).toHaveLength(count)
     return rows
   })
-  expect(combineCommunityManifest(root, parts)).toEqual(publication)
+  expect(await readCommunityParts(root, async () => parts.shift())).toEqual(publication)
   const next = serializeCommunityPublication({...publication, articles: [post, ...articles]}, digest)
   expect(JSON.parse(next).parts.slice(-root.parts.length + 1)).toEqual(root.parts.slice(1))
 })
 
-it('limits part references before fetching and validates the entire reassembled snapshot', () => {
+it('limits part references before fetching and validates the entire reassembled snapshot', async () => {
   expect(() => parseCommunityRoot({...site, articles: Array(COMMUNITY_MAX_ARTICLES + 1).fill(post)})).toThrow(
     /Too many/,
   )
@@ -290,5 +290,5 @@ it('limits part references before fetching and validates the entire reassembled 
     [[post], [post]],
     [[post], [{...post, canonicalUrl: 'https://other.example/posts/a'}]],
   ])
-    expect(() => combineCommunityManifest(root, parts)).toThrow()
+    await expect(readCommunityParts(root, async () => parts.shift())).rejects.toThrow()
 })

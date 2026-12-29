@@ -1,4 +1,4 @@
-import {COMMUNITY_BODY_MAX_BYTES, communityArticlePath, parseCommunityBody, type CommunityArticle} from '@slug/contract'
+import {COMMUNITY_BODY_MAX_BYTES, communityArticlePath, parseCommunityBody} from '@slug/contract'
 import {HttpError} from '../src/model'
 import type {Env} from './index'
 import {sanitizeArticle} from './sanitize-article'
@@ -30,7 +30,7 @@ export async function publicationFile(
     size += value.byteLength
     if (size > limit) {
       await reader.cancel()
-      throw new HttpError(422, 'The published file exceeds the ' + limit / 1048576 + ' MiB limit.')
+      throw new HttpError(422, 'The published file exceeds the limit of ' + limit + ' bytes.')
     }
     chunks.push(value)
   }
@@ -52,7 +52,13 @@ export async function digestHex(bytes: Uint8Array<ArrayBuffer>) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-async function copyBody(env: Env, baseUrl: string, item: CommunityArticle, key: string) {
+export interface BodyRef {
+  id: string
+  canonicalUrl: string
+  bodyHash: string
+}
+
+async function copyBody(env: Env, baseUrl: string, item: BodyRef, key: string) {
   const hash = item.bodyHash
   if (!env.ARTICLES) throw new HttpError(503, 'Community article storage is unavailable.')
   const bytes = await publicationFile(env, baseUrl, communityArticlePath(hash), COMMUNITY_BODY_MAX_BYTES)
@@ -73,52 +79,41 @@ async function copyBody(env: Env, baseUrl: string, item: CommunityArticle, key: 
   // Never store publisher-supplied HTML without sanitizing it. Only the Worker
   // can write/read this bucket. Each attempt owns distinct immutable keys.
   if (body.images?.length) key += '.media'
-  // A stale sync or interrupted upload must not leak files indefinitely.
-  await env.DB.prepare('INSERT INTO article_cleanup VALUES (?, ?)')
-    .bind(key, Date.now() + 86_400_000)
-    .run()
   await env.ARTICLES.put(key, JSON.stringify(body))
-  return key
+  return {id: item.id, key, bytes: bytes.length}
 }
 
-interface Copy {
-  canonical_url: string
-  body_hash: string
-  body_key: string
-}
+// Keep the interactive connect small. Continuations work from the pending
+// index, with a separate budget for small bodies. Check byte and time budgets
+// between groups so even a single maximum-size article can make progress.
+export const firstCopies = 8
+export const continuationCopies = 128
 
-// Keep each invocation bounded. A large initial archive links to the publisher
-// while the remaining articles are copied on subsequent checks.
-export async function stageArticles(
-  env: Env,
-  repoId: number,
-  baseUrl: string,
-  articles: CommunityArticle[],
-  refresh: boolean,
-) {
+export async function stageArticles(env: Env, repoId: number, baseUrl: string, pending: BodyRef[], limit: number) {
   const keys = new Map<string, string>()
-  const staged: string[] = []
-  let pending = false
-  const existing = new Map<string, Copy>()
-  if (refresh && articles.length) {
-    const {results} = await env.DB.prepare(
-      'SELECT canonical_url, body_hash, body_key FROM blog_articles WHERE source_repo_id=? AND body_key IS NOT NULL',
+  if (!pending.length) return {keys, prefix: null}
+  // Reserve the entire attempt before its first R2 write. One marker covers
+  // even a partially uploaded group, and only the winning D1 batch clears it.
+  const prefix = 'articles/' + repoId + '/' + crypto.randomUUID() + '/'
+  await env.DB.prepare('INSERT INTO article_cleanup VALUES (?, ?)')
+    .bind(prefix, Date.now() + 86_400_000)
+    .run()
+  const deadline = Date.now() + 30_000
+  let bytes = 0
+  for (let i = 0; i < Math.min(limit, pending.length); i += 3) {
+    const group = pending.slice(i, Math.min(i + 3, limit))
+    const results = await Promise.allSettled(
+      group.map(item => copyBody(env, baseUrl, item, prefix + item.id + '.json')),
     )
-      .bind(repoId)
-      .all<Copy>()
-    for (const row of results) existing.set(row.canonical_url, row)
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason
+      const copy = result.value
+      keys.set(copy.id, copy.key)
+      bytes += copy.bytes
+    }
+    if (bytes >= 2 * 1024 * 1024 || Date.now() >= deadline) break
   }
-  for (const item of articles) {
-    const old = existing.get(item.canonicalUrl)
-    if (old?.body_hash === item.bodyHash) {
-      keys.set(item.canonicalUrl, old.body_key)
-    } else if (staged.length < 8) {
-      const key = await copyBody(env, baseUrl, item, 'articles/' + repoId + '/' + crypto.randomUUID() + '.json')
-      staged.push(key)
-      keys.set(item.canonicalUrl, key)
-    } else pending = true
-  }
-  return {keys, staged, pending}
+  return {keys, prefix}
 }
 
 export async function collectArticles(env: Env) {
@@ -131,8 +126,11 @@ export async function collectArticles(env: Env) {
   if (!results.length) return
   const keys: string[] = []
   for (const {object_key: key} of results) {
-    if (key.endsWith('.media')) {
-      const batch = await env.ARTICLES.list({prefix: key + '/', limit: 256})
+    // A trailing slash identifies an abandoned import. Committed objects
+    // (including legacy keys) are released individually by the SQL triggers.
+    if (key.endsWith('/') || key.endsWith('.media')) {
+      const prefix = key.endsWith('/') ? key : key + '/'
+      const batch = await env.ARTICLES.list({prefix, limit: 256})
       if (batch.objects.length) await env.ARTICLES.delete(batch.objects.map(object => object.key))
       if (batch.truncated) continue
     }

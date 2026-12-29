@@ -214,8 +214,17 @@ export function parseCommunityManifest(value: unknown): CommunityManifest {
     throw new Error('Expected a version 1 Community manifest.')
   if (value.articles.length > COMMUNITY_MAX_ARTICLES) throw new Error('Too many Community articles.')
   const {site, base} = parseCommunitySite(value)
-  const seen = new Set<string>()
-  const articles = value.articles.map((item: unknown): CommunityArticle => {
+  const articles = parseArticles(value.articles, base, site.commentsOrigin, new Set())
+  return {version: 1, ...site, articles}
+}
+
+function parseArticles(
+  values: unknown[],
+  base: ParsedPagesBaseUrl,
+  commentsOrigin: string | undefined,
+  seen: Set<string>,
+) {
+  return values.map((item): CommunityArticle => {
     if (!object(item)) throw new Error('Invalid Community article.')
     const {canonicalUrl, title, description, publishedAt, topic, discussionUrl, bodyHash} = item
     if (!canonical(canonicalUrl, base) || seen.has(canonicalUrl))
@@ -232,7 +241,7 @@ export function parseCommunityManifest(value: unknown): CommunityManifest {
       new Set(topics).size !== topics.length
     )
       throw new Error('Expected unique, lowercase article topics.')
-    if (discussionUrl !== undefined && (!site.commentsOrigin || !canonical(discussionUrl, base)))
+    if (discussionUrl !== undefined && (!commentsOrigin || !canonical(discussionUrl, base)))
       throw new Error('Invalid Comments article identity.')
     if (!validHash(bodyHash)) throw new Error('Invalid Community article body hash.')
     return {
@@ -245,7 +254,6 @@ export function parseCommunityManifest(value: unknown): CommunityManifest {
       bodyHash,
     }
   })
-  return {version: 1, ...site, articles}
 }
 
 function serializeRoot(root: CommunityManifest | CommunityManifestIndex) {
@@ -298,15 +306,22 @@ export function parseCommunityRoot(value: unknown): CommunityManifest | Communit
   return {version: 2, ...site, parts}
 }
 
-/** The reader verifies byte lengths and SHA-256 before decoding each part. Check the full snapshot together. */
-export function combineCommunityManifest(index: CommunityManifestIndex, parts: unknown[]): CommunityManifest {
-  if (parts.length !== index.parts.length) throw new Error('Incomplete Community manifest.')
-  const articles = index.parts.flatMap(({count}, i) => {
-    const part = parts[i]
-    if (!Array.isArray(part) || part.length !== count) throw new Error('Invalid Community manifest part count.')
-    return part
-  })
-  return parseCommunityManifest({...index, version: 1, articles})
+/** Check each part before requesting the next, retaining only validated fields.
+ * The caller verifies the raw byte length and SHA-256 before returning JSON. */
+export async function readCommunityParts(
+  index: CommunityManifestIndex,
+  read: (part: CommunityManifestIndex['parts'][number]) => Promise<unknown>,
+): Promise<CommunityManifest> {
+  const {site, base} = parseCommunitySite({...index})
+  const seen = new Set<string>()
+  const articles: CommunityArticle[] = []
+  for (const descriptor of index.parts) {
+    const part = await read(descriptor)
+    if (!Array.isArray(part) || part.length !== descriptor.count)
+      throw new Error('Invalid Community manifest part count.')
+    articles.push(...parseArticles(part, base, site.commentsOrigin, seen))
+  }
+  return {version: 1, ...site, articles}
 }
 
 /** Keep small snapshots byte-for-byte compatible. Pack from the oldest end so adding
