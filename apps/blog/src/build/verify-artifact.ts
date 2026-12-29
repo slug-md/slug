@@ -1,13 +1,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import {COMMENTS_MANIFEST} from '@slug/contract'
-import {commentsManifest} from './article-groups'
+import {COMMENTS_MANIFEST, encodePathSegment} from '@slug/contract'
+import {commentsManifest, countPosts} from './article-groups'
 import {resolveAliasTarget} from './aliases'
 import {searchCacheTag} from './search-index'
 import {searchablePage} from '../lib/search'
+import {pageDirectory} from '../lib/pagination'
 import type {IndexFile} from 'pagefind'
 import {publicationAssetOutputPath} from './assets'
-import {BuildDiagnosticsError, type BuildDiagnostic, type PublicationModel} from './types'
+import {BuildDiagnosticsError, type ArticleRecord, type BuildDiagnostic, type PublicationModel} from './types'
 
 function decodeHtmlEntities(raw: string): string {
   return raw
@@ -47,11 +48,92 @@ function findCanonicalHref(html: string): string | null {
   return null
 }
 
+// Derive page counts independently of the renderer so an omitted last page
+// cannot pass verification. A translation is a Home event but shares a Posts row.
+function verifyArchivePages(
+  outputDir: string,
+  model: PublicationModel,
+  pageSize: number,
+  diagnostics: BuildDiagnostic[],
+) {
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1) throw new Error('Invalid archive page size')
+  function check(articles: ArticleRecord[], section?: string) {
+    const total = section ? countPosts(articles) : articles.length
+    const pages = Math.max(1, Math.ceil(total / pageSize))
+    const directory = pageDirectory(section)
+    const encoded = section && encodePathSegment(section)
+    const first = (encoded ? '/' + encoded : '') + '/'
+    const route = (n: number) => (n === 1 ? first : '/' + pageDirectory(encoded) + '/' + n)
+    const href = (n: number) => model.site.encodedBasePath + route(n)
+    const links = new Set<string>()
+    function requireData(name: string) {
+      const file = directory + '/' + name
+      const stat = fs.statSync(path.join(outputDir, file), {throwIfNoEntry: false})
+      if (!stat?.isFile() || !stat.size) {
+        diagnostics.push({file, code: 'MISSING_ARTIFACT_FILE', message: 'Missing or empty archive data'})
+      }
+    }
+    if (pages > 1) {
+      if (section) requireData('all.json')
+      else {
+        const years = new Set(articles.map(article => article.publishedLocalDate.slice(0, 4)))
+        for (const year of years) requireData(year + '.json')
+      }
+    }
+    for (let n = 1; n <= pages; n++) {
+      const file = n === 1 ? path.join(section ?? '', 'index.html') : directory + '/' + n + '.html'
+      if (n > 1) requireData(n + '.txt')
+      const target = path.join(outputDir, file)
+      if (!fs.statSync(target, {throwIfNoEntry: false})?.isFile()) {
+        diagnostics.push({file, code: 'MISSING_ARTIFACT_FILE', message: 'Missing archive'})
+        continue
+      }
+      const html = fs.readFileSync(target, 'utf8')
+      if (n > 1 && findCanonicalHref(html) !== model.site.baseUrl + route(n)) {
+        diagnostics.push({file, code: 'CANONICAL_MISMATCH', message: 'Incorrect archive canonical URL'})
+      }
+      const adjacent = new Map<string, string>()
+      if (n > 1) adjacent.set('prev', href(n - 1))
+      if (n < pages) adjacent.set('next', href(n + 1))
+      for (const [tag] of html.matchAll(/<a\b[^>]*>/gi)) {
+        const url = extractAttr(tag, 'href')
+        if (!url) continue
+        links.add(url)
+        const rel = extractAttr(tag, 'rel')
+        if (rel && adjacent.get(rel) === url.split('#')[0]) adjacent.delete(rel)
+      }
+      for (const [rel, url] of adjacent) {
+        diagnostics.push({file, code: 'MISSING_PAGINATION_LINK', message: `Missing ${rel} link to "${url}"`})
+      }
+    }
+    for (const article of articles) {
+      if (!links.has(article.encodedPath)) {
+        diagnostics.push({
+          file: path.join(section ?? '', 'index.html'),
+          field: article.stem,
+          code: section ? 'MISSING_POSTS_INDEX_LINK' : 'MISSING_HOME_LINK',
+          message: `Archive does not contain link to "${article.encodedPath}"`,
+        })
+      }
+    }
+  }
+  check(model.articles)
+  const bySection = Object.groupBy(model.articles, article => article.section)
+  for (const section of model.sections) {
+    if (section.kind === 'posts') check(bySection[section.name] ?? [], section.name)
+  }
+}
+
 /**
  * Post-build verifier asserting output completeness, metadata round-trip parity,
  * asset existence, and comment embeds before publishing the artifact.
  */
-export function verifyPagesArtifact(outputDir: string, model: PublicationModel, searchFiles: IndexFile[] = []): void {
+export function verifyPagesArtifact(
+  outputDir: string,
+  model: PublicationModel,
+  searchFiles: IndexFile[] = [],
+  pageSize?: number,
+): void {
   const diagnostics: BuildDiagnostic[] = []
 
   const requiredFiles = [
@@ -132,12 +214,14 @@ export function verifyPagesArtifact(outputDir: string, model: PublicationModel, 
   const sitemapXml = fs.existsSync(sitemapPath) ? fs.readFileSync(sitemapPath, 'utf-8') : ''
   const archives = new Map<string, string>()
   const feedSections = new Set<string>()
+  if (pageSize !== undefined) verifyArchivePages(outputDir, model, pageSize, diagnostics)
   for (const section of model.sections) {
+    if (section.feed) feedSections.add(section.name)
+    if (pageSize !== undefined && section.kind === 'posts') continue
     const index = path.join(outputDir, section.name, 'index.html')
     if (!fs.existsSync(index))
       diagnostics.push({file: index, code: 'MISSING_ARTIFACT_FILE', message: 'Missing archive'})
     else archives.set(section.name, fs.readFileSync(index, 'utf8'))
-    if (section.feed) feedSections.add(section.name)
   }
 
   const allReferencedAssets = new Set<string>()
@@ -237,7 +321,11 @@ export function verifyPagesArtifact(outputDir: string, model: PublicationModel, 
     }
 
     // 3. Posts index must link to this article's slashless encodedPath
-    if ('publishedAt' in article && !archives.get(article.section)?.includes(`href="${article.encodedPath}"`)) {
+    if (
+      pageSize === undefined &&
+      'publishedAt' in article &&
+      !archives.get(article.section)?.includes(`href="${article.encodedPath}"`)
+    ) {
       diagnostics.push({
         file: article.section + '/index.html',
         field: article.stem,

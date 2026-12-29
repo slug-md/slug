@@ -1,3 +1,4 @@
+/** @jsxRuntime automatic */
 import {LinkIcon} from '@primer/octicons-react'
 import type {SocialAccountProvider} from '../build/types'
 

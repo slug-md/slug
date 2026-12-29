@@ -1,0 +1,89 @@
+.event {
+  display: flex;
+  gap: var(--base-size-12);
+  padding-block: var(--base-size-16);
+  position: relative;
+  margin-inline-start: var(--base-size-8);
+}
+
+.event::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 15px;
+  border-inline-start: var(--borderWidth-thick) solid var(--borderColor-muted);
+}
+
+.badge {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1;
+  flex: none;
+  color: var(--fgColor-muted);
+  background: var(--bgColor-muted);
+  border: var(--borderWidth-thick) solid var(--borderColor-muted);
+  border-radius: var(--borderRadius-full);
+  inline-size: 32px;
+  block-size: 32px;
+}
+
+.label {
+  padding-inline: var(--base-size-8);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-full);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-muted);
+  font-weight: var(--base-text-weight-medium);
+}
+
+.reset {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  padding: var(--base-size-4) var(--base-size-8);
+  background: var(--button-default-bgColor-rest);
+  color: var(--fgColor-default);
+  cursor: pointer;
+}
+
+.controls {
+  display: grid;
+  gap: var(--base-size-8);
+  margin-block-end: var(--base-size-24);
+  text-align: center;
+}
+
+.more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--control-medium-size);
+  padding: var(--base-size-8) var(--base-size-16);
+  font: inherit;
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-accent);
+  background: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.more:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--bgColor-muted);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.more:disabled {
+  color: var(--fgColor-muted);
+  cursor: progress;
+}
+
+@media (pointer: coarse) {
+  .more {
+    min-block-size: var(--control-large-size);
+  }
+}

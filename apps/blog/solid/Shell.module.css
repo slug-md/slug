@@ -1,0 +1,207 @@
+.bar {
+  display: flex;
+  gap: var(--base-size-8);
+  align-items: center;
+  min-inline-size: 0;
+  min-block-size: var(--base-size-48);
+  container-type: inline-size;
+}
+
+.inset {
+  padding-inline: var(--base-size-16);
+  border-block-end: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.clip {
+  min-inline-size: 0;
+  flex: 1;
+  overflow: clip;
+}
+
+.list {
+  display: flex;
+  inline-size: max-content;
+  margin: 0;
+  padding: 0;
+  gap: var(--stack-gap-condensed, var(--base-size-8));
+  list-style: none;
+}
+
+@media (scripting: none) {
+  .list {
+    inline-size: 100%;
+    flex-wrap: wrap;
+  }
+}
+
+@supports not selector(:popover-open) {
+  .list {
+    inline-size: 100%;
+    flex-wrap: wrap;
+  }
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  block-size: var(--base-size-48);
+}
+
+.item[aria-hidden] {
+  visibility: hidden;
+}
+
+.link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  padding: var(--base-size-6) var(--base-size-8);
+  block-size: var(--base-size-32);
+  border-radius: var(--borderRadius-medium);
+  border: 0;
+  font: inherit;
+  color: var(--fgColor-default);
+  text-decoration: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.link:focus-visible {
+  outline-offset: calc(-1 * var(--base-size-2));
+}
+
+.link:hover,
+.option:hover {
+  background-color: var(--bgColor-neutral-muted);
+  text-decoration: none;
+}
+
+.link[aria-current]::after,
+.link[data-current]::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: calc(-1 * var(--base-size-8));
+  block-size: var(--base-size-2);
+  border-block-end: var(--borderWidth-thick) solid var(--underlineNav-borderColor-active);
+}
+
+@media (forced-colors: active) {
+  .link[aria-current]::after,
+  .link[data-current]::after {
+    border-block-end-color: LinkText;
+  }
+}
+
+.text {
+  white-space: nowrap;
+}
+
+.text::before {
+  content: attr(data-content);
+  display: block;
+  visibility: hidden;
+  block-size: 0;
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.link[aria-current] .text,
+.option[aria-current] {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.icon {
+  display: inline-flex;
+  color: var(--fgColor-muted);
+  block-size: var(--base-size-16);
+}
+
+@container (width < 34rem) {
+  .icon {
+    display: none;
+  }
+}
+
+.counter {
+  display: inline-block;
+  border: var(--borderWidth-thin) solid var(--counter-borderColor, transparent);
+  border-radius: var(--borderRadius-full);
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-semibold);
+  line-height: var(--text-caption-lineHeight);
+  min-block-size: calc(var(--base-size-16) + 2 * var(--borderWidth-thin));
+  padding-inline: var(--base-size-6);
+  background-color: var(--bgColor-neutral-muted);
+}
+
+.more {
+  flex: none;
+  padding-inline: var(--base-size-12) var(--base-size-8);
+  border: var(--borderWidth-thin) solid transparent;
+}
+
+.arrow {
+  color: var(--fgColor-muted);
+}
+
+.menu {
+  position: fixed;
+  margin: var(--base-size-4) 0;
+  inset: auto;
+  min-inline-size: min(12rem, 90dvw);
+  max-inline-size: 90dvw;
+  max-block-size: 50dvh;
+  overflow: auto;
+  padding: var(--base-size-4);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  background: var(--overlay-bgColor);
+  box-shadow: var(--shadow-floating-medium);
+}
+
+.option {
+  display: flex;
+  gap: var(--base-size-8);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--base-size-8);
+  border-radius: var(--borderRadius-medium);
+  text-decoration: none;
+  color: var(--fgColor-default);
+}
+
+.tooltip {
+  inline-size: max-content;
+  max-inline-size: calc(100dvw - var(--base-size-48));
+  padding: var(--base-size-6) var(--base-size-8);
+  color: var(--tooltip-fgColor);
+  background-color: var(--tooltip-bgColor);
+  font-size: var(--text-body-size-small);
+  line-height: var(--text-body-lineHeight-small);
+  border: 0;
+  border-radius: var(--borderRadius-medium);
+  pointer-events: auto;
+  text-align: center;
+}
+
+.tooltip:not([popover]) {
+  display: none;
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: var(--base-size-32);
+}
+
+[data-theme-toggle]:is(:hover, :focus-visible) + .tooltip:not([popover], [hidden]),
+.tooltip:not([popover], [hidden]):hover {
+  display: block;
+}
+
+@supports (position-area: block-end) {
+  .tooltip[popover] {
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block;
+    inset: auto;
+    margin: 0;
+  }
+}

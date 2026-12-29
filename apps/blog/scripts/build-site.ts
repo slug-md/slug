@@ -14,6 +14,8 @@ const APP_ROOT = path.resolve(import.meta.dirname, '..')
 export interface BuildStaticSiteOptions extends CompilePublicationOptions {
   /** Persist a successful public build to `.slug-build/publication.json`. Draft previews always stay private. */
   persistDefaultModel?: boolean
+  /** Opt-in renderers share the same private build, verification and atomic publication. */
+  renderPages?: (model: PublicationModel, output: string) => Promise<{pageSize: number} | void>
 }
 
 export interface BuildStaticSiteResult {
@@ -122,24 +124,31 @@ export async function buildStaticSite(
       const prevModelEnv = process.env.SLUG_BUILD_MODEL
       const prevExportEnv = process.env.SLUG_STATIC_EXPORT
       try {
-        // 3. Run Vinext static export (`vite build`) cleanly with dynamic basePath
-        const viteBin = fileURLToPath(new URL('./bin/vite.js', import.meta.resolve('vite/package.json')))
-        execFileSync(process.execPath, [viteBin, 'build', '--outDir', viteOutputDir], {
-          cwd: APP_ROOT,
-          env: {
-            ...process.env,
-            SLUG_BASE_PATH: compiled.model.site.encodedBasePath,
-            SLUG_BUILD_MODEL: modelPath,
-            SLUG_STATIC_EXPORT: '1',
-          },
-          stdio: 'pipe',
-        })
+        let pageSize: number | undefined
+        if (options.renderPages) {
+          const pagination = await options.renderPages(compiled.model, viteOutputDir)
+          pageSize = pagination?.pageSize
+        } else {
+          // 3. Run Vinext static export (`vite build`) cleanly with dynamic basePath
+          const viteBin = fileURLToPath(new URL('./bin/vite.js', import.meta.resolve('vite/package.json')))
+          execFileSync(process.execPath, [viteBin, 'build', '--outDir', viteOutputDir], {
+            cwd: APP_ROOT,
+            env: {
+              ...process.env,
+              SLUG_BASE_PATH: compiled.model.site.encodedBasePath,
+              SLUG_BUILD_MODEL: modelPath,
+              SLUG_STATIC_EXPORT: '1',
+            },
+            stdio: 'pipe',
+          })
+        }
 
         // 4. Assemble, verify, and atomically swap the final Pages output directory
         process.env.SLUG_BUILD_MODEL = modelPath
         process.env.SLUG_STATIC_EXPORT = '1'
         const summary = await assemblePagesArtifact({
           ...destination,
+          pageSize,
           viteOutputDir,
           searchFiles: search.files,
           model: compiled.model,

@@ -6,11 +6,10 @@ import type {SearchMatch} from '../lib/search'
 import {NextPrimerLink} from './NextPrimerLink'
 import {usePagefind} from './usePagefind'
 import {SearchExcerpt} from './SearchExcerpt'
-import {getMessages} from '../lib/i18n'
 import type {Section} from '../build/sections'
 import {useLanguage} from './LanguageProvider'
-import {defaultFilters, filterListing, type ListingEntry, type MenuKey} from '../lib/listing-search'
-import {SearchControls, useSearchReady, type SearchMenu} from './SearchControls'
+import {defaultFilters, filterListing, type ListingEntry, menuOptions} from '../lib/listing-search'
+import {SearchControls, useSearchReady} from './SearchControls'
 import {TagFilterContext} from './TopicPill'
 import styles from './Listing.module.css'
 
@@ -21,47 +20,6 @@ interface ListingResultsProps {
   basePath?: string
   section?: string
   items: (ListingEntry & {href: string; alternateHrefs?: string[]; row: ReactNode})[]
-}
-
-function menuOptions(items: ListingEntry[], kind: ListingResultsProps['kind'], searching: boolean, lang?: string) {
-  const {filters: labels, listing} = getMessages(lang)
-  const all = {value: '', label: labels.all}
-  const byName = new Intl.Collator(lang, {sensitivity: 'base', numeric: true}).compare
-  const values = (entries: string[]) => [...new Set(entries)].sort(byName).map(value => ({value, label: value}))
-  const menus: {key: MenuKey; options: SearchMenu['options']}[] = []
-  const tags = values(items.flatMap(item => item.tags ?? []))
-  if (kind === 'projects') {
-    const types = new Set(items.flatMap(item => item.types ?? []))
-    const choices = Array.from(types, value => ({value, label: value === 'demo' ? listing.liveDemo : labels[value]}))
-    menus.push({key: 'type', options: [all, ...choices]})
-    const languages = values(items.flatMap(item => (item.language ? [item.language] : [])))
-    if (languages.length) menus.push({key: 'language', options: [all, ...languages]})
-    if (tags.length) menus.push({key: 'tag', options: [all, ...tags]})
-    const sorts = [
-      {value: '', label: labels.defaultOrder},
-      {value: 'name', label: labels.name},
-    ]
-    if (types.has('repositories')) {
-      sorts.push({value: 'updated', label: labels.updated}, {value: 'stars', label: labels.stars})
-    }
-    menus.push({key: 'sort', options: sorts})
-  } else {
-    if (tags.length) menus.push({key: 'tag', options: [all, ...tags]})
-    const years = values(items.flatMap(item => (item.year ? [item.year] : []))).reverse()
-    if (years.length > 1) menus.push({key: 'year', options: [all, ...years]})
-    menus.push({
-      key: 'sort',
-      options: [
-        ...(searching ? [{value: '', label: labels.bestMatch}] : []),
-        {value: 'newest', label: labels.newest},
-        {value: 'oldest', label: labels.oldest},
-        {value: 'updated', label: labels.updated},
-        {value: 'name', label: labels.title},
-      ],
-    })
-  }
-  const countFilters = searching ? menus.flatMap(({key}) => (key === 'tag' || key === 'year' ? [key] : [])) : undefined
-  return {menus, countFilters}
 }
 
 const Matches = createContext<Map<string, SearchMatch> | undefined>(undefined)

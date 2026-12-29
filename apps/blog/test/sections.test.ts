@@ -8,6 +8,7 @@ import {archiveGroups, countPosts} from '../src/build/article-groups'
 import {previewRoutes} from '../scripts/check'
 import {buildSearchIndex, searchDocuments} from '../src/build/search-index'
 import {treeNavigation} from '../src/lib/tree-navigation'
+import {PAGE_SIZE, pageDirectory} from '../src/lib/pagination'
 import {verifyPagesArtifact} from '../src/build/verify-artifact'
 import {BuildDiagnosticsError} from '../src/build/types'
 import type {OctokitLike} from '../src/build/github-profile'
@@ -701,6 +702,65 @@ it('supports page bundles with co-located assets, bundle links, project bundles,
 function translatedPost(fields: string, title: string, date = '2026-01-01') {
   return dated.replaceAll('2026-01-01', date).replace('published:', fields + '\npublished:') + '# ' + title
 }
+
+it('verifies the full Solid archive under a project prefix before replacing the site', async () => {
+  // The app preserves JSX for its own Vite plugins. Use the production script
+  // loader for the renderer and its build-only React icon component.
+  const {tsImport} = await import('tsx/esm/api')
+  const {renderSolid}: typeof import('../scripts/build-solid') = await tsImport('../scripts/build-solid.ts', import.meta.url)
+  const section = '湖 100%'
+  write('slug.yml', `lang: en\nsections: {"${section}": posts}`)
+  for (let n = 1; n <= PAGE_SIZE; n++) {
+    write(section + '/' + n + '.md', dated + '# Note ' + n)
+    if (n < PAGE_SIZE) write('posts/' + n + '.md', dated + '# Post ' + n)
+  }
+  write('posts/lake.md', translatedPost('translationKey: lake', 'Lake'))
+  write('posts/see.md', translatedPost('translationKey: lake\nlang: de', 'See', '2026-01-02'))
+  write(section + '/%41.md', dated.replaceAll('2026', '2024') + '# Oldest')
+  const {model} = await buildStaticSite(config(), {renderPages: renderSolid})
+  const dir = config().outputDir
+  const read = (file: string) => fs.readFileSync(path.join(dir, file), 'utf8')
+  const home = pageDirectory()
+  const notes = pageDirectory(section)
+  const encoded = '/journal/%E6%B9%96%20100%25/%2541'
+  expect(read(notes + '/2.html')).toContain('href="' + encoded + '"')
+  expect(read(home + '/3.html')).toContain('href="' + encoded + '"')
+  // In Posts the two translations share the final row. Home counts both events.
+  expect(read('posts/index.html').match(/data-post-row="/g)).toHaveLength(PAGE_SIZE)
+  expect(fs.existsSync(path.join(dir, pageDirectory('posts')))).toBe(false)
+
+  const verify = () => verifyPagesArtifact(dir, model, [], PAGE_SIZE)
+  function corrupt(file: string, change: (html: string) => string, expected: string) {
+    const original = read(file)
+    fs.writeFileSync(path.join(dir, file), change(original))
+    expect(verify).toThrow(expected)
+    fs.writeFileSync(path.join(dir, file), original)
+  }
+  for (const file of [home + '/3.txt', home + '/2024.json', notes + '/all.json']) {
+    corrupt(file, () => '', 'MISSING_ARTIFACT_FILE')
+  }
+  corrupt(home + '/3.html', html => html.replace(encoded, '/wrong'), 'MISSING_HOME_LINK')
+  corrupt(notes + '/2.html', html => html.replace(encoded, '/wrong'), 'MISSING_POSTS_INDEX_LINK')
+  corrupt(notes + '/2.html', html => html.replace('rel="canonical"', ''), 'CANONICAL_MISMATCH')
+  corrupt(home + '/2.html', html => html.replace('rel="prev"', ''), 'MISSING_PAGINATION_LINK')
+  corrupt(home + '/2.html', html => html.replace('rel="next"', ''), 'MISSING_PAGINATION_LINK')
+  verify()
+
+  const previous = read('index.html')
+  await expect(
+    buildStaticSite(config(), {
+      renderPages: async (publication, output) => {
+        const result = await renderSolid(publication, output)
+        fs.unlinkSync(path.join(output, 'client/journal', home, '3.html'))
+        return result
+      },
+    }),
+  ).rejects.toThrow('MISSING_ARTIFACT_FILE')
+  expect(read('index.html')).toBe(previous)
+  write('posts/alias.md', dated.replace('published:', 'aliases: [/__slug_pages/home/2]\npublished:') + '# Alias')
+  await expect(buildStaticSite(config(), {renderPages: renderSolid})).rejects.toThrow('reserved pagination directory')
+  expect(read('index.html')).toBe(previous)
+}, 120000)
 
 it('links translated articles using published routes, with the configured language first', async () => {
   write('slug.yml', 'lang: zh-CN\npages: [walk.md]\nnav: [/, /posts]')

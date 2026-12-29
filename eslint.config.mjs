@@ -22,9 +22,9 @@ export default defineConfig([
   ]),
   js.configs.recommended,
   ...tseslint.configs.recommended,
-  {...reactHooks.configs.flat.recommended, ignores: ['apps/comments/**']},
+  {...reactHooks.configs.flat.recommended, ignores: ['apps/comments/**', 'apps/blog/solid/**']},
   jsxA11y.flatConfigs.recommended,
-  {...nextPlugin.configs['core-web-vitals'], ignores: ['apps/comments/**']},
+  {...nextPlugin.configs['core-web-vitals'], ignores: ['apps/comments/**', 'apps/blog/solid/**']},
   {
     name: 'workspace/env-and-next',
     languageOptions: {
@@ -41,7 +41,7 @@ export default defineConfig([
   },
   {
     name: 'primer-react/recommended',
-    ignores: ['apps/comments/**'],
+    ignores: ['apps/comments/**', 'apps/blog/solid/**'],
     files: ['**/*.{js,jsx,mjs,ts,tsx}'],
     plugins: {
       'primer-react': primerReact,

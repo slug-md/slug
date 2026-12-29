@@ -17,7 +17,7 @@
     "lint:oxlint": "oxlint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "pnpm --filter @slug/contract exec tsc --noEmit && pnpm --filter blog exec tsc --noEmit && pnpm --filter comments typecheck",
+    "typecheck": "pnpm --filter @slug/contract exec tsc --noEmit && pnpm --filter blog exec tsc --noEmit && pnpm --filter blog typecheck:solid && pnpm --filter comments typecheck",
     "test": "vitest run",
     "test:e2e": "playwright install --no-remove && playwright test && playwright test -c apps/comments/playwright.config.ts",
     "verify": "pnpm typecheck && pnpm lint && pnpm test",

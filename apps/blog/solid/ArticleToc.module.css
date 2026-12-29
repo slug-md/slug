@@ -1,0 +1,21 @@
+.list {
+  list-style: none;
+  margin: 0;
+  padding: var(--base-size-8);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--base-size-32);
+  padding: var(--base-size-6) var(--base-size-8);
+  border-radius: var(--borderRadius-medium);
+  color: var(--fgColor-default);
+  overflow-wrap: anywhere;
+  line-height: var(--text-body-lineHeight-medium);
+}
+
+.item:hover {
+  background-color: var(--bgColor-muted);
+  text-decoration: none;
+}

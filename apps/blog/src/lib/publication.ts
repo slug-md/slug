@@ -89,8 +89,7 @@ export function getPublication(): PublicationModel {
   return rebased
 }
 
-function buildRoutes(model: PublicationModel) {
-  const exporting = process.env.SLUG_STATIC_EXPORT === '1'
+export function buildRoutes(model: PublicationModel, exporting = process.env.SLUG_STATIC_EXPORT === '1') {
   const folder = (name: string) => (exporting && name ? exportSection(name) : name)
   const indexes = new Map(model.pages.filter(page => page.sectionIndex).map(page => [page.section, page]))
   return [

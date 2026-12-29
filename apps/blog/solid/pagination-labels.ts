@@ -1,0 +1,98 @@
+import type {InterfaceLanguage} from '@slug/contract'
+
+const labels = {
+  en: [
+    'Pagination',
+    'Previous',
+    'Next',
+    'Page #',
+    'Archive unavailable.',
+    'Show more activity',
+    'Loading…',
+    'Showing # of % events.',
+  ],
+  'zh-Hans': [
+    '分页',
+    '上一页',
+    '下一页',
+    '第 # 页',
+    '暂时无法加载归档。',
+    '显示更多动态',
+    '正在加载…',
+    '已显示 # 条动态，共 % 条。',
+  ],
+  'zh-Hant': [
+    '分頁',
+    '上一頁',
+    '下一頁',
+    '第 # 頁',
+    '暫時無法載入彙整。',
+    '顯示更多動態',
+    '載入中…',
+    '已顯示 # 則動態，共 % 則。',
+  ],
+  ja: [
+    'ページ移動',
+    '前へ',
+    '次へ',
+    '# ページ目',
+    'アーカイブを読み込めません。',
+    'さらにアクティビティを表示',
+    '読み込み中…',
+    '全 % 件中 # 件を表示中。',
+  ],
+  ko: [
+    '페이지 이동',
+    '이전',
+    '다음',
+    '#페이지',
+    '보관함을 불러올 수 없습니다.',
+    '활동 더 보기',
+    '불러오는 중…',
+    '전체 %개 중 #개 표시 중.',
+  ],
+  fr: [
+    'Pagination',
+    'Précédente',
+    'Suivante',
+    'Page #',
+    'Archives indisponibles.',
+    'Afficher plus d’activité',
+    'Chargement…',
+    'Activités affichées\xa0: # sur %.',
+  ],
+  de: [
+    'Seitennavigation',
+    'Zurück',
+    'Weiter',
+    'Seite #',
+    'Archiv nicht verfügbar.',
+    'Weitere Aktivitäten anzeigen',
+    'Wird geladen…',
+    '# von % Aktivitäten angezeigt.',
+  ],
+  es: [
+    'Paginación',
+    'Anterior',
+    'Siguiente',
+    'Página #',
+    'Archivo no disponible.',
+    'Mostrar más actividad',
+    'Cargando…',
+    'Se muestran # de % actividades.',
+  ],
+} satisfies Record<InterfaceLanguage, string[]>
+
+export function paginationLabels(locale: InterfaceLanguage) {
+  const [label, prev, next, pattern, error, more, loading, progress] = labels[locale]
+  return {
+    label,
+    prev,
+    next,
+    error,
+    more,
+    loading,
+    page: (n: number) => pattern.replace('#', String(n)),
+    progress: (count: number, total: number) => progress.replace('#', String(count)).replace('%', String(total)),
+  }
+}

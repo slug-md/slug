@@ -257,7 +257,36 @@ graph TD
   )
 }
 
+function seedPaginationContent(root: string) {
+  const posts = path.join(root, 'posts')
+  fs.mkdirSync(posts, {recursive: true})
+  // Two years longer than a page, with a translation on the opposite end
+  // of the timeline from its original. Only the chronological archive splits them.
+  for (let i = 1; i <= 54; i++) {
+    const older = i > 28
+    const date = (older ? '2023-01-' : '2025-01-') + String((older ? 55 : 29) - i).padStart(2, '0')
+    fs.writeFileSync(
+      path.join(posts, `entry-${i}.md`),
+      `---
+published: ${date}
+modified: ${date}
+tags: [${older ? 'Valley' : 'Forest'}]
+description: Journal entry
+${i === 54 ? 'translationKey: oldest\n' : ''}---
+# Entry ${i}
+
+A walk through the meadow${i === 53 ? ' near the limestone cliffs' : ''}.
+`,
+    )
+  }
+  fs.writeFileSync(
+    path.join(posts, '%41.md'),
+    '---\npublished: 2026-01-01\nmodified: 2026-01-01\ntranslationKey: oldest\nlang: zh-CN\n---\n# 散步\n',
+  )
+}
+
 export default async function globalSetup() {
+  const renderPages = process.env.SLUG_TEST_RENDERER === 'solid' ? (await import('../scripts/build-solid')).renderSolid : undefined
   seedFixtureContent()
   await buildStaticSite(
     {
@@ -271,7 +300,7 @@ export default async function globalSetup() {
       timezone: 'Asia/Shanghai',
       comments: false,
     },
-    {rawProfileFixture: buildFixtureProfile()},
+    {rawProfileFixture: buildFixtureProfile(), renderPages},
   )
 
   // Copy avatar asset so profile image loads locally with 200 OK
@@ -405,7 +434,7 @@ Selected work.`,
       comments: true,
       commentsOrigin: 'https://comments.example.org',
     },
-    {rawProfileFixture: buildFixtureProfile()},
+    {rawProfileFixture: buildFixtureProfile(), renderPages},
   )
   const docsOutput = path.join(mixed, 'docs-site')
   await buildStaticSite({
@@ -414,7 +443,25 @@ Selected work.`,
     baseUrl: 'https://octo.github.io',
     lang: 'zh-CN',
     owner: 'octo', repo: 'octo.github.io', sha: 'HEAD', timezone: 'UTC',
-  }, {rawProfileFixture: buildFixtureProfile()})
+  }, {rawProfileFixture: buildFixtureProfile(), renderPages})
+  if (renderPages) {
+    // Mount the separate paginated publication under the root site's server.
+    const contentDir = path.join(mixed, 'paginated')
+    seedPaginationContent(contentDir)
+    await buildStaticSite(
+      {
+        contentDir,
+        outputDir: path.join(docsOutput, 'journal'),
+        baseUrl: 'https://octo.github.io/journal',
+        owner: 'octo',
+        repo: 'journal',
+        sha: 'HEAD',
+        timezone: 'UTC',
+        comments: false,
+      },
+      {rawProfileFixture: {user: {login: 'octo', avatarUrl: ''}, repositories: []}, renderPages},
+    )
+  }
   const docs = await startPagesLikeServer({rootDir: docsOutput, basePath: '', port: ports.docsTest})
   const sections = await startPagesLikeServer({rootDir: outputDir, basePath: '/journal', port: ports.sectionsTest})
 

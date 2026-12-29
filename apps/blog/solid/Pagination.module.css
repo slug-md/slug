@@ -1,0 +1,81 @@
+.pages {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--base-size-4);
+  margin-block: var(--base-size-24);
+  font-size: var(--text-body-size-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.numbers {
+  display: none;
+  align-items: center;
+  gap: inherit;
+}
+
+/* The profile sidebar can leave a narrow column even on a tablet. */
+@container (width >= 38rem) {
+  .numbers {
+    display: flex;
+  }
+}
+
+.pages .link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--base-size-4);
+  min-block-size: var(--control-medium-size);
+  min-inline-size: var(--control-medium-size);
+  padding: var(--base-size-6);
+  border-radius: var(--borderRadius-medium);
+  border: 0;
+  background: transparent;
+  color: var(--fgColor-default);
+  font: inherit;
+  white-space: nowrap;
+}
+
+.pages > .link {
+  color: var(--fgColor-accent);
+}
+
+.pages .link:disabled {
+  color: var(--fgColor-disabled);
+}
+
+.pages .link[aria-current] {
+  color: var(--fgColor-onEmphasis);
+  background: var(--bgColor-accent-emphasis);
+}
+
+.pages .link:is(:any-link, :enabled):hover {
+  cursor: pointer;
+  background: var(--control-transparent-bgColor-hover);
+  text-decoration: none;
+}
+
+.gap {
+  color: var(--fgColor-muted);
+  min-inline-size: var(--control-medium-size);
+  text-align: center;
+}
+
+@media (forced-colors: active) {
+  .pages .link[aria-current] {
+    outline: var(--borderWidth-thick) solid CanvasText;
+  }
+}
+
+@media (pointer: coarse) {
+  .pages .link {
+    min-block-size: var(--control-large-size);
+    min-inline-size: var(--control-large-size);
+  }
+}
+
+.heading {
+  scroll-margin-block-start: 5rem;
+}

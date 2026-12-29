@@ -1,3 +1,4 @@
+import {getMessages} from './i18n'
 import type {ProjectEntry} from '../build/projects'
 import type {ArticleSummary} from '../build/types'
 import {normalizeSearch} from './search'
@@ -110,4 +111,53 @@ function sortListing<T extends ListingEntry>(results: T[], sort: string, lang?: 
     default:
       return results
   }
+}
+
+export function menuOptions(
+  items: ListingEntry[],
+  kind: 'posts' | 'projects',
+  searching: boolean,
+  lang?: string,
+  facets?: {tag: [string, number][]; year: [string, number][]},
+) {
+  const {filters: labels, listing} = getMessages(lang)
+  const all = {value: '', label: labels.all}
+  const byName = new Intl.Collator(lang, {sensitivity: 'base', numeric: true}).compare
+  const values = (entries: string[]) => [...new Set(entries)].sort(byName).map(value => ({value, label: value}))
+  const menus: {key: MenuKey; options: {label: string; value: string}[]}[] = []
+  const tags = values(facets?.tag.map(([tag]) => tag) ?? items.flatMap(item => item.tags ?? []))
+  if (kind === 'projects') {
+    const types = new Set(items.flatMap(item => item.types ?? []))
+    const choices = Array.from(types, value => ({value, label: value === 'demo' ? listing.liveDemo : labels[value]}))
+    menus.push({key: 'type', options: [all, ...choices]})
+    const languages = values(items.flatMap(item => (item.language ? [item.language] : [])))
+    if (languages.length) menus.push({key: 'language', options: [all, ...languages]})
+    if (tags.length) menus.push({key: 'tag', options: [all, ...tags]})
+    const sorts = [
+      {value: '', label: labels.defaultOrder},
+      {value: 'name', label: labels.name},
+    ]
+    if (types.has('repositories')) {
+      sorts.push({value: 'updated', label: labels.updated}, {value: 'stars', label: labels.stars})
+    }
+    menus.push({key: 'sort', options: sorts})
+  } else {
+    if (tags.length) menus.push({key: 'tag', options: [all, ...tags]})
+    const years = values(
+      facets?.year.map(([year]) => year) ?? items.flatMap(item => (item.year ? [item.year] : [])),
+    ).reverse()
+    if (years.length > 1) menus.push({key: 'year', options: [all, ...years]})
+    menus.push({
+      key: 'sort',
+      options: [
+        ...(searching ? [{value: '', label: labels.bestMatch}] : []),
+        {value: 'newest', label: labels.newest},
+        {value: 'oldest', label: labels.oldest},
+        {value: 'updated', label: labels.updated},
+        {value: 'name', label: labels.title},
+      ],
+    })
+  }
+  const countFilters = searching ? menus.flatMap(({key}) => (key === 'tag' || key === 'year' ? [key] : [])) : undefined
+  return {menus, countFilters}
 }

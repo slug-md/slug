@@ -2,6 +2,7 @@ import {copyPublicationAssets} from './copy-assets'
 import type {IndexFile} from 'pagefind'
 import {writeSearchFiles} from '../src/build/search-index'
 import {documentRoute, exportSlug, exportSection} from '../src/lib/export-slug'
+import {PAGINATION_PREFIX} from '../src/lib/pagination'
 import fs from 'node:fs'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -16,6 +17,7 @@ const DRAFT_MARKER = '.slug-draft-preview'
 
 export interface AssemblePagesInput {
   draftPreview?: boolean
+  pageSize?: number
   appRoot: string
   viteOutputDir?: string
   contentDir: string
@@ -229,6 +231,10 @@ export async function assemblePagesArtifact(input: AssemblePagesInput): Promise<
         if (!resolved.ok) {
           throw new Error(resolved.message)
         }
+        const root = resolved.value.outputRelPath.split('/')[0].toLowerCase()
+        if (input.pageSize && (root === PAGINATION_PREFIX || root === PAGINATION_PREFIX + '.html')) {
+          throw new Error(`Alias "${aliasPath}" conflicts with the reserved pagination directory`)
+        }
         const aliasDest = path.join(stagingDir, ...resolved.value.outputRelPath.split('/'))
         fs.mkdirSync(path.dirname(aliasDest), {recursive: true})
         const redirectHtml = renderAliasRedirectHtml({
@@ -250,7 +256,7 @@ export async function assemblePagesArtifact(input: AssemblePagesInput): Promise<
 
     // 9. Verify the complete staged artifact BEFORE replacing outputDir.
     writeSearchFiles(input.searchFiles, stagingDir)
-    verifyPagesArtifact(stagingDir, input.model, input.searchFiles)
+    verifyPagesArtifact(stagingDir, input.model, input.searchFiles, input.pageSize)
 
     // 10. Atomically swap stagingDir into outputDir.
     assertSafeOutputDirectory(input)
