@@ -136,6 +136,7 @@ export async function collectArticles(env: Env) {
     }
     keys.push(key)
   }
+  if (!keys.length) return
   await env.ARTICLES.delete(keys)
   await env.DB.prepare('DELETE FROM article_cleanup WHERE object_key IN (SELECT value FROM json_each(?))')
     .bind(JSON.stringify(keys))

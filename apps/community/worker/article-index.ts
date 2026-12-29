@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import type {D1Database, D1PreparedStatement} from '@cloudflare/workers-types'
 import type {CommunityManifest} from '@slug/contract'
 import {HttpError} from '../src/model'
-import {continuationCopies, firstCopies, type BodyRef} from './publication'
+import {firstCopies, type BodyRef} from './publication'
 
 interface Indexed {
   id: string
@@ -97,6 +97,7 @@ export async function pendingArticles(
   db: D1Database,
   repoId: number,
   nextPublication: number | null,
+  limit: number,
 ): Promise<Changes> {
   const {results} = await db
     .prepare(
@@ -105,7 +106,7 @@ export async function pendingArticles(
     WHERE source_repo_id=? AND body_key IS NULL AND body_hash IS NOT NULL ORDER BY rowid LIMIT ?
   `,
     )
-    .bind(repoId, continuationCopies + 1)
+    .bind(repoId, limit + 1)
     .all<BodyRef>()
   return {upserts: [], removals: [], pending: results, nextPublication}
 }

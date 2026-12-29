@@ -6,9 +6,11 @@
   "workers_dev": false,
   "preview_urls": false,
   "assets": {"binding": "ASSETS", "run_worker_first": true},
+  // Set DEPLOYMENT_ORIGIN to your exact HTTPS Community origin to accept
+  // optional GitHub Pages deployment hints. Omit it to keep polling only.
   "vars": {"COMMENTS_ORIGIN": "https://comments.slug.md"},
   "services": [{"binding": "COMMENTS", "service": "slug-comments"}],
-  "triggers": {"crons": ["*/15 * * * *"]},
+  "triggers": {"crons": ["* * * * *"]},
   "r2_buckets": [{"binding": "ARTICLES", "bucket_name": "slug-community-articles"}],
   "d1_databases": [
     {

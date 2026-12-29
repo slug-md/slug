@@ -352,6 +352,133 @@ it('refreshes due blogs only and removes their index after the published opt-in 
   expect(await articles()).toEqual([])
 })
 
+const schedule = () =>
+  env.DB.prepare('SELECT next_check, lease_until, failures FROM blog_sources WHERE repo_id=?').bind(repoId).first()
+
+async function pauseScheduledPull() {
+  await due()
+  const started = Promise.withResolvers<void>()
+  const pending = Promise.withResolvers<Response>()
+  pages.mockImplementationOnce(() => {
+    started.resolve()
+    return pending.promise
+  })
+  const finished = refreshDue(env)
+  await started.promise
+  return {pending, finished}
+}
+
+it('skips a leased source until expiry and ignores the original worker when it finally finishes', async () => {
+  await connect()
+  verify.mockClear()
+  const now = Date.now()
+  const expires = now + 5 * 60_000
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  const {pending, finished} = await pauseScheduledPull()
+  try {
+    expect(await schedule()).toMatchObject({lease_until: expires})
+    clock.mockReturnValue(expires - 1)
+    await refreshDue(env)
+    expect(verify).toHaveBeenCalledTimes(1)
+    clock.mockReturnValue(expires)
+    publish([{...first, entry: {...first.entry, title: 'Recovered'}}])
+    await refreshDue(env)
+    expect(verify).toHaveBeenCalledTimes(2)
+  } finally {
+    clock.mockRestore()
+    pending.resolve(Response.json({...manifest, articles: [{...first.entry, title: 'Stale'}]}))
+    await finished
+  }
+  expect(await articles()).toMatchObject([{title: 'Recovered'}])
+  expect(await schedule()).toEqual({lease_until: 0, failures: 0, next_check: expires + 3_600_000})
+})
+
+it.each(['sync', 'disconnect'])('a manual %s supersedes an in-flight scheduled pull', async action => {
+  await connect()
+  const {pending, finished} = await pauseScheduledPull()
+  await manageBlogs(env, origin, viewer, {action, repoId})
+  const winner = await schedule()
+  if (action === 'sync') expect(winner).toMatchObject({lease_until: 0, failures: 0})
+  else expect(winner).toBeNull()
+  // A stale withdrawal cannot delete a newer sync, and a stale index cannot revive a disconnected blog.
+  pending.resolve(
+    action === 'sync' ? new Response(null, {status: 410}) : Response.json({...manifest, articles: [first.entry]}),
+  )
+  await finished
+  expect(await schedule()).toEqual(winner)
+  expect(await articles()).toHaveLength(action === 'sync' ? 2 : 0)
+})
+
+it('releases failed leases, doubles the retry delay up to an hour and resets after recovery', async () => {
+  await connect()
+  await due()
+  const before = await articles()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-04-17T10:00:00Z'))
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    let attempts = 0
+    verify.mockClear()
+    for (const minutes of [1, 2, 4, 8, 16, 32, 60, 60]) {
+      verify.mockResolvedValueOnce(new Response(null, {status: 503}))
+      await refreshDue(env)
+      attempts++
+      const retry = Date.now() + minutes * 60_000
+      expect(await schedule()).toEqual({lease_until: 0, failures: Math.min(attempts, 6), next_check: retry})
+      clock.mockReturnValue(retry - 1)
+      await refreshDue(env)
+      expect(verify).toHaveBeenCalledTimes(attempts)
+      clock.mockReturnValue(retry)
+    }
+    expect(await articles()).toEqual(before)
+    await refreshDue(env)
+    expect(await schedule()).toEqual({lease_until: 0, failures: 0, next_check: Date.now() + 3_600_000})
+  } finally {
+    clock.mockRestore()
+    log.mockRestore()
+  }
+})
+
+it('leases only the two active pulls and serves the oldest eight sources before the remaining backlog', async () => {
+  const sites = Array.from({length: 10}, (_, i) => ({
+    ...site,
+    repoId: i + 1,
+    repo: 'journal-' + i,
+    baseUrl: baseUrl + '/' + i,
+  }))
+  const lookup = (request: Request) => sites.find(item => item.repo === new URL(request.url).searchParams.get('repo'))!
+  verify.mockImplementation(async request => Response.json(lookup(request)))
+  pages.mockImplementation(async request => {
+    const {repo, baseUrl} = sites.find(item => request.url === item.baseUrl + '/community.json')!
+    return Response.json({...manifest, repo, baseUrl, articles: []})
+  })
+  for (const {repo} of sites) await manageBlogs(env, origin, viewer, {action: 'connect', repo})
+  // The highest IDs have waited the longest.
+  await env.DB.prepare('UPDATE blog_sources SET next_check=100-repo_id').run()
+  verify.mockClear()
+  const started = Promise.withResolvers<void>()
+  const pending = Promise.withResolvers<void>()
+  verify.mockImplementation(async request => {
+    if (verify.mock.calls.length === 2) started.resolve()
+    await pending.promise
+    return Response.json(lookup(request))
+  })
+  const tick = refreshDue(env)
+  await started.promise
+  try {
+    expect(
+      await env.DB.prepare('SELECT count(*) AS active FROM blog_sources WHERE lease_until>0').first('active'),
+    ).toBe(2)
+  } finally {
+    pending.resolve()
+    await tick
+  }
+  const pulled = () => verify.mock.calls.map(([request]) => lookup(request).repoId).sort((a, b) => a - b)
+  expect(pulled()).toEqual([3, 4, 5, 6, 7, 8, 9, 10])
+  verify.mockClear()
+  await refreshDue(env)
+  expect(pulled()).toEqual([1, 2])
+})
+
 it.each(['sync', 'disconnect'])('rejects an older in-flight refresh after a newer %s', async action => {
   await connect()
   const started = Promise.withResolvers<void>()
@@ -782,3 +909,33 @@ it('limits aggregate body bytes and resumes even when fewer than eight bodies fi
   expect(await storedKeys()).toHaveLength(6)
   expect(await env.DB.prepare('SELECT * FROM article_cleanup').first()).toBeNull()
 })
+
+it('backs off to small copies after a failed large batch and reclaims every abandoned object', async () => {
+  const posts = Array.from({length: 270}, (_, i) => standalone('queue-' + i, article.publishedAt))
+  publish(posts)
+  await connect()
+  const serving = pages.getMockImplementation()!
+  pages.mockImplementation(request =>
+    request.url === posts[269].url ? Promise.resolve(new Response(null, {status: 503})) : serving(request),
+  )
+  const count = () => env.DB.prepare('SELECT count(body_key) AS ready FROM blog_articles').first('ready')
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await refreshDue(env)
+  } finally {
+    log.mockRestore()
+  }
+  expect(await count()).toBe(8)
+  expect(await schedule()).toMatchObject({failures: 1, lease_until: 0})
+  expect(await storedKeys()).toHaveLength(269)
+  await env.DB.prepare('UPDATE article_cleanup SET delete_after=0').run()
+  await due()
+  await refreshDue(env)
+  expect(await count()).toBe(136)
+  expect(await schedule()).toMatchObject({failures: 0, lease_until: 0})
+  publish(posts)
+  await refreshDue(env)
+  expect(await count()).toBe(270)
+  expect(await storedKeys()).toHaveLength(270)
+  expect(await env.DB.prepare('SELECT * FROM article_cleanup').first()).toBeNull()
+}, 20_000)

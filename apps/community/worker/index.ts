@@ -10,6 +10,7 @@ import {bookmarkDetails, changeBookmarks, getLibrary} from './bookmarks'
 import {githubAvatarUrl, saveProfile, syncGithubProfile} from './profiles'
 import {syndication} from './syndication'
 import {listBlogs, manageBlogs, refreshDue} from './blogs'
+import {notifyDeployment} from './deployments'
 
 type Service = {fetch(request: Request): Promise<Response>}
 export interface Env {
@@ -17,6 +18,7 @@ export interface Env {
   ASSETS: Service
   ARTICLES?: R2Bucket
   COMMENTS_ORIGIN?: string
+  DEPLOYMENT_ORIGIN?: string
   COMMENTS: Service
   /** Local fixtures supply published Pages responses without using the network. */
   PAGES?: Service
@@ -94,6 +96,13 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
       return await env.COMMENTS.fetch(new Request(request, {redirect: 'manual'}))
 
     if (path.startsWith('/auth/')) return new Response(null, {status: 404})
+
+    // GitHub Actions has its own credentials. All browser writes below
+    // still require a same-origin request and a first-party session.
+    if (path === '/api/deployments') {
+      await notifyDeployment(request, env)
+      return json({accepted: true}, 202)
+    }
 
     const api = path.startsWith('/api/')
     const write = api && request.method === 'POST'

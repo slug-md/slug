@@ -37,6 +37,7 @@ interface Source {
   community_origin: string
   revision: string
   manifest_hash: string
+  failures: number
 }
 
 interface Repository {
@@ -123,7 +124,7 @@ async function readManifest(env: Env, site: Repository, bytes: Uint8Array): Prom
   }
 }
 
-async function publish(env: Env, origin: string, site: Repository, previous?: Source) {
+async function publish(env: Env, origin: string, site: Repository, previous?: Source, limit = continuationCopies) {
   const {DB: db} = env
   const {repoId, ownerId, owner, repo, baseUrl} = site
   const bytes = await publicationFile(env, baseUrl, COMMUNITY_MANIFEST, MANIFEST_MAX_BYTES)
@@ -140,15 +141,9 @@ async function publish(env: Env, origin: string, site: Repository, previous?: So
     previous.base_url === baseUrl &&
     (previous.next_publication === null || previous.next_publication > now)
   const changes = unchanged
-    ? await pendingArticles(db, repoId, previous.next_publication)
+    ? await pendingArticles(db, repoId, previous.next_publication, limit)
     : await diffArticles(db, site, await readManifest(env, site, bytes), now, !!previous)
-  const copies = await stageArticles(
-    env,
-    repoId,
-    baseUrl,
-    changes.pending,
-    unchanged ? continuationCopies : firstCopies,
-  )
+  const copies = await stageArticles(env, repoId, baseUrl, changes.pending, unchanged ? limit : firstCopies)
   const {nextPublication} = changes
   const nextCheck = changes.pending.length > copies.keys.size ? now : Math.min(now + hour, nextPublication ?? Infinity)
   // Advance the source revision on every successful check, including no-ops.
@@ -157,7 +152,8 @@ async function publish(env: Env, origin: string, site: Repository, previous?: So
   const claim = previous
     ? db
         .prepare(
-          `UPDATE blog_sources SET base_url=?, author_login=?, repo=?, revision=?, manifest_hash=?, synced_at=?, next_check=?, next_publication=?
+          `UPDATE blog_sources SET base_url=?, author_login=?, repo=?, revision=?, manifest_hash=?, synced_at=?, next_check=?, next_publication=?,
+          lease_until=0, failures=0
         WHERE repo_id=? AND revision=?`,
         )
         .bind(baseUrl, owner, repo, revision, hash, now, nextCheck, nextPublication, repoId, previous.revision)
@@ -187,10 +183,10 @@ async function disconnect(db: D1Database, source: Source) {
   if (!result.meta.changes) throw stale()
 }
 
-async function refresh(env: Env, source: Source) {
+async function refresh(env: Env, source: Source, limit = continuationCopies) {
   const {community_origin: origin, author_id: id, author_login: login, repo} = source
   const site = await verify(env, origin, {id, login}, repo)
-  if (!site || site.repoId !== source.repo_id || !(await publish(env, origin, site, source))) {
+  if (!site || site.repoId !== source.repo_id || !(await publish(env, origin, site, source, limit))) {
     await disconnect(env.DB, source)
     return 'Blog disconnected because the repository or its public opt-in is no longer available.'
   }
@@ -223,9 +219,46 @@ export async function manageBlogs(env: Env, origin: string, viewer: Viewer, data
   return 'Blog disconnected.'
 }
 
-// Bound work per invocation and move transient failures to the back of the queue.
-// Keep the last complete index on timeouts, rate limits and malformed responses.
+const minute = 60_000
+
+async function refreshScheduled(env: Env, source: Source, limit: number) {
+  const now = Date.now()
+  const revision = crypto.randomUUID()
+  // Claim only when a slot is free. The revision also fences a late completion
+  // after lease expiry, a manual sync, a deployment hint or a disconnect.
+  const claim = await env.DB.prepare(
+    `
+    UPDATE blog_sources SET revision=?, lease_until=?
+    WHERE repo_id=? AND revision=? AND next_check<=? AND lease_until<=?
+  `,
+  )
+    .bind(revision, now + 5 * minute, source.repo_id, source.revision, now, now)
+    .run()
+  if (!claim.meta.changes) return
+
+  try {
+    // After a failed batch, try a smaller group before scaling back up.
+    // One missing body should not cause repeated thousand-file uploads.
+    await refresh(env, {...source, revision}, source.failures ? Math.min(continuationCopies, limit) : limit)
+  } catch (error) {
+    const status = error instanceof HttpError ? error.status : 503
+    if (status !== 409) console.error('Blog refresh failed', source.repo_id, status)
+    const delay = Math.min(hour, minute * 2 ** source.failures)
+    await env.DB.prepare(
+      `
+      UPDATE blog_sources SET next_check=?, failures=min(failures+1,6), lease_until=0
+      WHERE repo_id=? AND revision=?
+    `,
+    )
+      .bind(Date.now() + delay, source.repo_id, revision)
+      .run()
+  }
+}
+
+// A minute tick does not imply a minute poll. Completed blogs keep their
+// hourly cadence. New deployments and unfinished imports use the same queue.
 export async function refreshDue(env: Env) {
+  const deadline = Date.now() + 45_000
   try {
     await collectArticles(env)
   } catch {
@@ -233,17 +266,24 @@ export async function refreshDue(env: Env) {
     console.error('Could not reclaim withdrawn articles.')
   }
   const now = Date.now()
-  const {results} = await env.DB.prepare('SELECT * FROM blog_sources WHERE next_check <= ? ORDER BY next_check LIMIT 8')
-    .bind(now)
+  const {results} = await env.DB.prepare(
+    `
+    SELECT * FROM blog_sources WHERE next_check<=? AND lease_until<=?
+    ORDER BY next_check, repo_id LIMIT 8
+  `,
+  )
+    .bind(now, now)
     .all<Source>()
-  for (const source of results) {
-    try {
-      await refresh(env, source)
-    } catch (error) {
-      console.error('Blog refresh failed', source.repo_id, error instanceof HttpError ? error.status : 503)
-      await env.DB.prepare('UPDATE blog_sources SET next_check = ? WHERE repo_id = ? AND revision = ?')
-        .bind(now + hour, source.repo_id, source.revision)
-        .run()
+  if (!results.length) return
+  // Two sources with three concurrent copies each fit six outgoing
+  // connections. 2,048 copies cost at most 4,096 Pages/R2 subrequests.
+  const limit = Math.min(1024, Math.floor(2048 / results.length))
+  async function drain() {
+    while (Date.now() < deadline) {
+      const source = results.shift()
+      if (!source) break
+      await refreshScheduled(env, source, limit)
     }
   }
+  await Promise.all([drain(), drain()])
 }

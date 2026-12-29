@@ -1,4 +1,4 @@
-// From the workspace root: pnpm exec tsx apps/community/scripts/bench-sync.ts [--background] [--v2] 100 1000 10000
+// From the workspace root: pnpm exec tsx apps/community/scripts/bench-sync.ts [--background | --notify] [--v2] 100 1000 10000
 // Emits NDJSON per pass. Fixture generation, migrations and progress probes are outside the timer.
 import assert from 'node:assert/strict'
 import {createHash, generateKeyPairSync} from 'node:crypto'
@@ -9,6 +9,8 @@ import * as contract from '@slug/contract'
 import comments from '../../comments/worker'
 import {resetAppCache} from '../../comments/worker/github'
 import {migrate} from '../test/database'
+import {deploymentIssuer} from '../test/deployment-issuer'
+import {notifyDeployment} from '../worker/deployments'
 import type {Env} from '../worker'
 import {manageBlogs, refreshDue} from '../worker/blogs'
 
@@ -19,8 +21,9 @@ const repo = 'journal'
 const repoId = 37
 const baseUrl = 'https://writer.github.io/journal'
 
-// Also runs unchanged when copied to the pre-sharding checkout.
-const background = process.argv.includes('--background')
+// --notify uses a signed Pages notification for the edit instead of an hourly poll.
+const issuer = process.argv.includes('--notify') ? deploymentIssuer(origin) : null
+const background = !!issuer || process.argv.includes('--background')
 const usePublication = process.argv.includes('--v2')
 const serializePublication = Reflect.get(contract, 'serializeCommunityPublication')
 if (usePublication) assert(typeof serializePublication === 'function', 'This checkout only supports v1')
@@ -33,6 +36,10 @@ function metrics() {
   return {
     ms: 0,
     ticks: 0,
+    notifications: 0,
+    notificationMs: 0,
+    notificationWrites: 0,
+    keyReads: 0,
     writes: 0,
     verifications: 0,
     installation: 0,
@@ -144,6 +151,12 @@ async function measure(n: number) {
     globalThis.fetch = async (url, init) => {
       const request = new Request(url, init)
       const target = new URL(request.url)
+      if (issuer && target.href === issuer.url) {
+        assert.equal(request.method, 'GET')
+        assert(!request.headers.has('authorization'))
+        stats.keyReads++
+        return Response.json(issuer.jwks)
+      }
       assert.equal(target.origin, 'https://api.github.com')
       switch (request.method + ' ' + target.pathname) {
         case 'GET /repos/writer/journal/installation':
@@ -178,6 +191,7 @@ async function measure(n: number) {
         stats.writes += n
       }),
       ASSETS: proxy.env.ASSETS,
+      DEPLOYMENT_ORIGIN: origin,
       ARTICLES: proxy.env.ARTICLES,
       COMMENTS: {
         async fetch(request) {
@@ -207,12 +221,27 @@ async function measure(n: number) {
       let copied = name === 'initial' ? 0 : n
       // Skip the hourly wait only between completed phases. Use the raw
       // binding so this fixture update never contributes to measured writes.
-      if (background && name !== 'initial') {
+      const token = issuer && name === 'edit-and-add' ? await issuer.issue() : null
+      if (background && !token && name !== 'initial') {
         await db.prepare('UPDATE blog_sources SET next_check=0 WHERE repo_id=?').bind(repoId).run()
       }
       for (let pass = 1; pass <= expected + 1; pass++) {
         stats = metrics()
         const start = performance.now()
+        if (token && pass === 1) {
+          await notifyDeployment(
+            new Request(origin + '/api/deployments', {
+              method: 'POST',
+              headers: {Authorization: 'Bearer ' + token},
+            }),
+            env,
+          )
+          stats.notifications++
+          stats.notificationMs = performance.now() - start
+          stats.notificationWrites = stats.writes
+          assert(stats.notificationWrites > 0)
+          assert.equal(stats.verifications, 0)
+        }
         if (pass === 1 && name === 'initial') {
           await manageBlogs(env, origin, viewer, {action: 'connect', repo})
         } else if (background) {
@@ -259,7 +288,9 @@ async function measure(n: number) {
     await proxy.dispose()
   }
 }
-for (const input of process.argv.slice(2).filter(input => input !== '--v2' && input !== '--background')) {
+for (const input of process.argv
+  .slice(2)
+  .filter(input => input !== '--v2' && input !== '--background' && input !== '--notify')) {
   const size = Number(input)
   assert(Number.isSafeInteger(size) && size > 0)
   await measure(size)
