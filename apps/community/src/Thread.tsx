@@ -15,6 +15,7 @@ import type {Reply, Thread} from './model'
 import {Author, Avatar, Back, SignIn, Timestamp, Topic, useHydrated} from './shared'
 import {ForumReactions} from './ForumReactions'
 import {BylineFollow} from './FollowButton'
+import {BookmarkButton} from './BookmarkButton'
 import {Composer, type Draft} from './Composer'
 import {Markdown} from './Markdown'
 import {Metadata} from './Metadata'
@@ -308,6 +309,7 @@ export function DiscussionPage({initial, session, following, archive, canonical}
           <Author author={post.author} createdAt={post.createdAt} editedAt={post.editedAt} locked={post.locked} />
           <BylineFollow author={post.author} following={following} viewer={viewer} />
           {post.topic && <Topic name={post.topic} />}
+          {viewer && <BookmarkButton entry={post} />}
         </div>
         {editor?.id === post.id ? (
           <Composer kind="post" url={url} original={post} onCancel={close} onSubmit={editPost} />

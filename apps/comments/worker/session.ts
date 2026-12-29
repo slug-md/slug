@@ -211,6 +211,7 @@ function loginDestination(url: URL, env: Env) {
       if (params.size === 2) {
         if (params.get('new') === '1') return '/?new=1'
         if (params.get('following') === '1') return '/following'
+        if (params.get('bookmarks') === '1') return '/bookmarks'
         if (params.get('topics') === '1') return '/topics'
         const profile = params.get('profile')
         if (profile && /^[1-9]\d*$/.test(profile) && Number.isSafeInteger(Number(profile))) return '/users/' + profile

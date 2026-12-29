@@ -234,6 +234,7 @@ it.each([
   ['', '/'],
   ['&new=1', '/?new=1'],
   ['&following=1', '/following'],
+  ['&bookmarks=1', '/bookmarks'],
   ['&topics=1', '/topics'],
   ['&topic=web-dev', '/topics/web-dev'],
   ['&topic=web-dev&new=1', '/new?topic=web-dev'],
@@ -316,6 +317,8 @@ it('allows only explicitly configured community logins, identities and local des
   const config = {...env, COMMUNITY_ORIGIN: community}
   for (const suffix of [
     '&following=0',
+    '&bookmarks=0',
+    '&bookmarks=1&profile=123',
     '&topics=2',
     '&topic=',
     '&topic=..',

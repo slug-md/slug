@@ -2,13 +2,15 @@ import {
   ArrowLeftIcon,
   ArrowUpRightIcon,
   BookIcon,
+  CommentDiscussionIcon,
   CommentIcon,
   LockIcon,
   MarkGithubIcon,
   PersonIcon,
+  RssIcon,
 } from '@primer/octicons-react'
 import {LinkButton} from '@primer/react'
-import {createContext, useContext, useState, useSyncExternalStore} from 'react'
+import {createContext, useContext, useState, useSyncExternalStore, type ReactNode} from 'react'
 import type {Activity, Article, Viewer} from './model'
 import {articleUrl, feedUrl, profileUrl} from './urls'
 import {loginUrl, type LoginTarget} from './api'
@@ -130,12 +132,33 @@ export function Topic({name, filters}: {name: string; filters?: Filters}) {
   )
 }
 
+const tabs = [
+  {kind: null, label: 'All posts', Icon: RssIcon},
+  {kind: 'discussion', label: 'Discussions', Icon: CommentDiscussionIcon},
+  {kind: 'article', label: 'Articles', Icon: BookIcon},
+]
+
+export function PostTabs({kind, href}: {kind: string | null; href: (kind: string | null) => string}) {
+  return (
+    <nav className={styles.tabs} aria-label="Post type">
+      {tabs.map(tab => (
+        <a key={tab.label} href={href(tab.kind)} aria-current={tab.kind === kind ? 'page' : undefined}>
+          <tab.Icon />
+          {tab.label}
+        </a>
+      ))}
+    </nav>
+  )
+}
+
 export function ArticlePreview({
   item,
   filters,
+  bookmark,
 }: {
   item: Article | Extract<Activity, {kind: 'article'}>
   filters?: Filters
+  bookmark?: ReactNode
 }) {
   const reader = item.readable ? articleUrl(item.id, item.title) : null
   const inFeed = 'author' in item
@@ -177,6 +200,7 @@ export function ArticlePreview({
             <CommentIcon /> Comments
           </a>
         )}
+        {bookmark}
       </div>
     </article>
   )

@@ -5,6 +5,7 @@ import type {Session} from '../src/api'
 import {HttpError, type GitHubProfile} from '../src/model'
 import {articleUrl, feedUrl, postUrl, profileUrl} from '../src/urls'
 import {feed, thread, uuid} from './forum'
+import {getLibrary} from './bookmarks'
 import {followingList, followStatus, isFollowing} from './follows'
 import {topicInfo, topics} from './topics'
 import {profile} from './profiles'
@@ -61,6 +62,19 @@ export async function authors(ctx: GetServerSidePropsContext) {
   try {
     const list = await followingList(db, session.viewer, cursor)
     return {props: {session, list, archive: !!cursor}}
+  } catch (error) {
+    return pageError(ctx, error)
+  }
+}
+
+export async function bookmarks(ctx: GetServerSidePropsContext) {
+  const {db, session, url} = context()
+  if (!session.viewer) return {props: {session, signIn: true}}
+  const params = url.searchParams
+  try {
+    const library = await getLibrary(db, params, session.viewer)
+    const filters = {list: params.get('list'), kind: params.get('kind'), q: params.get('q')?.trim() || null}
+    return {props: {session, library, filters, archive: params.has('cursor'), now: Date.now()}}
   } catch (error) {
     return pageError(ctx, error)
   }
@@ -192,7 +206,7 @@ export async function reading(ctx: GetServerSidePropsContext) {
   const id = String(ctx.params?.id)
   try {
     if (!uuid.test(id)) throw new HttpError(404, 'Article not found.')
-    const data = await readArticle(db, articles, id, url.origin, commentsOrigin)
+    const data = await readArticle(db, articles, id, url.origin, commentsOrigin, session.viewer)
     const path = articleUrl(id, data.article.title)
     if (path !== url.pathname) return redirect(path)
     const following = await byline(data.article.author.id)

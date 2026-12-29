@@ -49,6 +49,36 @@ export interface Entry {
   topic: string | null
   createdAt: number
   excerpt: string
+  bookmarked?: boolean
+}
+
+export interface ReadingList {
+  id: string
+  name: string
+  count: number
+}
+
+export interface ListOverview {
+  lists: ReadingList[]
+  total: number
+}
+
+export interface BookmarkDetails extends ListOverview {
+  saved: boolean
+  listIds: string[]
+}
+
+export interface SavedEntry extends Entry {
+  kind: 'article' | 'discussion'
+  savedAt: number
+  canonicalUrl: string | null
+  readable: boolean
+  topics: string[]
+}
+
+export interface SavedFeed {
+  items: SavedEntry[]
+  next: string | null
 }
 
 export interface Engagement {

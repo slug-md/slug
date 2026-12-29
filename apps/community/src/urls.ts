@@ -26,6 +26,12 @@ export const articleUrl = (id: string, title: string) => entryUrl('articles', id
 
 export const topicUrl = (topic: string) => '/topics/' + encodeURIComponent(topic)
 
+export function bookmarksUrl(filters: Record<string, string | null> = {}) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value)
+  return '/bookmarks' + (params.size ? '?' + params : '')
+}
+
 export function feedUrl({scope, topic, ...filters}: Record<string, string | null>) {
   const following = scope === 'following'
   const articles = !following && !topic && filters.kind === 'article'

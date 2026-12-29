@@ -135,6 +135,7 @@ const fixture = {
       const profile = url.searchParams.get('profile')
       const topic = url.searchParams.get('topic')
       if (url.searchParams.get('following') === '1') destination.pathname = '/following'
+      else if (url.searchParams.get('bookmarks') === '1') destination.pathname = '/bookmarks'
       else if (url.searchParams.get('topics') === '1') destination.pathname = '/topics'
       else if (topic && /^[a-z0-9-]{1,30}$/.test(topic)) {
         if (url.searchParams.get('new') === '1') {

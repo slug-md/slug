@@ -4,6 +4,7 @@ import type {CommunityBody} from '@slug/contract'
 import type {Session} from '../../../src/api'
 import {ArticleThread} from '../../../src/ArticleThread'
 import {BylineFollow} from '../../../src/FollowButton'
+import {BookmarkButton} from '../../../src/BookmarkButton'
 import {Header} from '../../../src/Header'
 import {Metadata} from '../../../src/Metadata'
 import {PageError} from '../../../src/PageError'
@@ -68,6 +69,7 @@ export default function Article(props: Props) {
               <CommentIcon /> Comments
             </a>
           )}
+          {session.viewer && <BookmarkButton entry={article} />}
         </div>
         <div className={styles.layout}>
           <article>

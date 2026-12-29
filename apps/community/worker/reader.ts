@@ -1,6 +1,6 @@
 import type {D1Database, R2Bucket} from '@cloudflare/workers-types'
 import type {CommunityBody} from '@slug/contract'
-import {HttpError, type Article} from '../src/model'
+import {HttpError, type Article, type Viewer} from '../src/model'
 import {articleTopicsSql} from './topics'
 
 export interface Reading {
@@ -15,18 +15,20 @@ export async function readArticle(
   id: string,
   origin: string,
   commentsOrigin?: string,
+  viewer?: Viewer | null,
 ): Promise<Reading> {
   const row = await db
     .prepare(
       `
     SELECT a.title,a.author_id,a.author_login,p.avatar_url,a.excerpt,a.topic,a.created_at,
            a.canonical_url,a.body_key,a.thread_url,
-           ${articleTopicsSql('a.id')} AS topics
+           ${articleTopicsSql('a.id')} AS topics,
+           EXISTS (SELECT 1 FROM bookmarks WHERE user_id = ? AND kind = 'article' AND entry_id = a.id) AS bookmarked
     FROM blog_articles a LEFT JOIN github_profiles p ON p.author_id=a.author_id
     WHERE a.id=? AND a.body_key IS NOT NULL
   `,
     )
-    .bind(id)
+    .bind(viewer?.id ?? null, id)
     .first<{
       title: string
       author_id: number
@@ -35,6 +37,7 @@ export async function readArticle(
       excerpt: string
       topic: string | null
       topics: string
+      bookmarked: number
       created_at: number
       canonical_url: string
       body_key: string
@@ -45,6 +48,7 @@ export async function readArticle(
     id,
     kind: 'article',
     readable: true,
+    ...(row.bookmarked && {bookmarked: true}),
     title: row.title,
     topic: row.topic,
     topics: JSON.parse(row.topics) as string[],

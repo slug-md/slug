@@ -6,6 +6,7 @@ import {followingList, setFollowing} from './follows'
 import {setTopicFollowing, topicInfo, topics} from './topics'
 import {articleImage} from './article-image'
 import {rendering} from './render'
+import {bookmarkDetails, changeBookmarks, getLibrary} from './bookmarks'
 import {githubAvatarUrl, saveProfile, syncGithubProfile} from './profiles'
 import {syndication} from './syndication'
 import {listBlogs, manageBlogs, refreshDue} from './blogs'
@@ -132,6 +133,15 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
     if (api) {
       if (!write && path === '/api/viewer') return json(session)
       const data = write ? await readBody(request) : null
+      if (path === '/api/bookmarks' || (!write && path === '/api/bookmarks/item')) {
+        if (!viewer) throw new HttpError(401, 'Sign in to view your bookmarks.')
+        if (data) return json(await changeBookmarks(env.DB, viewer, data))
+        if (path === '/api/bookmarks/item')
+          return json(
+            await bookmarkDetails(env.DB, viewer, url.searchParams.get('kind') ?? '', url.searchParams.get('id') ?? ''),
+          )
+        return json(await getLibrary(env.DB, url.searchParams, viewer))
+      }
       if (!write && path === '/api/topics') return json(await topics(env.DB, url.searchParams, viewer))
       if (!write && path.startsWith('/api/topics/'))
         return json(await topicInfo(env.DB, path.slice('/api/topics/'.length), viewer))

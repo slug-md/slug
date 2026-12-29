@@ -1,6 +1,6 @@
 # Slug Community
 
-Community is an optional forum and article reader. Its Cloudflare Worker renders the forum with Vinext and stores profiles, follows, posts, comments, upvotes, reactions and locks in its own D1 database. Anyone can read, search and follow links with JavaScript disabled. Signing in with GitHub lets a reader participate without a blog, a repository or a GitHub App installation of their own. Forum activity never creates or updates a GitHub Discussion.
+Community is an optional forum and article reader. Its Cloudflare Worker renders the forum with Vinext and stores profiles, follows, bookmarks, reading lists, posts, comments, upvotes, reactions and locks in its own D1 database. Anyone can read, search and follow links with JavaScript disabled. Signing in with GitHub lets a reader participate without a blog, a repository or a GitHub App installation of their own. Forum activity never creates or updates a GitHub Discussion.
 
 ## Try it locally
 
@@ -16,7 +16,7 @@ To try aggregation, open **river → Manage blogs**, enter `journal` and choose 
 
 ## Rendering and discovery
 
-The [Vinext Pages Router](pages) renders HTML on each request. The [page loaders](worker/render.ts) read D1 directly through the same queries as the JSON API. React hydrates the page for following authors, writing, voting, reacting, moderation and sign-out. Controls that need JavaScript stay disabled until their handlers are ready.
+The [Vinext Pages Router](pages) renders HTML on each request. The [page loaders](worker/render.ts) read D1 directly through the same queries as the JSON API. React hydrates the page for saving posts, following authors, writing, voting, reacting, moderation and sign-out. Controls that need JavaScript stay disabled until their handlers are ready.
 
 - `/` and `/topics/<topic>` support search, filters and links to older posts. Search results and the composer at `/new` have a `noindex` directive.
 - `/articles` lists connected blogs’ posts. A full article opens at `/articles/<uuid>/<slug>`. Articles with an older title redirect to the current slug. The [reader](pages/articles) renders the complete text and table of contents without JavaScript.
@@ -28,7 +28,7 @@ HTML and API responses use `private, no-store` because they can include viewer-s
 
 ## Profiles, edits and replies
 
-Select an author to open `/users/<numeric-id>/<login>`. The GitHub account ID identifies the author across login changes. The profile shows counts and the latest 20 contributions, with links to older activity. A public profile requires at least one post, comment, indexed article or saved Community profile. Just signing in, following authors, voting or reacting keeps the account private.
+Select an author to open `/users/<numeric-id>/<login>`. The GitHub account ID identifies the author across login changes. The profile shows counts and the latest 20 contributions, with links to older activity. A public profile requires at least one post, comment, indexed article or saved Community profile. Just signing in, bookmarking posts, following authors, voting or reacting keeps the account private.
 
 GitHub supplies the name, avatar, bio and HTTPS website at sign-in. You can preview these details on your profile immediately. Community caches them in D1 when you publish, edit or save your profile, so readers can browse without contacting the GitHub API. Older sessions can sign in again to pick up these defaults. If an avatar is unavailable, Community shows an identicon.
 
@@ -49,6 +49,14 @@ Sign in and select **Follow** on a topic, author’s profile, article or discuss
 **Manage authors** at `/following/authors` lists the people you follow, most recent first. **Manage topics** at `/following/topics` lets you search your subscriptions and unfollow a topic even after its last post disappears. Unfollowing removes posts from your feed unless they still match another subscription. Following and both lists render on the server, require a session to show personal data and use `noindex`. Profiles show a public follower count. Only you can see your subscriptions.
 
 Community stores [author follows](migrations/0008_author_follows.sql) by numeric GitHub account ID and [topic follows](migrations/0010_topic_follows.sql) by topic name in D1. Following someone here leaves your GitHub follows unchanged. New follows require a public profile and you cannot follow yourself. If an author removes their last public contribution and has no saved profile, the list shows an unavailable author you can still unfollow. If they publish again under the same account, their posts reappear automatically.
+
+## Bookmarks and reading lists
+
+Sign in and select **Save** on a feed card, article or discussion. Open **Bookmarks** at `/bookmarks` to see the most recently saved posts first. Search and filter by post type across all bookmarks or within one list. Browsing works without JavaScript. The page uses `noindex` and only shows your collection when you’re signed in.
+
+Select **Lists** on a saved post to add it to one or more private reading lists. Creating a list here adds the post immediately. **New list** on the Bookmarks page creates an empty list. You can have up to 50 lists with distinct names of 1–60 characters. Select a list to rename or delete it.
+
+Removing a post from a list or deleting the list keeps the bookmark. Select **Saved** to remove the bookmark from every list. Community stores the post type and ID, so edits appear automatically. Deleting a discussion, withdrawing an article or disconnecting its blog removes the corresponding bookmarks and memberships. Saving a post leaves the author’s profile, public feed order and GitHub activity unchanged.
 
 ## Votes and reactions
 
@@ -74,6 +82,9 @@ Deleting a post also deletes its comments, votes and reactions. Locking blocks n
 - `GET /api/following/topics` searches only the signed-in reader’s topics. Send `{"topic":"tools","following":true}` to `POST /api/following/topics` to follow a topic, or set `following` to `false` to unfollow. Retrying is safe.
 - `GET /api/following` returns the signed-in reader’s followed authors, 20 per page, with a total and a `next` cursor. Pass it back as `cursor` for the next page.
 - `POST /api/following` accepts `{"authorId":101,"following":true}`. Set `following` to `false` to unfollow. The response includes `following` and `followerCount`. Retrying the same request is safe.
+- `GET /api/bookmarks` returns the signed-in reader’s `items`, `next` cursor, reading `lists` with counts and `total` bookmark count. Use `list=<uuid>`, `kind`, `q` and `cursor` to narrow the page of up to 20 posts. `GET /api/bookmarks/item?kind=article&id=<uuid>` returns the post’s `saved` state and `listIds` with the list overview.
+- `POST /api/bookmarks` accepts `{"action":"save","kind":"discussion","id":"<uuid>","saved":true}`. Use `false` to remove a bookmark. The `membership` action takes `kind`, `id`, `listId` and an `included` boolean. Adding a post also bookmarks it. Both actions are safe to retry.
+- On the same endpoint, `create` takes a `name` and returns a `listId`. Include `kind` and `id` to save a post in the new list in the same transaction. Use `rename` with `listId` and `name`, or `delete` with `listId`.
 - `GET /api/posts/<uuid>` returns the post with its newest 30 comments in chronological order. Add `?comment=<uuid>` to end the page at a specific comment. The feed and discussion endpoints return a `next` cursor for older results. Pass it back as `cursor`, keeping the same filters.
 - `POST /api/posts` accepts a title, Markdown body and optional topic. `POST /api/posts/<uuid>` supports `comment`, `edit`, `upvote`, `react`, `delete` and `lock`. Pass `parentId` with `comment` to reply within the discussion. Pass `commentId` with `edit` to edit a comment. Each edit requires the body and the last observed `editedAt`, initially `null`. A stale version returns HTTP 409.
 - Send `{"action":"upvote","upvoted":true}` or `{"action":"react","content":"HEART","reacted":true}` to `POST /api/posts/<uuid>`. Include `commentId` to target a comment. Use a [reaction name](../../packages/contract/src/constants.ts) and set the boolean to `false` to remove a selection. Retrying the same state is safe. Responses include the updated counts and the viewer's selections.
@@ -111,8 +122,8 @@ Use one public origin for Community and hosted comment threads to share the firs
 2. In [the community Worker configuration](worker/wrangler.jsonc), match the `COMMENTS` service name to that deployment. Set `COMMENTS_ORIGIN` to the exact public HTTPS origin of that same Comments deployment (default `https://comments.slug.md`). If it only serves the Community origin, remove the alias. Assign Community the public hostname. Only one Worker can own that custom domain. If using a new hostname, configure participating blogs to use it as their comments origin to share login. A separate comments hostname can keep serving existing blogs with its own host-only cookies.
 3. Create a separate D1 database with `pnpm --filter community exec wrangler d1 create slug-community` and set its `database_id` on the `DB` binding. Optionally add a `MODERATOR_IDS` Worker variable containing comma-separated numeric GitHub user IDs. The default grants no moderator privileges.
 4. Create a private R2 bucket with `pnpm --filter community exec wrangler r2 bucket create slug-community-articles` and match the `ARTICLES` binding to its name. The Worker serves only active article copies and verified images. Leave public bucket access disabled.
-5. Apply all [Community migrations](migrations) before deploying the updated Worker. For older installations, [migration 0005](migrations/0005_engagement.sql) converts likes to hearts, [0006](migrations/0006_blog_sources.sql) adds verified blogs, [0007](migrations/0007_article_reader.sql) adds article object references and the removal queue, and [0008](migrations/0008_author_follows.sql) adds author follows. [Migration 0009](migrations/0009_article_topics.sql) indexes the first topic of existing articles. Previously published manifests still import. Republish each blog and sync it to add the remaining eligible tags. [Migration 0010](migrations/0010_topic_follows.sql) stores private topic follows and combines article and discussion topics for discovery.
-6. Deploy Comments with the internal `/auth/pages` lookup and the sign-in returns for articles, profiles, topics and Following before deploying Community. The Community deploy script rebuilds the production Worker and uses the generated `dist/server/wrangler.json` with assets in `dist/client`. Local builds use separate `out/demo` and `out/e2e` directories.
+5. Apply all [Community migrations](migrations) before deploying the updated Worker. For older installations, [migration 0005](migrations/0005_engagement.sql) converts likes to hearts, [0006](migrations/0006_blog_sources.sql) adds verified blogs, [0007](migrations/0007_article_reader.sql) adds article object references and the removal queue, and [0008](migrations/0008_author_follows.sql) adds author follows. [Migration 0009](migrations/0009_article_topics.sql) indexes the first topic of existing articles. Previously published manifests still import. Republish each blog and sync it to add the remaining eligible tags. [Migration 0010](migrations/0010_topic_follows.sql) stores private topic follows and combines article and discussion topics for discovery. [Migration 0011](migrations/0011_bookmarks.sql) adds bookmarks, reading lists and automatic cleanup when posts disappear.
+6. Deploy Comments with the internal `/auth/pages` lookup and the sign-in returns for articles, profiles, topics, Following and Bookmarks before deploying Community. The Community deploy script rebuilds the production Worker and uses the generated `dist/server/wrangler.json` with assets in `dist/client`. Local builds use separate `out/demo` and `out/e2e` directories.
 
 Run the migration and Community deployment commands from the workspace root.
 

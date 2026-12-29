@@ -6,7 +6,6 @@ import {
   HashIcon,
   PeopleIcon,
   PlusIcon,
-  RssIcon,
   XIcon,
 } from '@primer/octicons-react'
 import {LinkButton} from '@primer/react'
@@ -17,8 +16,9 @@ import type {Discussion, Feed, FollowingList, TopicInfo, TopicList, TopicSummary
 import {FollowedAuthor} from './Following'
 import {FollowTopic} from './FollowButton'
 import {SuggestedTopics, TopicStats} from './Topics'
-import {ArticlePreview, Author, Topic} from './shared'
+import {ArticlePreview, Author, PostTabs, Topic} from './shared'
 import {ForumReactions} from './ForumReactions'
+import {BookmarkButton} from './BookmarkButton'
 import styles from './Community.module.css'
 import garden from './garden.svg?url'
 
@@ -39,16 +39,11 @@ function DiscussionRow({item: initial, session, filters}: {item: Discussion; ses
           <CommentIcon />
           {item.commentCount} {item.commentCount === 1 ? 'comment' : 'comments'}
         </a>
+        {session.viewer && <BookmarkButton entry={item} />}
       </div>
     </article>
   )
 }
-
-const tabs = [
-  {kind: null, label: 'All posts', Icon: RssIcon},
-  {kind: 'discussion', label: 'Discussions', Icon: CommentDiscussionIcon},
-  {kind: 'article', label: 'Articles', Icon: BookIcon},
-]
 
 export interface Filters {
   scope: 'following' | null
@@ -145,18 +140,7 @@ export function Timeline({data: feed, authors, followed, info, suggestions, sess
             </div>
           )}
         </div>
-        <nav className={styles.tabs} aria-label="Post type">
-          {tabs.map(tab => (
-            <a
-              key={tab.label}
-              href={feedUrl({...filters, kind: tab.kind})}
-              aria-current={tab.kind === kind ? 'page' : undefined}
-            >
-              <tab.Icon />
-              {tab.label}
-            </a>
-          ))}
-        </nav>
+        <PostTabs kind={kind} href={kind => feedUrl({...filters, kind})} />
         {archive && (
           <div className={styles.filters}>
             <a href={feedUrl({...filters})}>Latest posts</a>
@@ -178,7 +162,12 @@ export function Timeline({data: feed, authors, followed, info, suggestions, sess
         )}
         {feed.items.map(item =>
           item.kind === 'article' ? (
-            <ArticlePreview key={item.kind + item.id} item={item} filters={filters} />
+            <ArticlePreview
+              key={item.kind + item.id}
+              item={item}
+              filters={filters}
+              bookmark={session.viewer && <BookmarkButton entry={item} />}
+            />
           ) : (
             <DiscussionRow key={item.kind + item.id} item={item} session={session} filters={filters} />
           ),

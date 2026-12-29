@@ -6,6 +6,8 @@ import {
   type Engagement,
   type Feed,
   type Reply,
+  type SavedEntry,
+  type SavedFeed,
   type Thread,
   type Viewer,
 } from '../src/model'
@@ -55,6 +57,7 @@ interface EntryRow extends AuthorRow {
   title: string
   excerpt: string
   topic: string | null
+  bookmarked?: number
 }
 
 interface PostRow extends EntryRow {
@@ -89,8 +92,10 @@ function engagement(json: string, parentId: string | null = null): Engagement {
   return {reactionGroups, upvoteCount: groups.UPVOTE?.[0] ?? 0, viewerHasUpvoted: Boolean(groups.UPVOTE?.[1])}
 }
 
+const avatar = '(SELECT avatar_url FROM github_profiles WHERE author_id = p.author_id) AS avatar_url'
+const articleTopics = `CASE WHEN p.kind = 'article' THEN ${articleTopicsSql('p.id')} END AS topics`
 const stats = `
-  (SELECT avatar_url FROM github_profiles WHERE author_id = p.author_id) AS avatar_url,
+  ${avatar},
   (SELECT count(*) FROM forum_comments WHERE post_id = p.id) AS comment_count,
   ${engagementColumn('post', 'p.id')}`
 
@@ -103,7 +108,13 @@ function authorship(row: AuthorRow) {
 }
 
 function entry(row: EntryRow) {
-  return {...authorship(row), title: row.title, excerpt: row.excerpt, topic: row.topic}
+  return {
+    ...authorship(row),
+    title: row.title,
+    excerpt: row.excerpt,
+    topic: row.topic,
+    ...(row.bookmarked && {bookmarked: true}),
+  }
 }
 
 function discussion(row: PostRow): Discussion {
@@ -123,13 +134,22 @@ const followedAuthors = 'SELECT author_id FROM author_follows WHERE follower_id 
 const followedPosts = `(author_id IN (${followedAuthors}) OR topic IN (${followedTopics}))`
 const taggedArticles = `SELECT article_id FROM blog_article_topics WHERE topic IN (${followedTopics})`
 const followedArticles = `SELECT id FROM blog_articles WHERE author_id IN (${followedAuthors}) UNION ALL ${taggedArticles}`
+const matchesSearch = 'instr(lower(title || char(10) || content || char(10) || author_login), lower(?)) > 0'
+
+function feedFilters(params: URLSearchParams) {
+  const kind = params.get('kind')
+  if (kind !== null && kind !== 'discussion' && kind !== 'article') throw new HttpError(400, 'Unknown feed type.')
+  const query = params.get('q')?.trim()
+  if (query && (query.length > 100 || query.includes('\0')))
+    throw new HttpError(400, 'Use up to 100 characters for search.')
+  const after = params.get('cursor')
+  return {kind, query, after: after === null ? null : cursor(after, true)}
+}
 
 export async function feed(db: D1Database, params: URLSearchParams, viewer: Viewer | null): Promise<Feed> {
   const scope = params.get('scope')
-  const kind = params.get('kind')
   const tag = topic(params.get('topic'))
-  const query = params.get('q')?.trim()
-  const after = params.get('cursor')
+  const {kind, query, after} = feedFilters(params)
   const where: string[] = []
   const args: (number | string)[] = []
   if (scope !== null) {
@@ -139,7 +159,6 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
     args.push(viewer.id)
   }
   if (kind !== null) {
-    if (kind !== 'discussion' && kind !== 'article') throw new HttpError(400, 'Unknown feed type.')
     where.push('kind = ?')
     args.push(kind)
   }
@@ -150,13 +169,12 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
     args.push(tag, tag)
   }
   if (query) {
-    if (query.length > 100) throw new HttpError(400, 'Use up to 100 characters for search.')
-    where.push('instr(lower(title || char(10) || content || char(10) || author_login), lower(?)) > 0')
+    where.push(matchesSearch)
     args.push(query)
   }
   if (after !== null) {
     where.push('(created_at, id, kind) < (?, ?, ?)')
-    args.push(...cursor(after, true))
+    args.push(...after)
   }
   // Limit the merged feed before collecting viewer state and per-post counts.
   const page = db.prepare(`
@@ -167,7 +185,8 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY created_at DESC, id DESC, kind DESC LIMIT ?
     )
-    SELECT p.*, ${stats}, CASE WHEN kind = 'article' THEN ${articleTopicsSql('p.id')} END AS topics
+    SELECT p.*, ${stats}, ${articleTopics},
+      EXISTS (SELECT 1 FROM bookmarks WHERE user_id = ? AND kind = p.kind AND entry_id = p.id) AS bookmarked
     FROM page p ORDER BY created_at DESC, id DESC, kind DESC
   `)
   // Count every tag of a matching article. Grouping each source separately
@@ -181,7 +200,7 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
       ${scope ? 'WHERE article_id IN (' + followedArticles + ')' : ''} GROUP BY topic
     ) GROUP BY topic ORDER BY count DESC, topic LIMIT 8
   `)
-  const entriesQuery = page.bind(...args, feedSize + 1, viewer?.id ?? null)
+  const entriesQuery = page.bind(...args, feedSize + 1, viewer?.id ?? null, viewer?.id ?? null)
   const topicsQuery = scope && viewer ? popular.bind(viewer.id) : popular
   const [entries, topics] = await db.batch(after ? [entriesQuery] : [entriesQuery, topicsQuery])
   const results = entries.results as FeedRow[]
@@ -201,6 +220,72 @@ export async function feed(db: D1Database, params: URLSearchParams, viewer: View
     ),
     next: results.length > feedSize ? `${last.created_at}:${last.id}:${last.kind}` : null,
     topics: (topics?.results ?? []) as Feed['topics'],
+  }
+}
+
+interface SavedRow extends EntryRow {
+  kind: SavedEntry['kind']
+  saved_at: number
+  canonical_url: string | null
+  has_body: number
+  topics: string | null
+}
+
+export async function savedFeed(db: D1Database, params: URLSearchParams, viewer: Viewer): Promise<SavedFeed> {
+  const {kind, query, after} = feedFilters(params)
+  const list = params.get('list')
+  const where = ['b.user_id = ?']
+  const args: (number | string)[] = [viewer.id]
+  if (list !== null) {
+    if (!uuid.test(list)) throw new HttpError(404, 'Reading list not found.')
+    where.push(`EXISTS (SELECT 1 FROM reading_list_items
+      WHERE user_id = b.user_id AND list_id = ? AND kind = b.kind AND entry_id = b.entry_id)`)
+    args.push(list)
+  }
+  if (kind) {
+    where.push('b.kind = ?')
+    args.push(kind)
+  }
+  if (query) {
+    where.push(`EXISTS (SELECT 1 FROM community_feed WHERE id = b.entry_id AND kind = b.kind AND ${matchesSearch})`)
+    args.push(query)
+  }
+  if (after) {
+    where.push('(b.saved_at, b.entry_id, b.kind) < (?, ?, ?)')
+    args.push(...after)
+  }
+  // Restrict both halves of the feed view to the page's IDs. A join alone
+  // makes SQLite scan every discussion and article before matching bookmarks.
+  const page = db.prepare(`
+    WITH page AS MATERIALIZED (
+      SELECT entry_id, kind, saved_at FROM bookmarks b
+      WHERE ${where.join(' AND ')}
+      ORDER BY saved_at DESC, entry_id DESC, kind DESC LIMIT ?
+    )
+    SELECT p.id, p.kind, p.author_id, p.author_login, p.created_at, p.title, substr(p.content, 1, 240) AS excerpt,
+           p.topic, p.canonical_url, p.has_body, b.saved_at, ${avatar}, ${articleTopics}
+    FROM page b JOIN community_feed p ON p.id = b.entry_id AND p.kind = b.kind
+    WHERE p.id IN (SELECT entry_id FROM page)
+    ORDER BY b.saved_at DESC, b.entry_id DESC, b.kind DESC
+  `)
+  const statements = [page.bind(...args, feedSize + 1)]
+  if (list)
+    statements.push(db.prepare('SELECT 1 FROM reading_lists WHERE user_id = ? AND id = ?').bind(viewer.id, list))
+  const [entries, owned] = await db.batch(statements)
+  if (owned && !owned.results.length) throw new HttpError(404, 'Reading list not found.')
+  const results = entries.results as SavedRow[]
+  const last = results[feedSize - 1]
+  return {
+    items: results.slice(0, feedSize).map(row => ({
+      ...entry(row),
+      kind: row.kind,
+      bookmarked: true,
+      savedAt: row.saved_at,
+      canonicalUrl: row.canonical_url,
+      readable: Boolean(row.has_body),
+      topics: row.topics ? (JSON.parse(row.topics) as string[]) : row.topic ? [row.topic] : [],
+    })),
+    next: results.length > feedSize ? `${last.saved_at}:${last.id}:${last.kind}` : null,
   }
 }
 
@@ -242,7 +327,9 @@ export async function thread(
     args = cursor(after, false)
   }
   const postQuery = db.prepare(
-    `SELECT p.*, substr(p.body, 1, 240) AS excerpt, ${stats} FROM forum_posts p WHERE p.id = ?`,
+    `SELECT p.*, substr(p.body, 1, 240) AS excerpt, ${stats},
+      EXISTS (SELECT 1 FROM bookmarks WHERE user_id = ? AND kind = 'discussion' AND entry_id = p.id) AS bookmarked
+     FROM forum_posts p WHERE p.id = ?`,
   )
   const replies = db.prepare(`
     SELECT c.id, c.author_id, c.author_login, c.body, c.created_at, c.edited_at, ${parentFields},
@@ -254,7 +341,7 @@ export async function thread(
     ORDER BY c.created_at DESC, c.id DESC LIMIT ?
   `)
   const [posts, comments] = await db.batch([
-    postQuery.bind(viewer?.id ?? null, id),
+    postQuery.bind(viewer?.id ?? null, viewer?.id ?? null, id),
     replies.bind(viewer?.id ?? null, id, ...args, commentSize + 1),
   ])
   const post = posts.results[0] as PostRow & {body: string; edited_at: number | null}

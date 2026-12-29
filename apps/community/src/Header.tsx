@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import {Button, TextInput} from '@primer/react'
-import {HashIcon, PeopleIcon, SearchIcon, SignOutIcon, TelescopeIcon} from '@primer/octicons-react'
+import {BookmarkIcon, HashIcon, PeopleIcon, SearchIcon, SignOutIcon, TelescopeIcon} from '@primer/octicons-react'
 import styles from './Community.module.css'
 import slug from './slug.svg?url'
 import {request, type LoginTarget, type Session} from './api'
@@ -13,7 +13,14 @@ interface Props extends LoginTarget {
   filters?: Filters
 }
 
-export function Header({session, filters, following = filters?.scope === 'following', topics, ...target}: Props) {
+export function Header({
+  session,
+  filters,
+  following = filters?.scope === 'following',
+  topics,
+  bookmarks,
+  ...target
+}: Props) {
   const ready = useHydrated()
   const scoped = following && !!session?.viewer
   const topic = !following ? (filters?.topic ?? undefined) : undefined
@@ -44,8 +51,11 @@ export function Header({session, filters, following = filters?.scope === 'follow
           <a href="/topics" aria-current={!following && (topics || topic) ? 'page' : undefined}>
             <HashIcon /> Topics
           </a>
+          <a href="/bookmarks" aria-current={bookmarks ? 'page' : undefined}>
+            <BookmarkIcon /> Bookmarks
+          </a>
         </nav>
-        {!topics && (
+        {!topics && !bookmarks && (
           <search className={styles.search}>
             <form
               method="get"
@@ -79,11 +89,20 @@ export function Header({session, filters, following = filters?.scope === 'follow
               </Button>
             </div>
           ) : (
-            <SignIn demo={session.demo} following={following} topics={topics} topic={topic} {...target} />
+            <SignIn
+              demo={session.demo}
+              following={following}
+              bookmarks={bookmarks}
+              topics={topics}
+              topic={topic}
+              {...target}
+            />
           ))}
       </div>
       {session?.viewer && (
-        <noscript>Enable JavaScript to follow authors and topics, post, react, moderate or sign out.</noscript>
+        <noscript>
+          Enable JavaScript to save posts, follow authors and topics, post, react, moderate or sign out.
+        </noscript>
       )}
       {error && <p role="alert">{error}</p>}
     </header>
