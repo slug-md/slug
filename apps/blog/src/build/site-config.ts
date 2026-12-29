@@ -20,6 +20,7 @@ export interface RepoSiteConfig extends ContentSettings {
   baseUrl?: string
   license?: string
   licenseUrl?: string
+  community?: boolean
   comments?: boolean | 'auto'
   commentsOrigin?: string
   discussionCategory?: string
@@ -42,6 +43,7 @@ const TOP_LEVEL_ALLOWED_KEYS = [
   'baseUrl',
   'license',
   'licenseUrl',
+  'community',
   'comments',
   'commentsOrigin',
   'discussionCategory',
@@ -463,6 +465,19 @@ function parseSettings(filename: string, read: () => string): SiteSettings {
         field: 'license',
         code: 'INVALID_SITE_CONFIG',
         message: '"license" must be an SPDX/label string or { name, url } object',
+      })
+    }
+  }
+
+  if (obj.community !== undefined) {
+    if (typeof obj.community === 'boolean') config.community = obj.community
+    else {
+      diagnostics.push({
+        file: filename,
+        ...locate('community'),
+        field: 'community',
+        code: 'INVALID_SITE_CONFIG',
+        message: 'Set "community" to true or false',
       })
     }
   }

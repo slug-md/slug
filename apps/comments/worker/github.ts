@@ -5,6 +5,8 @@ import {WorkerOctokit} from './octokit'
 import {
   DEFAULT_CATEGORY,
   validCategory,
+  validCommunityOwner,
+  validCommunityRepo,
   ARTICLE_ROUTE_SEGMENT,
   COMMENTS_MANIFEST,
   MANIFEST_MAX_BYTES,
@@ -60,6 +62,79 @@ function application(env: Env) {
   instance = {id: env.GITHUB_APP_ID, key: env.GITHUB_PRIVATE_KEY, app}
   return app
 }
+
+// Community refreshes run without a reader session. Read the current repository
+// and Pages settings even when the thread cache is warm or Discussions is off.
+export async function communityPages(url: URL, env: Env) {
+  const owner = url.searchParams.get('owner')
+  const repo = url.searchParams.get('repo')
+  if (url.searchParams.size !== 2 || !validCommunityOwner(owner) || !validCommunityRepo(repo))
+    throw new HttpError(400, 'Invalid repository.')
+
+  const params = {owner, repo, request: {redirect: 'manual' as const}}
+  const app = application(env)
+  const ineligible = new HttpError(422, 'A public GitHub Pages site on a personal repository is required.')
+  // Octokit returns manual redirects as successful responses. Never follow a
+  // renamed repository or let incomplete responses remove a previously verified site.
+  function checked<T>(response: {status: number; data: T}) {
+    if (response.status === 301 || response.status === 308) throw ineligible
+    if (response.status !== 200) throw new HttpError(502, 'Could not verify the GitHub Pages site.')
+    return response.data
+  }
+  try {
+    const installation = checked(await app.octokit.request('GET /repos/{owner}/{repo}/installation', params))
+    if (!Number.isSafeInteger(installation.id) || installation.id <= 0)
+      throw new HttpError(502, 'Incomplete GitHub App installation information.')
+    const client = await app.getInstallationOctokit(installation.id)
+    const repository = checked(await client.request('GET /repos/{owner}/{repo}', params))
+    const account = repository.owner
+    if (
+      !Number.isSafeInteger(repository.id) ||
+      repository.id <= 0 ||
+      !Number.isSafeInteger(account?.id) ||
+      account.id <= 0 ||
+      !validCommunityOwner(account.login) ||
+      !validCommunityRepo(repository.name) ||
+      typeof account.type !== 'string' ||
+      typeof repository.private !== 'boolean' ||
+      typeof repository.has_pages !== 'boolean'
+    )
+      throw new HttpError(502, 'Incomplete GitHub repository information.')
+    if (
+      repository.private ||
+      repository.disabled ||
+      (repository.visibility !== undefined && repository.visibility !== 'public') ||
+      !repository.has_pages ||
+      account.type !== 'User' ||
+      account.login.toLowerCase() !== owner.toLowerCase() ||
+      repository.name.toLowerCase() !== repo.toLowerCase()
+    )
+      throw ineligible
+
+    const pages = checked(await client.request('GET /repos/{owner}/{repo}/pages', params))
+    if (pages.public === false) throw ineligible
+    if (pages.public !== true || typeof pages.html_url !== 'string' || !pages.html_url)
+      throw new HttpError(502, 'Incomplete GitHub Pages information.')
+    // Match the generator's HTTP-to-HTTPS normalization for inherited custom domains.
+    const base = parsePagesBaseUrl(pages.html_url.replace(/^http:\/\//i, 'https://'), {disallowedOrigin: url.origin})
+    if (!base.ok) throw ineligible
+    const hostname = new URL(base.value.origin).hostname
+    if (!hostname.includes('.') || hostname.endsWith('.')) throw ineligible
+    return Response.json({
+      repoId: repository.id,
+      ownerId: account.id,
+      owner: account.login,
+      repo: repository.name,
+      baseUrl: base.value.baseUrl,
+    })
+  } catch (error) {
+    // Only an explicit ineligibility response can withdraw a connected blog.
+    // A missing route on an older Comments deployment returns an ordinary 404.
+    if (error && typeof error === 'object' && 'status' in error && error.status === 404) throw ineligible
+    throw error
+  }
+}
+
 type Repository = {
   id: string
   databaseId: number

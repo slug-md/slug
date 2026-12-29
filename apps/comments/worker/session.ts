@@ -45,6 +45,14 @@ interface Credentials {
   access_token: string
   refresh_token?: string
   expires: number
+  githubId?: number
+  githubProfile?: {
+    name: string | null
+    bio: string | null
+    website: string | null
+    avatarUrl: string | null
+    observedAt: number
+  }
 }
 function key(env: Env) {
   const buffer = Buffer.from(env.SESSION_KEY ?? '', 'base64')
@@ -160,13 +168,72 @@ export async function exchangeEmbed(req: Request, env: Env) {
   )
 }
 
+export function requireCommunityOrigin(url: URL, env: Env) {
+  if (url.origin !== env.COMMUNITY_ORIGIN || (url.protocol !== 'https:' && !isLoopbackHttp(url))) {
+    throw new HttpError(403, 'Community sign-in is unavailable on this origin.')
+  }
+}
+
+const communityId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
+
+function readerDestination(path: string) {
+  const parts = path.split('/')
+  if (parts.length !== 4 || parts[0] || parts[1] !== 'articles' || !communityId.test(parts[2])) return
+  // The reader uses an encoded Unicode slug of at most 80 code points.
+  // Rebuild the path and supply our own fragment, never accept a redirect URL.
+  if (parts[3].length > 960) return
+  let slug: string
+  try {
+    slug = decodeURIComponent(parts[3])
+  } catch {
+    return
+  }
+  if (
+    Array.from(slug).length > 80 ||
+    !/^[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:-[\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*$/u.test(slug)
+  )
+    return
+  return '/articles/' + parts[2] + '/' + encodeURIComponent(slug) + '#comments'
+}
+
+function loginDestination(url: URL, env: Env) {
+  const params = url.searchParams
+  if (params.has('community')) {
+    requireCommunityOrigin(url, env)
+    // Construct only known local routes. In particular, no embed challenge or return URL.
+    if (params.get('community') === '1') {
+      if (params.size === 1) return '/'
+      const topic = params.get('topic')
+      if (topic && /^[a-z0-9-]{1,30}$/.test(topic)) {
+        if (params.size === 2) return '/topics/' + topic
+        if (params.size === 3 && params.get('new') === '1') return '/new?topic=' + topic
+      }
+      if (params.size === 2) {
+        if (params.get('new') === '1') return '/?new=1'
+        if (params.get('following') === '1') return '/following'
+        if (params.get('bookmarks') === '1') return '/bookmarks'
+        if (params.get('topics') === '1') return '/topics'
+        const profile = params.get('profile')
+        if (profile && /^[1-9]\d*$/.test(profile) && Number.isSafeInteger(Number(profile))) return '/users/' + profile
+        const post = params.get('post')
+        if (post && communityId.test(post)) return '/?post=' + post
+        const reader = params.get('reader')
+        const destination = reader && readerDestination(reader)
+        if (destination) return destination
+      }
+    }
+    throw new HttpError(400, 'Invalid community sign-in request.')
+  }
+  const thread = new URLSearchParams(threadParams(url))
+  const lang = params.get('lang')
+  if (isInterfaceLanguage(lang)) thread.set('lang', lang)
+  return '/thread/?' + thread
+}
+
 export async function authorize(req: Request, env: Env) {
   const url = new URL(req.url)
   const cookies = cookieConfig(url)
-  const thread = new URLSearchParams(threadParams(url))
-  const lang = url.searchParams.get('lang')
-  if (isInterfaceLanguage(lang)) thread.set('lang', lang)
-  const destination = '/thread/?' + thread
+  const destination = loginDestination(url, env)
   // Fail before starting OAuth if this Worker cannot store the session.
   key(env)
   const challenge = url.searchParams.get('challenge')
@@ -182,7 +249,7 @@ export async function authorize(req: Request, env: Env) {
     env.DB.prepare('DELETE FROM oauth_states WHERE expires <= ?').bind(Date.now()),
     env.DB.prepare('DELETE FROM sessions WHERE expires <= ?').bind(Date.now()),
     env.DB.prepare('INSERT INTO oauth_states(id,destination,expires,challenge) VALUES (?,?,?,?)').bind(
-      digest(state + verifier),
+      digest(url.origin + '\n' + state + verifier),
       destination,
       Date.now() + 600000,
       challenge,
@@ -208,18 +275,32 @@ export async function callback(req: Request, env: Env) {
   const state = url.searchParams.get('state')
   if (!verifier || !state) throw new HttpError(400, 'Missing login state. Restart sign-in.')
   const row = await env.DB.prepare('DELETE FROM oauth_states WHERE id=? AND expires>? RETURNING destination,challenge')
-    .bind(digest(state + verifier), Date.now())
+    .bind(digest(url.origin + '\n' + state + verifier), Date.now())
     .first<{destination: string; challenge: string | null}>()
   if (!row) throw new HttpError(400, 'Login expired or already used. Restart sign-in.')
+  if (!row.destination.startsWith('/thread/?')) requireCommunityOrigin(url, env)
   const tokens = await exchange(env, {
     code: url.searchParams.get('code') ?? '',
     code_verifier: verifier,
     redirect_uri: url.origin + '/auth/callback',
   })
   const {data: user} = await new WorkerOctokit({auth: tokens.access_token}).request('GET /user')
+  // The authenticated user response also includes private account information.
+  // Keep only the public fields needed on a shared Community origin.
+  const githubProfile =
+    url.origin === env.COMMUNITY_ORIGIN
+      ? {
+          name: typeof user.name === 'string' ? user.name : null,
+          bio: typeof user.bio === 'string' ? user.bio : null,
+          website: typeof user.blog === 'string' ? user.blog : null,
+          avatarUrl: typeof user.avatar_url === 'string' ? user.avatar_url : null,
+          observedAt: Date.now(),
+        }
+      : undefined
+  const credentials = seal(env, {...tokens, githubId: Number(user.id), githubProfile})
   const id = randomBytes(32).toString('base64url')
   await env.DB.prepare('INSERT INTO sessions(id,login,credentials,expires) VALUES (?,?,?,?)')
-    .bind(digest(id), user.login, seal(env, tokens), Date.now() + 30 * day * 1000)
+    .bind(digest(id), user.login, credentials, Date.now() + 30 * day * 1000)
     .run()
   const headers = new Headers({Location: row.destination})
   headers.append('Set-Cookie', cookie(cookies.state, '', 0, 'Lax', cookies.secure))
@@ -267,12 +348,25 @@ function activeSession(req: Request, firstPartyOnly = false) {
   return {sql: sql + ' AND expires>?', values: [...values, now]}
 }
 
-export async function getViewer(req: Request, env: Env, firstPartyOnly = false) {
+async function loadSession(req: Request, env: Env, firstPartyOnly: boolean) {
   const filter = activeSession(req, firstPartyOnly)
   if (!filter) return null
-  const row = await env.DB.prepare('SELECT id,login,credentials FROM sessions WHERE ' + filter.sql)
+  return env.DB.prepare('SELECT id,login,credentials FROM sessions WHERE ' + filter.sql)
     .bind(...filter.values)
     .first<Session>()
+}
+
+export async function communityViewer(req: Request, env: Env) {
+  // Use the snapshot from sign-in. Never refresh a GitHub access token here.
+  const row = await loadSession(req, env, true)
+  if (!row) return Response.json({viewer: null})
+  const {githubId: id, githubProfile} = open(env, row.credentials)
+  if (!id || !Number.isSafeInteger(id) || id <= 0) return Response.json({viewer: null})
+  return Response.json({viewer: {id, login: row.login}, githubProfile})
+}
+
+export async function getViewer(req: Request, env: Env, firstPartyOnly = false) {
+  const row = await loadSession(req, env, firstPartyOnly)
   return row && viewerFromSession(env, row)
 }
 
@@ -315,7 +409,8 @@ async function viewerFromSession(env: Env, row: Session) {
       .run()
     if (!claim.meta.changes) throw new HttpError(503, 'Your session is refreshing. Try again.')
     try {
-      tokens = await exchange(env, {grant_type: 'refresh_token', refresh_token: tokens.refresh_token})
+      const refreshed = await exchange(env, {grant_type: 'refresh_token', refresh_token: tokens.refresh_token})
+      tokens = {...refreshed, githubId: tokens.githubId, githubProfile: tokens.githubProfile}
       await env.DB.prepare('UPDATE sessions SET credentials=?,refresh_lock=0 WHERE id=? AND refresh_lock=?')
         .bind(seal(env, tokens), id, lease)
         .run()

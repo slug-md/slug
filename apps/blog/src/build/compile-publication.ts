@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   ARTICLE_ROUTE_SEGMENT,
+  COMMUNITY_ARTICLES_DIR,
   buildArticleIdentityFromParsedBase,
   encodePathSegment,
   stemFromMarkdownFilename,
@@ -20,6 +21,8 @@ import {
   type ArticleIdentity,
   parsePagesBaseUrl,
   validCategory,
+  validCommunityOwner,
+  validCommunityRepo,
 } from '@slug/contract'
 import type {VFile} from 'vfile'
 import {resolveAliasTarget} from './aliases'
@@ -310,6 +313,23 @@ export async function compilePublication(
     throw new BuildDiagnosticsError(diagnostics)
   })()
 
+  let community = config.community ?? repoSite.config.community ?? false
+  if (
+    community &&
+    (!validCommunityOwner(config.owner) || !validCommunityRepo(config.repo) || !parsePagesBaseUrl(parsedBase.baseUrl).ok)
+  ) {
+    // A local checkout without a remote can still preview every document.
+    community = false
+    diagnostics.push({
+      file: repoSite.file,
+      ...repoSite.locate?.('community'),
+      field: 'community',
+      severity: 'warning',
+      code: 'COMMUNITY_UNAVAILABLE',
+      message: 'Skipping community.json until a GitHub repository and public HTTPS base URL are available.',
+    })
+  }
+
   // 2. Discover configured (or conventional) content
   const discovery = discoverContent(config.contentDir, effectiveContentSettings)
   diagnostics.push(...discovery.diagnostics)
@@ -513,6 +533,14 @@ export async function compilePublication(
   }
   // Validate cross-post alias collisions against admitted post routes and other aliases
   const reservedArticleOutputs = new Map<string, string>()
+  const leaves = new Map<string, string>([['index', 'Home'], ['404', '404']])
+  // GitHub Pages serves a directory before the matching extensionless HTML page.
+  // Only Community publications need the generated article directory.
+  if (community) {
+    const root = COMMUNITY_ARTICLES_DIR.split('/')[0]!
+    reservedArticleOutputs.set(root + '.html', COMMUNITY_ARTICLES_DIR)
+    leaves.set(root, COMMUNITY_ARTICLES_DIR)
+  }
   const folders = [...sections.map(s => s.name), ...[...treeFolders].filter(folder => folder.includes('/'))]
   for (const folder of folders) {
     const key = folder.normalize('NFC').toLowerCase()
@@ -550,8 +578,6 @@ export async function compilePublication(
     }
     reservedArticleOutputs.set(output, post.sourcePath)
   }
-  // A directory takes precedence over an extensionless HTML leaf on Pages.
-  const leaves = new Map<string, string>([['index', 'Home'], ['404', '404']])
   for (const {discovered: post} of admittedDrafts) {
     const key = post.identity.decodedPath.slice(parsedBase.decodedBasePath.length + 1).toLowerCase()
     leaves.set(key, post.sourcePath)
@@ -842,6 +868,7 @@ export async function compilePublication(
 
       const versions = frontMatter.translationKey && translations.get(frontMatter.translationKey)
       const document: PageRecord = {
+        ...(frontMatter.draft ? {draft: true} : {}),
         ...(versions ? {translations: versions} : {}),
         ...(sectionIndex ? {sectionIndex: true} : {}),
         ...(discovered.generated ? {generated: true} : {}),
@@ -951,6 +978,7 @@ export async function compilePublication(
       encodedBasePath: parsedBase.encodedBasePath,
       decodedBasePath: parsedBase.decodedBasePath,
       timezone: timeZone,
+      community,
       comments: commentsEnabled,
       commentsOrigin,
       ...(commentsInputPosition ? {commentsInputPosition} : {}),

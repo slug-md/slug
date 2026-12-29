@@ -21,7 +21,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
-      - run: pnpm --filter comments build
+      - run: pnpm test:workers
       - name: Build and verify the sample publication
         uses: ./
         env:

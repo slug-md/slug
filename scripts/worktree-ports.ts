@@ -14,14 +14,16 @@ export function worktreePorts(root: string, override?: string) {
       sectionsTest: 4174,
       docsTest: 4175,
       commentsTest: 4183,
+      community: 8788,
+      communityTest: 4184,
     }
   }
 
   // Pick a stable block for this path without a shared registry or stale leases.
   const base =
-    override === undefined ? 12000 + (hash('sha256', root, 'buffer').readUInt32BE() % 4500) * 8 : Number(override)
-  if (!Number.isInteger(base) || base < 1024 || base > 65529) {
-    throw new Error('SLUG_PORT_BASE must be an integer between 1024 and 65529.')
+    override === undefined ? 12000 + (hash('sha256', root, 'buffer').readUInt32BE() % 4000) * 9 : Number(override)
+  if (!Number.isInteger(base) || base < 1024 || base > 65527) {
+    throw new Error('SLUG_PORT_BASE must be an integer between 1024 and 65527.')
   }
   return {
     blog: base,
@@ -31,6 +33,8 @@ export function worktreePorts(root: string, override?: string) {
     sectionsTest: base + 4,
     docsTest: base + 5,
     commentsTest: base + 6,
+    community: base + 7,
+    communityTest: base + 8,
   }
 }
 

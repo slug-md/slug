@@ -2,6 +2,12 @@
   "name": "comments",
   "private": true,
   "type": "module",
+  "exports": {
+    "./inline": {
+      "types": "./src/inline-api.d.ts",
+      "default": "./src/inline.tsx"
+    }
+  },
   "scripts": {
     "build": "vite build",
     "dev": "pnpm build && wrangler dev -c worker/wrangler.jsonc",

@@ -18,7 +18,7 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             // Keep the two entry points separate from the lazy diagram dependencies.
-            {name: 'style', test: /\/app\/style\.css$/},
+            {name: 'style', test: /\/app\/document\.css$/},
             {name: 'app', test: /\/app\/thread\/index\.html$/},
             {name: 'mermaid', test: /(?:\/src\/renderMermaid\.ts|\/@mermaid-js\/core\/dist\/theme\/specs\/dark\.js)$/},
             // Pack widely shared utilities together without preloading other diagram types.
@@ -29,7 +29,6 @@ export default defineConfig({
     },
   },
   define: {
-    PACKAGE_VERSION: JSON.stringify('3.2.1'),
     SLUG_PREVIEW_PORT: JSON.stringify(Number(process.env.SLUG_PREVIEW_PORT || 5173)),
   },
 })

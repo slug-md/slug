@@ -1,11 +1,12 @@
 import {createEffect, createMemo, createSignal, For, onCleanup, Show} from 'solid-js'
+import {dynamic} from '@solidjs/web'
 import {Button} from './Button'
 import {Composer} from './Composer'
 import {CommentCard} from './CommentCard'
 import {LoadMore} from './LoadMore'
 import {Reactions} from './Reactions'
 import {signInInTab} from './embedLogin'
-import {CommentLanguage, commentMessages, localizedQuery} from './i18n'
+import {CommentLanguage, commentMessages, localizedQuery, useCommentLanguage} from './i18n'
 import {useEmbed} from './useEmbed'
 import {request, type Payload} from './api'
 import type {Comment, Entry, ThreadView, SubjectUpdate} from './types'
@@ -44,29 +45,33 @@ function appendReplyToComment(comment: Comment, parentId: string, reply: Entry):
 export function Discussion() {
   const url = new URL(location.href)
   const frame = useEmbed(url)
-  return (
-    <CommentLanguage value={frame.language}>
-      <Thread {...frame} params={url.searchParams} />
-    </CommentLanguage>
-  )
-}
-
-function Thread({
-  language,
-  embed,
-  metadata,
-  postMetadata,
-  postError,
-  params,
-}: ReturnType<typeof useEmbed> & {params: URLSearchParams}) {
-  const messages = () => commentMessages[language()]
   const loading = document.querySelector<HTMLElement>('.loadingBox')!
-  createEffect(language, lang => {
+  createEffect(frame.language, lang => {
     if (loading.isConnected) loading.querySelector('p')!.textContent = commentMessages[lang].loadingComments
     document.documentElement.lang = lang
     document.title = commentMessages[lang].title + ' · Slug'
   })
+  return (
+    <CommentLanguage value={frame.language}>
+      <Thread frame={frame} params={url.searchParams} loading={loading} />
+    </CommentLanguage>
+  )
+}
 
+interface ThreadProps {
+  params: URLSearchParams
+  frame?: ReturnType<typeof useEmbed>
+  loading?: HTMLElement
+  loginUrl?: string
+}
+
+export function Thread({frame, params, loading, loginUrl}: ThreadProps) {
+  const {embed, metadata, postMetadata, postError} = frame ?? {}
+  const language = useCommentLanguage()
+  const messages = () => commentMessages[language()]
+  const inline = !frame
+  const Title = dynamic(() => (inline ? 'h2' : 'h1'))
+  const ComposerTitle = dynamic(() => (inline ? 'h3' : 'h2'))
   const composerFirst = params.get('inputPosition') === 'top'
   const [order, setOrder] = createSignal<CommentOrder>(
     params.get('order')?.toLowerCase() === 'newest' ? 'NEWEST' : 'OLDEST',
@@ -118,7 +123,7 @@ function Thread({
 
   reload()
     .catch(e => setLoadError((e as Error).message))
-    .finally(() => loading.remove())
+    .finally(() => loading?.remove())
 
   // Returning to an embedded thread can fire focus, visibility and online
   // events together. Explicit reloads after signing in or out must still run.
@@ -163,14 +168,14 @@ function Thread({
       }
     },
     data => {
-      if (data) postMetadata(data)
+      if (data) postMetadata?.(data)
     },
   )
 
   createEffect(
     () => loadError() || actionError(),
     error => {
-      if (error) postError(error)
+      if (error) postError?.(error)
     },
   )
 
@@ -250,21 +255,25 @@ function Thread({
   function ComposerSection() {
     return (
       <div class={composerFirst ? styles.composerTop : undefined}>
-        <h2 class={styles.newCommentHeading}>{messages().add}</h2>
+        <ComposerTitle class={styles.newCommentHeading}>{messages().add}</ComposerTitle>
         <Composer
-          metadata={thread() ? undefined : metadata()}
+          metadata={thread() ? undefined : metadata?.()}
           query={query}
           login={view()?.login}
           locked={Boolean(thread()?.locked)}
           embed={embed}
           threadUrl={threadUrl()}
+          loginUrl={loginUrl}
           authBusy={busy()}
           authError={actionError()}
-          onLogout={() =>
-            void runAction(async () => {
-              await request(query, {}, '/auth/logout')
-              await reload()
-            })
+          onLogout={
+            inline
+              ? undefined
+              : () =>
+                  void runAction(async () => {
+                    await request(query, {}, '/auth/logout')
+                    await reload()
+                  })
           }
           onSignIn={() =>
             void runAction(async () => {
@@ -286,17 +295,20 @@ function Thread({
     )
   }
 
-  const threadTarget = () => (thread() ? {target: thread()?.id} : {metadata: metadata()})
+  const threadTarget = () => (thread() ? {target: thread()?.id} : {metadata: metadata?.()})
 
   return (
     <>
+      <Show when={inline && !view() && !loadError()}>
+        <p role="status">{messages().loadingComments}</p>
+      </Show>
       <Show when={loadError()}>
         <div class={styles.errorNotice}>
           <p class={styles.errorText} role="alert">
             {loadError()}
           </p>
           <div class={styles.errorActions}>
-            {embed && (
+            {(embed || inline) && (
               <a class={styles.attributionLink} href={threadUrl()} target="_blank" rel="noreferrer">
                 {messages().continueThread}
               </a>
@@ -326,7 +338,7 @@ function Thread({
         </div>
         {composerFirst && <ComposerSection />}
         <header class={styles.commentsHeader}>
-          <h1 class={styles.commentsTitle}>
+          <Title class={styles.commentsTitle}>
             {thread() ? (
               <a class={styles.countLink} href={thread()?.url} target="_blank" rel="noreferrer">
                 {countLabel()}
@@ -339,14 +351,17 @@ function Thread({
                 {' · '}
                 {messages().replies(replyCount())}
               </span>
-            )}{' '}
-            <em class={styles.attribution}>
-              - {messages().poweredBy}{' '}
-              <a class={styles.attributionLink} href="https://slug.md/" target="_blank" rel="noreferrer">
-                slug.md
-              </a>
-            </em>
-          </h1>
+            )}
+            {!inline && (
+              <em class={styles.attribution}>
+                {' - '}
+                {messages().poweredBy}{' '}
+                <a class={styles.attributionLink} href="https://slug.md/" target="_blank" rel="noreferrer">
+                  slug.md
+                </a>
+              </em>
+            )}
+          </Title>
           <div class={styles.sort} role="group" aria-label={messages().sort}>
             <button
               class={styles.sortButton}
@@ -376,6 +391,7 @@ function Thread({
                 <>
                   <CommentCard
                     comment={comment()}
+                    inline={inline}
                     viewerLogin={view()?.login}
                     query={query}
                     reload={reload}

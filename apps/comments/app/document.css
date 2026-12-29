@@ -1,0 +1,130 @@
+@import '@primer/primitives/dist/css/primitives.css';
+@import '@primer/primitives/dist/css/functional/themes/light.css';
+@import '@primer/primitives/dist/css/functional/themes/dark.css';
+@import 'github-markdown-css/github-markdown.css';
+@import './style.css';
+
+/* Semantic elements are scoped to the standalone discussion document. */
+/* stylelint-disable selector-max-type */
+:root {
+  color-scheme: light dark;
+}
+
+:root[data-color-mode='light'] {
+  color-scheme: light;
+}
+
+:root[data-color-mode='dark'] {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+blockquote,
+body,
+dd,
+dl,
+figure,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+body {
+  margin: 0;
+  font-family: var(--fontStack-system);
+  font-size: var(--text-body-size-medium);
+  line-height: var(--base-text-lineHeight-normal);
+  color: var(--fgColor-default);
+  background-color: var(--bgColor-default);
+}
+
+main {
+  display: flow-root;
+  max-inline-size: 54rem;
+  margin-inline: auto;
+  padding: var(--base-size-24) var(--base-size-16);
+  overflow-wrap: break-word;
+}
+
+.loadingBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--base-size-12);
+  min-block-size: 200px;
+  color: var(--fgColor-muted);
+}
+
+.loadingLight {
+  display: block;
+}
+
+.loadingDark {
+  display: none;
+}
+
+:root[data-color-mode='dark'] .loadingLight {
+  display: none;
+}
+
+:root[data-color-mode='dark'] .loadingDark {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-color-mode='auto'] .loadingLight {
+    display: none;
+  }
+
+  :root[data-color-mode='auto'] .loadingDark {
+    display: block;
+  }
+}
+
+.landing {
+  display: grid;
+  gap: var(--base-size-8);
+}
+
+:root[data-embed='true'] {
+  scrollbar-width: none;
+}
+
+@supports not (scrollbar-width: none) {
+  :root[data-embed='true']::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+:root[data-embed='true'] body {
+  background-color: transparent;
+}
+
+:root[data-embed='true'] main {
+  max-inline-size: none;
+  padding: 0;
+}
+/* stylelint-enable selector-max-type */
+
+:focus-visible {
+  outline: 2px solid var(--focus-outlineColor);
+  outline-offset: 2px;
+}

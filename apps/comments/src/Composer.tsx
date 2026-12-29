@@ -20,6 +20,7 @@ export interface ComposerProps {
   locked?: boolean
   embed?: boolean
   threadUrl?: string
+  loginUrl?: string
   authBusy?: boolean
   authError?: string
   onLogout?: () => void
@@ -229,7 +230,7 @@ export function Composer(props: ComposerProps) {
               {previewLoading() ? (
                 <p class={styles.previewPlaceholder}>{messages().rendering}</p>
               ) : previewHtml() ? (
-                <SafeHtml html={previewHtml()} class="markdown-body" preview />
+                <SafeHtml html={previewHtml()} preview />
               ) : (
                 <p class={styles.previewPlaceholder}>{messages().emptyPreview}</p>
               )}
@@ -284,7 +285,7 @@ export function Composer(props: ComposerProps) {
           </Button>
         ) : (
           <LinkButton
-            href={'/auth/login?' + localizedQuery(props.query, language())}
+            href={props.loginUrl ?? '/auth/login?' + localizedQuery(props.query, language())}
             target={props.embed ? '_blank' : '_self'}
             rel="noreferrer"
             variant="primary"

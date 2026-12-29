@@ -68,6 +68,14 @@ Enable Discussions and [install Slug.md](https://github.com/apps/slug-md/install
 
 A missing category or service outage produces a warning and the blog still publishes. Automatic checks are skipped for local development, private repositories and builds with `upload: false`. No GitHub token is sent to the comments service.
 
+### Share posts on Community
+
+Set `community: true` in `slug.yml` and publish to GitHub Pages to share full articles in the Community feed and on your profile. Your blog remains the canonical source. Readers can [follow you or your topics on Community](apps/community/README.md#follow-authors-and-topics) to see articles and forum discussions together. When comments are enabled, readers on both sites can participate in the same GitHub discussion.
+
+Install the Community host's GitHub App on your public personal repository. Sign in to Community as the owner, open **Profile → Manage blogs**, enter the repository name and choose **Connect blog**. For an existing connection, use **Sync now** after publishing or wait for the scheduled check.
+
+Sharing is off by default. Enabling it publishes a public `community.json` index and compiled articles under `/community/articles/`. The build makes no requests to Community. To stop sharing, remove the setting or set `community: false` and republish. See the [Community guide](apps/community/README.md#connect-a-blog) for limits and removal.
+
 ### Publishing checks
 
 For deployment, grant the build job `pages: read` and choose **GitHub Actions** under **Settings → Pages → Source**. Slug stops if branch publishing could overwrite the deployment. A build summary lists the site link, post count and comments status. A warning identifies unlisted root Markdown files such as `Example GFM.md`; move them into `posts/` or register them under `pages`.
@@ -125,11 +133,13 @@ Run these commands at the root of each checkout.
 | `pnpm ports` | Show the ports assigned to this checkout. |
 | `pnpm dev` | Start the standalone blog. |
 | `pnpm dev:comments` | Start the optional [local comments Worker](apps/comments/README.md). |
+| `pnpm dev:community` | Start the [community forum](apps/community/README.md) with local D1, sample discussions and a demo login. |
 | `pnpm --filter blog build:pages && pnpm preview` | Build, verify and serve the Pages artifact. |
 | `pnpm verify` | Run typechecking, lint and Vitest. |
-| `pnpm test:e2e` | Install missing browsers in the shared Playwright cache, then test the blog and comments. |
+| `pnpm test:workers` | Build Community and Comments, then check their service binding locally without credentials. |
+| `pnpm test:e2e` | Install missing browsers in the shared Playwright cache, then test the blog, comments and community. |
 
-Linked worktrees derive their ports from the checkout path. If a port is busy, set `SLUG_PORT_BASE` to the start of seven free consecutive ports in each shell for that worktree, for example `export SLUG_PORT_BASE=24000`. The main checkout keeps its usual defaults.
+Linked worktrees derive their ports from the checkout path. If a port is busy, set `SLUG_PORT_BASE` to the start of nine free consecutive ports in each shell for that worktree, for example `export SLUG_PORT_BASE=24000`. The main checkout keeps its usual defaults.
 
 After integrating the change, stop the servers and save any ignored files you need. Remove a manual checkout from the main one with `git worktree remove ../slug-task`. The branch remains available.
 
@@ -428,7 +438,7 @@ When `upload` is enabled (the default), the action resolves the site's base URL 
 
 1. **Static generator — nearly complete.** Finish and validate the publishing flow from a user's Markdown repository through GitHub Actions to Pages.
 2. **Optional comments — implemented.** Enable the hosted widget to read GitHub Discussions, post Markdown comments and replies, or react from an article. Readers can use the same server-side login on the hosted thread if their browser blocks the iframe session. See the [blog setup, Worker deployment and smoke test](apps/comments/README.md).
-3. **Blog aggregation — planned.** Authors can opt into submitting articles to the backend during Pages deployment. Visitors will be able to browse submitted articles, read their comments and comment from the aggregate site.
-4. **Forum — planned.** Forum posts and comments will share the hosted login and use the same article and comment presentation as the blogs.
+3. **Community forum — first version.** [Slug Community](apps/community/README.md) uses Vinext to render the feed, topics and discussions on Cloudflare Workers from D1. Readers can browse without JavaScript, sign in with GitHub, edit their profiles, write Markdown posts and replies, upvote discussions and top-level comments, and react with emoji. A blog is optional.
+4. **Blog publishing — first version.** [Connect a blog](apps/community/README.md#connect-a-blog) to share full articles on the Community feed and your profile. Push Markdown to GitHub to publish edits. Community refreshes articles and uses the original GitHub Discussions for comments, votes and reactions. Readers can browse topics and follow authors and topics to build a private, chronological feed. They can also [bookmark posts and organize them in private reading lists](apps/community/README.md#bookmarks-and-reading-lists).
 
-The implementation includes [the generator](apps/blog), [the comments service](apps/comments) and [the shared article and embed contract](packages/contract). See [AGENTS.md](AGENTS.md) for contributor guidance and checks.
+The implementation includes [the generator](apps/blog), [the comments service](apps/comments), [the community](apps/community) and [the shared article and embed contract](packages/contract). See [AGENTS.md](AGENTS.md) for contributor guidance and checks.

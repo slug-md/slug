@@ -1,5 +1,6 @@
 import '@github/relative-time-element'
 import {createMemo, createSignal, For, Show} from 'solid-js'
+import {dynamic} from '@solidjs/web'
 import clsx from 'clsx'
 import type {Comment, Entry, Page, SubjectUpdate} from './types'
 import {useCommentLanguage, useCommentMessages} from './i18n'
@@ -88,6 +89,7 @@ function EntryMeta(props: {author: Author; entry: Entry}) {
 
 interface CommentCardProps {
   comment: Comment
+  inline?: boolean
   canWrite: boolean
   viewerLogin?: string | null
   query: string
@@ -97,8 +99,9 @@ interface CommentCardProps {
   onError?: (message: string) => void
 }
 
-function Reply(props: Pick<CommentCardProps, 'canWrite' | 'viewerLogin' | 'onMutate'> & {entry: Entry}) {
+function Reply(props: Pick<CommentCardProps, 'inline' | 'canWrite' | 'viewerLogin' | 'onMutate'> & {entry: Entry}) {
   const messages = useCommentMessages()
+  const Title = dynamic(() => (props.inline ? 'h4' : 'h3'))
   const author = createMemo(() => resolveAuthor(props.entry))
   return (
     <li class={styles.reply} data-viewer-authored={isViewerEntry(props.entry, props.viewerLogin) ? 'true' : undefined}>
@@ -107,11 +110,11 @@ function Reply(props: Pick<CommentCardProps, 'canWrite' | 'viewerLogin' | 'onMut
       </Show>
       <div class={styles.replyContent}>
         <Show when={!props.entry.deletedAt} fallback={<p class={styles.deleted}>{messages().deletedReply}</p>}>
-          <h3 class={styles.replyTitle}>
+          <Title class={styles.replyTitle}>
             <EntryMeta entry={props.entry} author={author()} />
-          </h3>
+          </Title>
           <Show when={!props.entry.isMinimized} fallback={<p class={styles.minimized}>{messages().minimized}</p>}>
-            <SafeHtml class={clsx(styles.replyBody, 'markdown-body')} html={props.entry.bodyHTML} />
+            <SafeHtml class={styles.replyBody} html={props.entry.bodyHTML} />
           </Show>
           <footer class={styles.replyFooter}>
             <Reactions
@@ -129,6 +132,7 @@ function Reply(props: Pick<CommentCardProps, 'canWrite' | 'viewerLogin' | 'onMut
 }
 
 export function CommentCard(props: CommentCardProps) {
+  const Title = dynamic(() => (props.inline ? 'h3' : 'h2'))
   const messages = useCommentMessages()
   const [editor, setEditor] = createSignal<'closed' | 'open' | 'hidden'>('closed')
   let replyTrigger!: HTMLButtonElement
@@ -221,17 +225,17 @@ export function CommentCard(props: CommentCardProps) {
           fallback={<p class={clsx(styles.commentBody, styles.deleted)}>{messages().deleted}</p>}
         >
           <header class={styles.commentHeader}>
-            <h2 class={styles.commentTitle}>
+            <Title class={styles.commentTitle}>
               <Avatar author={author()} />
               <EntryMeta entry={props.comment} author={author()} />
-            </h2>
+            </Title>
           </header>
 
           <Show
             when={!props.comment.isMinimized}
             fallback={<p class={clsx(styles.commentBody, styles.minimized)}>{messages().minimized}</p>}
           >
-            <SafeHtml class={clsx(styles.commentBody, 'markdown-body')} html={props.comment.bodyHTML} />
+            <SafeHtml class={styles.commentBody} html={props.comment.bodyHTML} />
           </Show>
 
           <footer class={styles.commentFooter}>
@@ -274,6 +278,7 @@ export function CommentCard(props: CommentCardProps) {
                 {reply => (
                   <Reply
                     entry={reply()}
+                    inline={props.inline}
                     viewerLogin={props.viewerLogin}
                     canWrite={props.canWrite}
                     onMutate={mutateReply}

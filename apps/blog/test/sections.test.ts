@@ -1,10 +1,19 @@
 import {loadRepositorySiteConfig} from '../src/build/site-config'
+import {createHash} from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {compilePublication} from '../src/build/compile-publication'
-import {archiveGroups, countPosts} from '../src/build/article-groups'
+import {archiveGroups, countPosts, publicationManifests} from '../src/build/article-groups'
+import {publicationImages} from '../src/build/assets'
+import {copyPublicationAssets} from '../scripts/copy-assets'
+import {
+  COMMUNITY_IMAGE_MAX_BYTES,
+  communityArticlePath,
+  parseCommunityBody,
+  parseCommunityManifest,
+} from '@slug/contract'
 import {previewRoutes} from '../scripts/check'
 import {buildSearchIndex, searchDocuments} from '../src/build/search-index'
 import {treeNavigation} from '../src/lib/tree-navigation'
@@ -709,7 +718,7 @@ it('verifies the full Solid archive under a project prefix before replacing the 
   const {tsImport} = await import('tsx/esm/api')
   const {renderSolid}: typeof import('../scripts/build-solid') = await tsImport('../scripts/build-solid.ts', import.meta.url)
   const section = '湖 100%'
-  write('slug.yml', `lang: en\nsections: {"${section}": posts}`)
+  write('slug.yml', `lang: en\ncommunity: true\ncomments: true\nsections: {"${section}": posts}`)
   for (let n = 1; n <= PAGE_SIZE; n++) {
     write(section + '/' + n + '.md', dated + '# Note ' + n)
     if (n < PAGE_SIZE) write('posts/' + n + '.md', dated + '# Post ' + n)
@@ -729,6 +738,13 @@ it('verifies the full Solid archive under a project prefix before replacing the 
   expect(read('posts/index.html').match(/data-post-row="/g)).toHaveLength(PAGE_SIZE)
   expect(fs.existsSync(path.join(dir, pageDirectory('posts')))).toBe(false)
 
+  // Community indexes only posts, independent of how Home paginates activity.
+  const manifest = parseCommunityManifest(JSON.parse(read('community.json')))
+  expect(manifest.articles).toHaveLength(PAGE_SIZE)
+  const lake = manifest.articles.find(item => item.title === 'Lake')!
+  expect(lake.discussionUrl).toBe(config().baseUrl + '/posts/lake')
+  const bodyFile = communityArticlePath(lake.bodyHash)
+  expect(parseCommunityBody(JSON.parse(read(bodyFile))).translations).toHaveLength(2)
   const verify = () => verifyPagesArtifact(dir, model, [], PAGE_SIZE)
   function corrupt(file: string, change: (html: string) => string, expected: string) {
     const original = read(file)
@@ -739,6 +755,7 @@ it('verifies the full Solid archive under a project prefix before replacing the 
   for (const file of [home + '/3.txt', home + '/2024.json', notes + '/all.json']) {
     corrupt(file, () => '', 'MISSING_ARTIFACT_FILE')
   }
+  corrupt(bodyFile, () => '{}', 'INVALID_COMMUNITY_BODY')
   corrupt(home + '/3.html', html => html.replace(encoded, '/wrong'), 'MISSING_HOME_LINK')
   corrupt(notes + '/2.html', html => html.replace(encoded, '/wrong'), 'MISSING_POSTS_INDEX_LINK')
   corrupt(notes + '/2.html', html => html.replace('rel="canonical"', ''), 'CANONICAL_MISMATCH')
@@ -761,6 +778,168 @@ it('verifies the full Solid archive under a project prefix before replacing the 
   await expect(buildStaticSite(config(), {renderPages: renderSolid})).rejects.toThrow('reserved pagination directory')
   expect(read('index.html')).toBe(previous)
 }, 120000)
+
+it('indexes only published posts and preserves the first public translation and shared discussion', async () => {
+  write(
+    'slug.yml',
+    'community: true\ncomments: {origin: https://comments.example.org, category: journal}\npages: [about.md]',
+  )
+  write('about.md', '# About')
+  write('notes/note.md', dated + '# Note')
+  write('posts/draft.md', translatedPost('translationKey: lake\nlang: de\ndraft: true', 'Hidden', '2024-01-01'))
+  write(
+    'posts/first.md',
+    translatedPost(
+      'translationKey: lake\ncomments: false\ntags: [two words, Travel, photos, travel]',
+      'Lake',
+      '2024-02-01',
+    ),
+  )
+  write('posts/%41.md', translatedPost('translationKey: lake\nlang: fr', 'Lac', '2024-03-01'))
+  write('posts/lake.md', translatedPost('translationKey: lake\nlang: it', 'Lago'))
+  write('posts/other.md', translatedPost('comments: false', 'Other'))
+  const {model} = await compilePublication({...config(), drafts: true})
+  const manifests = publicationManifests(model)
+  const baseUrl = config().baseUrl
+  expect(JSON.parse(manifests['community.json']!)).toEqual({
+    version: 1,
+    owner: 'octo',
+    repo: 'journal',
+    baseUrl,
+    commentsOrigin: 'https://comments.example.org',
+    category: 'journal',
+    articles: [
+      {
+        title: 'Other',
+        canonicalUrl: baseUrl + '/posts/other',
+        bodyHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+        description: 'Other',
+        topics: [],
+        publishedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        title: 'Lake',
+        canonicalUrl: baseUrl + '/posts/first',
+        bodyHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+        description: 'Lake',
+        topics: ['travel', 'photos'],
+        publishedAt: '2024-02-01T00:00:00.000Z',
+        discussionUrl: baseUrl + '/posts/%2541',
+      },
+    ],
+  })
+  expect(Object.keys(JSON.parse(manifests['comments.json']!).articles)).toEqual(['/journal/posts/%41'])
+  const {model: published} = await compilePublication(config())
+  expect(publicationManifests(published)).toEqual(manifests)
+})
+
+it('shares one compiled version and only public posts as translations when explicitly opted in', async () => {
+  write('slug.yml', 'community: true\ncomments: {origin: https://comments.example.org}\npages: [about.md]')
+  write('posts/first.md', translatedPost('translationKey: lake\ncomments: false', 'Lake\n\n## Birds', '2024-01-01'))
+  write('posts/%41.md', translatedPost('translationKey: lake\nlang: fr', 'Lac'))
+  write('posts/draft.md', translatedPost('translationKey: lake\nlang: de\ndraft: true', 'Hidden', '2022-01-01'))
+  write('notes/extra.md', translatedPost('translationKey: lake\nlang: es', 'Notes'))
+  write('about.md', '---\ntranslationKey: lake\nlang: ja\n---\n# Page')
+  const {model} = await compilePublication({...config(), drafts: true})
+  const bodies: string[] = []
+  const manifests = publicationManifests(model, (_, json) => bodies.push(json))
+  const {articles} = JSON.parse(manifests['community.json']!)
+  const prefix = config().baseUrl + '/posts/'
+  expect(articles).toHaveLength(1)
+  expect(articles[0]).toMatchObject({canonicalUrl: prefix + 'first', discussionUrl: prefix + '%2541'})
+  expect(bodies).toHaveLength(1)
+  expect(JSON.parse(bodies[0]!)).toMatchObject({
+    canonicalUrl: prefix + 'first',
+    html: expect.stringContaining('Birds'),
+    toc: [{depth: 2, text: 'Birds'}],
+    translations: [
+      {lang: 'en', canonicalUrl: prefix + 'first'},
+      {lang: 'fr', canonicalUrl: prefix + '%2541'},
+    ],
+  })
+  const {model: published} = await compilePublication(config())
+  expect(publicationManifests(published)).toEqual(manifests)
+  published.articles.find(post => post.stem === 'first')!.html += '<p>Edit</p>'
+  const edited = JSON.parse(publicationManifests(published)['community.json']!).articles[0]
+  expect(edited.bodyHash).not.toEqual(articles[0].bodyHash)
+  const disabled = await compilePublication({...config(), community: false})
+  const emit = vi.fn()
+  expect(publicationManifests(disabled.model, emit)['community.json']).toBeUndefined()
+  expect(emit).not.toHaveBeenCalled()
+})
+
+it('reserves the body directory only when Community is enabled', async () => {
+  write('slug.yml', 'pages: [community.md]')
+  write('community.md', '# Local community')
+  await expect(compilePublication(config())).resolves.toBeDefined()
+  await expect(compilePublication({...config(), community: true})).rejects.toThrow(/DUPLICATE_OUTPUT_PATH/)
+  write('slug.yml', 'community: true')
+  write('posts/test.md', dated.replace('published:', 'aliases: [/community/articles/example]\npublished:') + '# Test')
+  await expect(compilePublication(config())).rejects.toThrow(/DUPLICATE_ALIAS/)
+})
+
+it('includes the exact staged image digests for a full article and updates the body hash when only an image changes', async () => {
+  write('slug.yml', 'community: true')
+  write(
+    'posts/photo/index.md',
+    dated + '# Photo\n\n![Local](cover.webp) ![Again](cover.webp) ![Global](/assets/%E7%8C%AB%20100%25.JPG?v=1#pic)\n\n' +
+      '[Download](data.csv) ![Vector](map.svg) ![Large](large.gif) ![External](https://cdn.example.org/remote.jpg)',
+  )
+  write('posts/photo/cover.webp', 'cover')
+  write('posts/photo/data.csv', 'data')
+  write('posts/photo/map.svg', '<svg></svg>')
+  write('posts/photo/large.gif', '')
+  fs.truncateSync(path.join(root, 'posts/photo/large.gif'), COMMUNITY_IMAGE_MAX_BYTES + 1)
+  write('assets/猫 100%.JPG', 'x'.repeat(200000))
+  const {model} = await compilePublication(config())
+  const out = config().outputDir
+  copyPublicationAssets(model, root, out)
+  const image = publicationImages(out, model.site.baseUrl)
+  expect(image('assets/猫 100%.JPG')).toBe(image('assets/猫 100%.JPG'))
+  const bodies: string[] = []
+  const emit = (_: string, json: string) => bodies.push(json)
+  const before = publicationManifests(model, emit, image)
+  const hash = (bytes: string) => createHash('sha256').update(bytes).digest('hex')
+  const body = parseCommunityBody(JSON.parse(bodies[0]!))
+  expect(body.images).toHaveLength(2)
+  expect(body.html).toContain('/journal/__slug_assets/posts/photo/large.gif')
+  expect(body.images).toContainEqual({url: model.site.baseUrl + '/__slug_assets/posts/photo/cover.webp', hash: hash('cover')})
+  expect(body.images).toContainEqual({url: model.site.baseUrl + '/assets/%E7%8C%AB%20100%25.JPG', hash: hash('x'.repeat(200000))})
+  fs.writeFileSync(path.join(out, 'assets/猫 100%.JPG'), 'edited')
+  const after = publicationManifests(model, emit, publicationImages(out, model.site.baseUrl))
+  expect(after['community.json']).not.toEqual(before['community.json'])
+  expect(bodies[1]).toContain(hash('edited'))
+})
+
+it('requires explicit Community opt-in, supports inline overrides, and skips local-only previews', async () => {
+  write('slug.yml', 'community: false')
+  const inline = (source: string) => loadRepositorySiteConfig(root, 'community: ' + source)
+  expect(inline('true').config.community).toBe(true)
+  expect(inline('full').diagnostics).toMatchObject([{field: 'community', file: 'Action config', line: 1}])
+  expect(inline('"true"').diagnostics).toMatchObject([{field: 'community', file: 'Action config', line: 1}])
+  write('slug.yml', 'community: true')
+  expect(inline('false').config.community).toBe(false)
+  const {model, warnings} = await compilePublication({
+    ...config(),
+    allowLocalBaseUrl: true,
+    baseUrl: 'http://localhost:4173',
+  })
+  expect(warnings.join('\n')).toContain('Skipping community.json')
+  expect(publicationManifests(model)['community.json']).toBeUndefined()
+  const noRemote = await compilePublication({...config(), owner: ''})
+  expect(publicationManifests(noRemote.model)['community.json']).toBeUndefined()
+})
+
+it('leaves local Comments preview URLs out of the public Community manifest', async () => {
+  write('slug.yml', 'community: true\ncomments: {origin: http://localhost:8787}')
+  write('posts/entry.md', dated + '# Post')
+  const {model} = await compilePublication({...config(), allowLocalBaseUrl: true})
+  const manifests = publicationManifests(model)
+  expect(manifests['comments.json']).toContain('/journal/posts/entry')
+  const manifest = JSON.parse(manifests['community.json']!)
+  expect(manifest).not.toHaveProperty('commentsOrigin')
+  expect(manifest.articles[0]).not.toHaveProperty('discussionUrl')
+})
 
 it('links translated articles using published routes, with the configured language first', async () => {
   write('slug.yml', 'lang: zh-CN\npages: [walk.md]\nnav: [/, /posts]')

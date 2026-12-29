@@ -1,0 +1,18 @@
+{
+  "name": "slug-community-demo",
+  "main": "local.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {"binding": "ASSETS", "run_worker_first": true},
+  "r2_buckets": [{"binding": "ARTICLES", "bucket_name": "slug-community-articles"}],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "slug-community-demo",
+      "database_id": "local-demo",
+      "migrations_dir": "../migrations",
+    },
+  ],
+}

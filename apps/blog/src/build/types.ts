@@ -127,6 +127,7 @@ export interface SiteRecord {
   encodedBasePath: string
   decodedBasePath: string
   timezone: string
+  community: boolean
   commentsOrigin?: string
   comments: boolean
   commentsInputPosition?: CommentInputPosition
@@ -173,6 +174,8 @@ export interface ArticleTranslation {
 }
 
 export interface ArticleRecord extends ArticleSummary {
+  /** Only present when a preview explicitly admits a draft. */
+  draft?: boolean
   /** Includes the current version, in the same order on every translation. */
   translations?: ArticleTranslation[]
   /** The earliest dated version. Omitted on that version and on independent posts. */
@@ -242,6 +245,7 @@ export interface BuildConfig {
   discussionCategory?: string
   sha: string
   timezone?: string
+  community?: boolean
   commentsOrigin?: string
   comments?: boolean
   commentsInputPosition?: CommentInputPosition

@@ -26,6 +26,15 @@ export default defineConfig([
   jsxA11y.flatConfigs.recommended,
   {...nextPlugin.configs['core-web-vitals'], ignores: ['apps/comments/**', 'apps/blog/solid/**']},
   {
+    files: ['apps/community/src/**/*.tsx'],
+    rules: {
+      // Community uses document navigation and server-rendered pages.
+      '@next/next/no-html-link-for-pages': 'off',
+      // Community serves inline illustrations and GitHub avatars without an image optimizer.
+      '@next/next/no-img-element': 'off',
+    },
+  },
+  {
     name: 'workspace/env-and-next',
     languageOptions: {
       globals: {

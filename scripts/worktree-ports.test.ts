@@ -25,7 +25,8 @@ it('keeps the main checkout defaults and picks stable, separate ports in a linke
 
 it('moves the entire block together and rejects overrides that leave a listener out of range', () => {
   expect(worktreePorts('.', '30000')).toMatchObject({blog: 30000, comments: 30001, commentsTest: 30006})
-  for (const invalid of ['foo', '1.5', '1023', '65530']) {
+  expect(worktreePorts('.', '65527').communityTest).toBe(65535)
+  for (const invalid of ['foo', '1.5', '1023', '65528']) {
     expect(() => worktreePorts('.', invalid)).toThrow('SLUG_PORT_BASE')
   }
 })

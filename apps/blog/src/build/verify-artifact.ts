@@ -1,13 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import {COMMENTS_MANIFEST, encodePathSegment} from '@slug/contract'
-import {commentsManifest, countPosts} from './article-groups'
+import {COMMUNITY_ARTICLES_DIR, encodePathSegment} from '@slug/contract'
+import {countPosts, publicationManifests} from './article-groups'
 import {resolveAliasTarget} from './aliases'
 import {searchCacheTag} from './search-index'
 import {searchablePage} from '../lib/search'
 import {pageDirectory} from '../lib/pagination'
 import type {IndexFile} from 'pagefind'
-import {publicationAssetOutputPath} from './assets'
+import {publicationAssetOutputPath, publicationImages} from './assets'
 import {BuildDiagnosticsError, type ArticleRecord, type BuildDiagnostic, type PublicationModel} from './types'
 
 function decodeHtmlEntities(raw: string): string {
@@ -392,14 +392,32 @@ export function verifyPagesArtifact(
       })
     }
   }
-  const manifest = path.join(outputDir, COMMENTS_MANIFEST)
-  const expected = model.site.comments ? commentsManifest(model) : undefined
-  if ((fs.existsSync(manifest) ? fs.readFileSync(manifest, 'utf8') : undefined) !== expected) {
-    diagnostics.push({
-      file: COMMENTS_MANIFEST,
-      code: 'INVALID_MANIFEST',
-      message: 'Comments manifest does not match the publication',
-    })
+  const bodies = new Set<string>()
+  const image = model.site.community ? publicationImages(outputDir, model.site.baseUrl) : undefined
+  const manifests = publicationManifests(model, (file, expected) => {
+    bodies.add(file)
+    const target = path.join(outputDir, file)
+    if (!fs.statSync(target, {throwIfNoEntry: false})?.isFile() || !fs.readFileSync(target).equals(Buffer.from(expected))) {
+      diagnostics.push({file, code: 'INVALID_COMMUNITY_BODY', message: 'Missing or outdated Community article body'})
+    }
+  }, image)
+  const bodyDirectory = path.join(outputDir, COMMUNITY_ARTICLES_DIR)
+  if (fs.existsSync(bodyDirectory)) {
+    for (const name of fs.readdirSync(bodyDirectory)) {
+      const file = COMMUNITY_ARTICLES_DIR + '/' + name
+      if (name.endsWith('.json') && !bodies.has(file))
+        diagnostics.push({file, code: 'INVALID_COMMUNITY_BODY', message: 'Unlisted Community article body'})
+    }
+  }
+  for (const [file, expected] of Object.entries(manifests)) {
+    const manifest = path.join(outputDir, file)
+    if ((fs.existsSync(manifest) ? fs.readFileSync(manifest, 'utf8') : undefined) !== expected) {
+      diagnostics.push({
+        file,
+        code: 'INVALID_MANIFEST',
+        message: `${file} does not match the publication`,
+      })
+    }
   }
 
   // Ensure all referenced local assets were copied into the artifact

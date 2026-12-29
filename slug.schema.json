@@ -57,6 +57,11 @@
       "type": "string",
       "description": "Optional license URL override (prefer 'license.url' when configuring license as an object)."
     },
+    "community": {
+      "type": "boolean",
+      "default": false,
+      "description": "Publish the article index and full posts for Slug Community."
+    },
     "comments": {
       "description": "Use auto (default), true, false, a custom origin or widget settings.",
       "oneOf": [

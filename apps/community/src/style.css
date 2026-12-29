@@ -1,0 +1,85 @@
+/* Document defaults for the community host. */
+/* stylelint-disable selector-max-type */
+:root {
+  color-scheme: light dark;
+  scroll-padding-block-start: 1.5rem;
+}
+
+*,
+*::after,
+*::before {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bgColor-default);
+  color: var(--fgColor-default);
+  font-family: var(--fontStack-system);
+  font-size: var(--text-body-size-medium);
+  line-height: var(--base-text-lineHeight-normal);
+}
+
+:where(a) {
+  color: var(--fgColor-accent);
+  text-decoration: none;
+}
+
+:where(a:hover) {
+  text-decoration: underline;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1,
+h2 {
+  line-height: var(--base-text-lineHeight-tight);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+h1 {
+  font-size: var(--text-title-size-large);
+  letter-spacing: -0.025em;
+}
+
+h2 {
+  font-size: var(--text-title-size-small);
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: var(--borderWidth-thick) solid var(--focus-outlineColor);
+  outline-offset: 3px;
+}
+
+input:user-invalid,
+textarea:user-invalid {
+  outline: var(--borderWidth-thick) solid var(--borderColor-danger-emphasis);
+}
+
+[role='alert'] {
+  color: var(--fgColor-danger);
+  margin-block: var(--base-size-12);
+}
+
+.markdown-body {
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  input,
+  textarea {
+    font-size: var(--text-body-size-large);
+  }
+}
+/* stylelint-enable selector-max-type */

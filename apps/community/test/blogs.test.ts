@@ -1,0 +1,563 @@
+import {createHash} from 'node:crypto'
+import type {GetServerSidePropsContext} from 'next'
+import {
+  communityArticlePath,
+  communityTopics,
+  MANIFEST_MAX_BYTES,
+  serializeCommunityBody,
+  serializeCommunityManifest,
+  type CommunityArticle,
+  type CommunityBody,
+  type CommunityManifest,
+} from '@slug/contract'
+import {afterAll, beforeAll, beforeEach, expect, it, vi} from 'vitest'
+import {getPlatformProxy} from 'wrangler'
+import {articleUrl} from '../src/urls'
+import type {Env} from '../worker'
+import {articleImage} from '../worker/article-image'
+import {listBlogs, manageBlogs, refreshDue} from '../worker/blogs'
+import {setFollowing} from '../worker/follows'
+import {feed} from '../worker/forum'
+import {profile} from '../worker/profiles'
+import {collectArticles} from '../worker/publication'
+import {readArticle} from '../worker/reader'
+import {reading, rendering} from '../worker/render'
+import {migrate} from './database'
+
+const origin = 'https://community.example'
+const viewer = {id: 12, login: 'writer'}
+const site = {repoId: 37, ownerId: viewer.id, owner: 'Writer', repo: 'Journal', baseUrl: 'https://blog.example/100%25'}
+const {repoId, owner, repo, baseUrl} = site
+const article = {
+  canonicalUrl: baseUrl + '/posts/%E7%8C%AB%20100%25',
+  title: '猫 100%',
+  description: 'A post',
+  publishedAt: '2025-02-01T00:00:00.000Z',
+}
+const discussionUrl = baseUrl + '/posts/%2541'
+
+const verify = vi.fn<Env['COMMENTS']['fetch']>()
+const pages = vi.fn<NonNullable<Env['PAGES']>['fetch']>()
+type TestEnv = Env & Required<Pick<Env, 'ARTICLES'>>
+let env: TestEnv
+let dispose: () => Promise<void>
+beforeAll(async () => {
+  const proxy = await getPlatformProxy<Pick<TestEnv, 'DB' | 'ARTICLES'>>({
+    configPath: new URL('../worker/wrangler.jsonc', import.meta.url).pathname,
+    persist: false,
+  })
+  dispose = proxy.dispose
+  env = {
+    DB: proxy.env.DB,
+    ARTICLES: proxy.env.ARTICLES,
+    COMMENTS: {fetch: verify},
+    PAGES: {fetch: pages},
+    ASSETS: {fetch: vi.fn()},
+  }
+  await migrate(env.DB)
+})
+afterAll(async () => dispose?.())
+beforeEach(async () => {
+  const {DB} = env
+  await DB.batch([
+    DB.prepare('DELETE FROM author_follows'),
+    DB.prepare('DELETE FROM blog_articles'),
+    DB.prepare('DELETE FROM blog_sources'),
+    DB.prepare('DELETE FROM article_cleanup'),
+  ])
+  const keys = await storedKeys()
+  if (keys.length) await env.ARTICLES.delete(keys)
+  verify.mockReset().mockImplementation(async () => Response.json(site))
+  pages.mockReset()
+  publish(files, manifest.commentsOrigin)
+})
+
+const connect = () => manageBlogs(env, origin, viewer, {action: 'connect', repo: 'journal'})
+const sync = () => manageBlogs(env, origin, viewer, {action: 'sync', repoId})
+const articles = async () => (await feed(env.DB, new URLSearchParams({kind: 'article'}), null)).items
+const blogs = () => listBlogs(env.DB, viewer)
+const due = () => env.DB.prepare('UPDATE blog_sources SET next_check=0').run()
+const storedKeys = async () => (await env.ARTICLES.list()).objects.map(object => object.key)
+const read = (id: string, commentsOrigin?: string) => readArticle(env.DB, env.ARTICLES, id, origin, commentsOrigin)
+
+const body: CommunityBody = {
+  version: 1,
+  canonicalUrl: article.canonicalUrl,
+  lang: 'ja',
+  html: '<h1>猫</h1><h2 id="map">Map</h2><img src="../city.png" onerror="bad()"><script>bad()</script>',
+  tags: ['cats', 'travel'],
+  toc: [{id: 'map', depth: 2, text: 'Map'}],
+  readingTime: 4,
+  modifiedAt: article.publishedAt,
+}
+
+function published(post = body, content = serializeCommunityBody(post)) {
+  const bodyHash = createHash('sha256').update(content).digest('hex')
+  const entry: CommunityArticle = {
+    ...article,
+    canonicalUrl: post.canonicalUrl,
+    topics: communityTopics(post.tags),
+    discussionUrl,
+    bodyHash,
+  }
+  return {entry, url: baseUrl + '/' + communityArticlePath(bodyHash), content}
+}
+
+function standalone(stem: string, publishedAt: string) {
+  const file = published({...body, tags: [], canonicalUrl: baseUrl + '/posts/' + stem, modifiedAt: publishedAt})
+  file.entry.publishedAt = publishedAt
+  delete file.entry.discussionUrl
+  return file
+}
+
+const first = published()
+const files = [first, standalone('plain', '2024-01-01T00:00:00.000Z'), standalone('future', '2999-01-01T00:00:00.000Z')]
+const manifest: CommunityManifest = {
+  version: 1,
+  owner,
+  repo,
+  baseUrl,
+  commentsOrigin: 'https://comments.example',
+  category: 'notes',
+  articles: files.map(file => file.entry),
+}
+
+function publish(files: ReturnType<typeof published>[], commentsOrigin = origin) {
+  const index = serializeCommunityManifest({...manifest, commentsOrigin, articles: files.map(file => file.entry)})
+  pages.mockImplementation(async request => {
+    if (request.url === baseUrl + '/community.json') return new Response(index)
+    const file = files.find(item => item.url === request.url)
+    return file ? new Response(file.content) : new Response(null, {status: 404})
+  })
+}
+
+it('indexes the verified Pages manifest and preserves the shared Comments identity exactly once encoded', async () => {
+  await connect()
+  const [verification] = verify.mock.calls[0]
+  expect(verification.url).toBe(origin + '/auth/pages?owner=writer&repo=journal')
+  const [request] = pages.mock.calls[0]
+  expect(request.url).toBe(baseUrl + '/community.json')
+  expect(request.redirect).toBe('manual')
+  expect(Object.fromEntries(request.headers)).toEqual({accept: 'application/json'})
+  expect(pages.mock.calls.slice(1).map(([request]) => request.url)).toEqual([first.url, files[1].url])
+  expect(await storedKeys()).toHaveLength(2)
+  expect(await blogs()).toEqual([{repoId, repo, baseUrl, articles: 2, syncedAt: expect.any(Number)}])
+  const threadUrl =
+    'https://comments.example/thread/?owner=Writer&repo=Journal&article=' +
+    encodeURIComponent(discussionUrl) +
+    '&category=notes'
+  const rows = await articles()
+  expect(rows).toMatchObject([
+    {
+      kind: 'article',
+      author: {id: viewer.id, login: owner},
+      canonicalUrl: article.canonicalUrl,
+      threadUrl,
+      createdAt: Date.parse(article.publishedAt),
+      title: article.title,
+      excerpt: article.description,
+      topic: 'cats',
+      topics: ['cats', 'travel'],
+    },
+    {canonicalUrl: baseUrl + '/posts/plain'},
+  ])
+  expect(rows[1]).not.toHaveProperty('threadUrl')
+  expect(await profile(env.DB, viewer.id, null, null)).toMatchObject({articleCount: 2, items: [{threadUrl}, {}]})
+})
+
+it('replaces all indexed topics on a metadata edit even if the body and first topic stay unchanged', async () => {
+  await connect()
+  const [{id}] = await articles()
+  const indexed = async () =>
+    (await env.DB.prepare('SELECT article_id AS id, topic, position FROM blog_article_topics ORDER BY position').all())
+      .results
+  expect(await indexed()).toEqual([
+    {id, topic: 'cats', position: 0},
+    {id, topic: 'travel', position: 1},
+  ])
+  pages.mockClear()
+  publish([{...first, entry: {...first.entry, topics: ['cats', 'parks', 'dogs']}}])
+  await sync()
+  expect(pages).toHaveBeenCalledTimes(1)
+  expect((await read(id)).article.topics).toEqual(['cats', 'parks', 'dogs'])
+  expect(await indexed()).toEqual([
+    {id, topic: 'cats', position: 0},
+    {id, topic: 'parks', position: 1},
+    {id, topic: 'dogs', position: 2},
+  ])
+  publish([{...first, entry: {...first.entry, topics: ['dogs', 'cats']}}])
+  await sync()
+  expect(await indexed()).toEqual([
+    {id, topic: 'dogs', position: 0},
+    {id, topic: 'cats', position: 1},
+  ])
+  publish([{...first, entry: {...first.entry, topics: []}}])
+  await sync()
+  expect(await indexed()).toEqual([])
+})
+
+it('shares follows across the article reader and feed, including after a blog reconnects', async () => {
+  await connect()
+  const reader = {id: 13, login: 'reader'}
+  const [{id, title}] = await articles()
+  const url = new URL(articleUrl(id, title), origin)
+  const params: GetServerSidePropsContext['params'] = {id}
+  const load = (account: typeof reader | null) =>
+    rendering.run(
+      {db: env.DB, articles: env.ARTICLES, url, session: {viewer: account, moderator: false, demo: false}},
+      () => reading({params, res: {statusCode: 200}} as GetServerSidePropsContext),
+    )
+  const following = async () => (await feed(env.DB, new URLSearchParams({scope: 'following'}), reader)).items
+  expect(await load(reader)).toMatchObject({props: {following: false}})
+  await setFollowing(env.DB, reader, {authorId: viewer.id, following: true})
+  expect(await load(reader)).toMatchObject({props: {following: true}})
+  expect(await load(viewer)).toMatchObject({props: {following: null}})
+  expect(await load(null)).toMatchObject({props: {following: null}})
+  expect(await following()).toEqual(await articles())
+  await manageBlogs(env, origin, viewer, {action: 'disconnect', repoId})
+  expect(await following()).toEqual([])
+  await connect()
+  expect(await following()).toMatchObject([
+    {kind: 'article', readable: true},
+    {kind: 'article', readable: true},
+  ])
+})
+
+it('updates metadata in place and removes stale entries and thread links when comments are turned off', async () => {
+  await connect()
+  const [{id}] = await articles()
+  publish([
+    {
+      ...first,
+      entry: {...article, topics: [], bodyHash: first.entry.bodyHash, title: 'Updated', description: 'New text'},
+    },
+  ])
+  await sync()
+  await sync()
+  const rows = await articles()
+  expect(rows).toMatchObject([{id, title: 'Updated', excerpt: 'New text', topic: null, readable: true}])
+  expect(rows[0]).not.toHaveProperty('threadUrl')
+  expect((await read(id)).inline).toBe(false)
+  await expect(connect()).rejects.toMatchObject({status: 409})
+  expect(await articles()).toEqual(rows)
+})
+
+it('skips unchanged article writes but picks up scheduled posts even without a new deployment', async () => {
+  const revisions = async () => {
+    const {results} = await env.DB.prepare('SELECT revision FROM blog_articles ORDER BY id').all()
+    return results
+  }
+  await connect()
+  const before = await revisions()
+  expect(before).toHaveLength(2)
+  await due()
+  await refreshDue(env)
+  expect(await revisions()).toEqual(before)
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2999-01-01T00:00:00.000Z'))
+  try {
+    await refreshDue(env)
+  } finally {
+    clock.mockRestore()
+  }
+  const rows = await articles()
+  expect(rows).toHaveLength(3)
+  expect(rows[0]).toMatchObject({canonicalUrl: baseUrl + '/posts/future', readable: true})
+  expect(await storedKeys()).toHaveLength(3)
+})
+
+it('requires repository ownership and limits management to the account that connected it', async () => {
+  verify.mockResolvedValueOnce(Response.json({...site, ownerId: 99}))
+  await expect(connect()).rejects.toMatchObject({status: 422})
+  expect(pages).not.toHaveBeenCalled()
+  await connect()
+  const other = {...viewer, id: 99}
+  expect(await listBlogs(env.DB, other)).toEqual([])
+  for (const action of ['sync', 'disconnect'])
+    await expect(manageBlogs(env, origin, other, {action, repoId})).rejects.toMatchObject({status: 404})
+  expect(await articles()).toHaveLength(2)
+  await manageBlogs(env, origin, viewer, {action: 'disconnect', repoId})
+  expect(await blogs()).toEqual([])
+  expect(await articles()).toEqual([])
+})
+
+it('keeps the last complete index after GitHub, network, parsing and manifest identity failures', async () => {
+  await connect()
+  pages.mockClear()
+  const before = await articles()
+  for (const response of [
+    new Response(null, {status: 404}), // An older Comments Worker lacks the lookup route.
+    new Response(null, {status: 429}),
+    Response.json({...site, ownerId: 0}),
+  ]) {
+    verify.mockResolvedValueOnce(response)
+    await expect(sync()).rejects.toMatchObject({status: 503})
+    expect(await articles()).toEqual(before)
+  }
+  expect(pages).not.toHaveBeenCalled()
+  for (const response of [
+    Response.redirect('https://attacker.example/'),
+    new Response(null, {status: 503}),
+    new Response('{'),
+    new Response(Uint8Array.of(0xff)),
+    new Response('a'.repeat(MANIFEST_MAX_BYTES + 1)),
+    Response.json({...manifest, repo: 'different'}),
+    Response.json({...manifest, owner: 'another'}),
+    Response.json({...manifest, baseUrl: 'https://another.example', articles: []}),
+    Response.json({...manifest, articles: [{...first.entry, topics: ['cats', '../travel']}]}),
+    Response.json({
+      ...manifest,
+      articles: [first.entry, {...first.entry, canonicalUrl: 'https://other.example/posts/bad'}],
+    }),
+  ]) {
+    pages.mockResolvedValueOnce(response)
+    await expect(sync()).rejects.toMatchObject({status: response.ok ? 422 : 503})
+    expect(await articles()).toEqual(before)
+  }
+})
+
+it('removes a blog after an explicit report of ineligibility from the GitHub lookup', async () => {
+  await connect()
+  pages.mockClear()
+  verify.mockResolvedValueOnce(new Response(null, {status: 422}))
+  await sync()
+  expect(pages).not.toHaveBeenCalled()
+  expect(await blogs()).toEqual([])
+  expect(await articles()).toEqual([])
+})
+
+it('disconnects a replaced repository before reading its manifest', async () => {
+  await connect()
+  pages.mockClear()
+  verify.mockResolvedValueOnce(Response.json({...site, repoId: repoId + 1}))
+  await sync()
+  expect(pages).not.toHaveBeenCalled()
+  expect(await blogs()).toEqual([])
+  expect(await articles()).toEqual([])
+})
+
+it('refreshes due blogs only and removes their index after the published opt-in disappears', async () => {
+  await connect()
+  pages.mockClear()
+  await refreshDue(env)
+  expect(pages).not.toHaveBeenCalled()
+  await due()
+  pages.mockResolvedValueOnce(Response.json({...manifest, articles: [{...first.entry, title: 'Scheduled update'}]}))
+  await refreshDue(env)
+  expect(await articles()).toMatchObject([{title: 'Scheduled update'}])
+  await due()
+  pages.mockResolvedValueOnce(new Response(null, {status: 404}))
+  await refreshDue(env)
+  expect(await blogs()).toEqual([])
+  expect(await articles()).toEqual([])
+})
+
+it.each(['sync', 'disconnect'])('rejects an older in-flight refresh after a newer %s', async action => {
+  await connect()
+  const started = Promise.withResolvers<void>()
+  const pending = Promise.withResolvers<Response>()
+  pages.mockImplementationOnce(() => {
+    started.resolve()
+    return pending.promise
+  })
+  const stale = sync()
+  await started.promise
+  await manageBlogs(env, origin, viewer, {action, repoId})
+  const before = await articles()
+  pending.resolve(Response.json({...manifest, articles: [{...first.entry, topics: ['late', 'stale']}]}))
+  await expect(stale).rejects.toMatchObject({status: 409})
+  expect(await articles()).toEqual(before)
+  expect(await env.DB.prepare("SELECT 1 FROM blog_article_topics WHERE topic = 'stale'").first()).toBeNull()
+  expect(await blogs()).toHaveLength(action === 'sync' ? 1 : 0)
+})
+
+it('stores only sanitized content in R2 and embeds the shared thread only for the configured service', async () => {
+  const file = published()
+  publish([file])
+  await connect()
+  const [request] = pages.mock.calls[1]
+  expect(request.url).toBe(file.url)
+  expect(request.redirect).toBe('manual')
+  expect(Object.fromEntries(request.headers)).toEqual({accept: 'application/json'})
+  const [{id}] = await articles()
+  expect(await articles()).toMatchObject([{id, readable: true}])
+  expect(await profile(env.DB, viewer.id, null, null)).toMatchObject({items: [{id, readable: true}]})
+  const current = await read(id)
+  expect(current.inline).toBe(true)
+  expect(new URL(current.article.threadUrl!).searchParams.get('article')).toBe(discussionUrl)
+  expect(current.body).toEqual({
+    ...body,
+    html: '<h1>猫</h1><h2 id="article-map">Map</h2><img src="https://blog.example/100%25/city.png">',
+  })
+  const [key] = await storedKeys()
+  expect(await (await env.ARTICLES.get(key))?.json()).toEqual(current.body)
+
+  // Changing the thread host or title must not recopy an unchanged body.
+  const custom = 'https://comments.example'
+  publish([{...file, entry: {...file.entry, title: 'New title'}}], custom)
+  await sync()
+  await sync()
+  expect(await read(id)).toMatchObject({inline: false, article: {title: 'New title'}})
+  expect((await read(id, custom)).inline).toBe(true)
+  expect((await read(id, custom + '.other')).inline).toBe(false)
+  expect(await storedKeys()).toEqual([key])
+  expect(pages.mock.calls.filter(([request]) => request.url === file.url)).toHaveLength(1)
+})
+
+it('keeps the last complete publication after mismatched, malformed or missing body files', async () => {
+  publish([published()])
+  await connect()
+  const [{id}] = await articles()
+  const before = await read(id)
+  const next = published({...body, html: '<h1>Edited</h1>'})
+  for (const invalid of [
+    {...next, content: next.content + ' '}, // Exact bytes, including trailing whitespace.
+    published(body, '{'),
+    published(body, JSON.stringify({...body, toc: 'invalid'})),
+    published(body, serializeCommunityBody({...body, canonicalUrl: baseUrl + '/posts/other'})),
+    published({...body, html: '<script>empty()</script>'}),
+    {...next, url: next.url + '.missing'},
+  ]) {
+    publish([{...invalid, entry: {...invalid.entry, title: 'Unpublished edit'}}])
+    await expect(sync()).rejects.toMatchObject({status: 422})
+    expect(await read(id)).toEqual(before)
+  }
+  expect(await storedKeys()).toHaveLength(1)
+  publish([next])
+  await sync()
+  expect((await read(id)).body.html).toBe('<h1>Edited</h1>')
+  expect(await storedKeys()).toHaveLength(2)
+  await collectArticles(env)
+  expect(await storedKeys()).toHaveLength(1)
+  expect((await read(id)).body.html).toBe('<h1>Edited</h1>')
+})
+
+it('finishes large archives on the next scheduled check without fetching completed bodies twice', async () => {
+  const files = Array.from({length: 10}, (_, i) => published({...body, canonicalUrl: baseUrl + '/posts/' + i}))
+  publish(files)
+  await connect()
+  const initial = await articles()
+  expect(initial).toHaveLength(10)
+  expect(initial.filter(row => row.kind === 'article' && row.readable)).toHaveLength(8)
+  const pending = initial.find(row => row.kind === 'article' && !row.readable)!
+  await expect(read(pending.id)).rejects.toMatchObject({status: 404})
+  await refreshDue(env)
+  expect((await articles()).every(row => row.kind === 'article' && row.readable)).toBe(true)
+  expect((await read(pending.id)).article.id).toBe(pending.id)
+  await refreshDue(env)
+  expect(verify).toHaveBeenCalledTimes(2)
+  expect(await storedKeys()).toHaveLength(10)
+  for (const file of files) expect(pages.mock.calls.filter(([request]) => request.url === file.url)).toHaveLength(1)
+})
+
+it('rejects missing or malformed body hashes without changing the previous snapshot', async () => {
+  await connect()
+  const before = await articles()
+  const keys = await storedKeys()
+  const snapshot = await read(before[0].id)
+  for (const bodyHash of [undefined, '', 'bad-hash', 1]) {
+    pages.mockResolvedValueOnce(Response.json({...manifest, articles: [{...first.entry, bodyHash}]}))
+    await expect(sync()).rejects.toMatchObject({status: 422})
+    expect(await articles()).toEqual(before)
+    expect(await read(before[0].id)).toEqual(snapshot)
+    expect(await storedKeys()).toEqual(keys)
+  }
+})
+
+it.each(['removal', 'disconnect'])('immediately withdraws a full copy on %s before cleanup runs', async mode => {
+  publish([published()])
+  await connect()
+  const [{id}] = await articles()
+  if (mode === 'disconnect') {
+    await manageBlogs(env, origin, viewer, {action: 'disconnect', repoId})
+  } else {
+    publish([])
+    await sync()
+    expect(await blogs()).toMatchObject([{repoId, articles: 0}])
+  }
+  expect(await articles()).toEqual([])
+  await expect(read(id)).rejects.toMatchObject({status: 404})
+  expect(await env.DB.prepare('SELECT 1 FROM blog_article_topics').first()).toBeNull()
+  expect(await storedKeys()).toHaveLength(1)
+  await collectArticles(env)
+  expect(await storedKeys()).toEqual([])
+})
+
+it('reclaims an abandoned upload after a stale sync without touching the winning copy', async () => {
+  publish([published()])
+  await connect()
+  const [{id}] = await articles()
+  const late = published({...body, html: '<p>Late</p>'})
+  const started = Promise.withResolvers<void>()
+  const pending = Promise.withResolvers<Response>()
+  pages.mockResolvedValueOnce(Response.json({...manifest, articles: [late.entry]}))
+  pages.mockImplementationOnce(() => {
+    started.resolve()
+    return pending.promise
+  })
+  const stale = sync()
+  await started.promise
+  publish([published({...body, html: '<p>Current</p>'})])
+  await sync()
+  pending.resolve(new Response(late.content))
+  await expect(stale).rejects.toMatchObject({status: 409})
+  await collectArticles(env)
+  expect(await storedKeys()).toHaveLength(2) // Current copy and one unexpired upload.
+  await env.DB.prepare('UPDATE article_cleanup SET delete_after=0').run()
+  await collectArticles(env)
+  expect(await storedKeys()).toHaveLength(1)
+  expect((await read(id)).body.html).toBe('<p>Current</p>')
+})
+
+it('fails closed if the bucket or the matching publication is unavailable', async () => {
+  publish([published()])
+  await connect()
+  const [{id}] = await articles()
+  const [key] = await storedKeys()
+  await expect(readArticle(env.DB, undefined, id, origin)).rejects.toMatchObject({status: 503})
+  await env.ARTICLES.put(key, JSON.stringify({...body, canonicalUrl: baseUrl + '/posts/other'}))
+  await expect(read(id)).rejects.toMatchObject({status: 503})
+  await env.ARTICLES.delete(key)
+  await expect(read(id)).rejects.toMatchObject({status: 503})
+})
+
+it('serves verified local images through R2 only while the matching article is active', async () => {
+  const bytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X3ioAAAAASUVORK5CYII=',
+    'base64',
+  )
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  const url = baseUrl + '/assets/city%20100%25.png'
+  const file = published({
+    ...body,
+    html: '<img src="../assets/city%20100%25.png?v=2"><img src="https://other.example/image.png">',
+    images: [{url, hash}],
+  })
+  publish([file])
+  await connect()
+  const [{id}] = await articles()
+  const path = '/article-media/' + file.entry.bodyHash + '/' + hash
+  const result = await read(id)
+  expect(result.body.html).toContain('src="' + path + '"')
+  expect(result.body.html).toContain('src="https://other.example/image.png"')
+  expect(result.body).not.toHaveProperty('images')
+  expect((await articleImage(env, path.replace(hash, 'b'.repeat(64)), false)).status).toBe(404)
+  expect((await articleImage(env, path, true)).headers.get('content-type')).toBe('image/png')
+  const attempts = pages.mock.calls.length
+  pages.mockResolvedValueOnce(new Response('wrong image'))
+  expect((await articleImage(env, path, false)).status).toBe(502)
+  expect(await storedKeys()).toHaveLength(1)
+  pages.mockResolvedValueOnce(new Response(bytes))
+  for (const i of [1, 2]) {
+    const image = await articleImage(env, path, false)
+    expect(image.status).toBe(200)
+    expect(image.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(Buffer.from(await image.arrayBuffer())).toEqual(bytes)
+    expect(pages.mock.calls[attempts + i - 1][0].url).toBe(url)
+  }
+  expect(pages.mock.calls).toHaveLength(attempts + 2)
+  expect(await storedKeys()).toHaveLength(2)
+  await manageBlogs(env, origin, viewer, {action: 'disconnect', repoId})
+  expect((await articleImage(env, path, false)).status).toBe(404)
+  await collectArticles(env)
+  expect(await storedKeys()).toEqual([])
+})

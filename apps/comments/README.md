@@ -2,6 +2,18 @@
 
 The Cloudflare Worker serves a static Solid 2 + Vite thread page at `/thread/` and the same page inside a blog iframe. GitHub Discussions holds every comment, reply and reaction. D1 holds the article-to-discussion mapping, short-lived OAuth state and encrypted session credentials.
 
+To share first-party sign-in with [Slug Community](../community/README.md), set `COMMUNITY_ORIGIN` to its exact HTTPS origin and register its callback with the GitHub App. Leave this variable unset for a standalone comments deployment. Only the configured origin can request the Community sign-in destinations or call `/auth/viewer`. This endpoint returns the numeric GitHub ID, login and, for new sessions, the public name, avatar URL, bio and website captured by the existing GitHub sign-in request. The profile data stays out of iframe messages and the thread API. Community sign-ins can return to the Following feed with `following=1`, Bookmarks with `bookmarks=1`, an author with `profile=<numeric-id>`, the topic directory with `topics=1` or a topic with `topic=<slug>`. Community stores follows, bookmarks and reading lists in its own database.
+
+For [connected blogs](../community/README.md#connect-a-blog), Community also calls `GET /auth/pages?owner=…&repo=…` through its service binding on the configured origin. Comments uses the GitHub App installation to verify a public personal repository and its public Pages site. It returns the numeric owner and repository IDs, login, repository name and HTTPS base URL. This lookup needs no reader session or enabled Discussions. The public Community router blocks direct access to this endpoint.
+
+Comments uses GitHub for Markdown previews, votes, reactions and permissions. A sign-in started on one origin must finish on that same origin. A sign-in already in progress during the upgrade may need to be restarted.
+
+### Inline discussions on Community
+
+When a blog publishes with `community: true`, the [Community article reader](../community/README.md#reading-full-articles) loads the existing [discussion UI](src/Discussion.tsx) after the article renders. The [inline entry point](src/inline.tsx) mounts Solid into a host element and returns a cleanup function. Document styles and frame messaging stay with the standalone thread. The first-party `/api/thread` proxy uses the same repository, category and original Pages article URL as the blog widget. GitHub owns the comments, replies, votes and reactions. An article with no comments can start a discussion on its first supported interaction, subject to the same published opt-in check.
+
+The login endpoint accepts a `reader` path for Community sign-ins. It validates the article UUID and slug, then returns to that article's comments. Set Community's `COMMENTS_ORIGIN` only to the public origin of the Worker bound as `COMMENTS`. Other comment services open as external threads.
+
 ## Enable comments on a blog
 
 1. In your public blog repository, enable **Settings → General → Features → Discussions**.

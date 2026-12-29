@@ -28,3 +28,8 @@ command = "pnpm test:e2e"
 name = "Run comments"
 icon = "run"
 command = "pnpm dev:comments"
+
+[[actions]]
+name = "Run community"
+icon = "run"
+command = "pnpm dev:community"

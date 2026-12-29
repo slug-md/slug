@@ -70,6 +70,11 @@ export function mathFonts(): Plugin {
   return {
     name: 'slug-math-fonts',
     enforce: 'pre',
+    // Both clients need the browser version constant. MathJax otherwise
+    // tries to read package.json through Node's require at runtime.
+    config() {
+      return {define: {PACKAGE_VERSION: JSON.stringify(require('mathjax-full/package.json').version)}}
+    },
     resolveId(id) {
       if (modules.has('\0' + id)) return '\0' + id
     },

@@ -1,3 +1,4 @@
+import clsx from 'clsx'
 import DOMPurify from 'dompurify'
 import {createEffect, createMemo, onSettled} from 'solid-js'
 import {hydrateCodeCopyButtons} from './copyCode'
@@ -213,5 +214,5 @@ export function SafeHtml(props: {html: string; class?: string; preview?: boolean
     return renderRichContent(container, Boolean(props.preview))
   })
 
-  return <div ref={element => (container = element)} class={props.class ?? 'markdown-body'} />
+  return <div ref={element => (container = element)} class={clsx('markdown-body', 'slug-comment-body', props.class)} />
 }

@@ -1,4 +1,16 @@
-import {serializeCommentsManifest} from '@slug/contract'
+import {createHash} from 'node:crypto'
+import {
+  ARTICLE_ROUTE_SEGMENT,
+  COMMENTS_MANIFEST,
+  COMMUNITY_MANIFEST,
+  communityArticlePath,
+  communityTopics,
+  parsePagesBaseUrl,
+  serializeCommentsManifest,
+  serializeCommunityBody,
+  serializeCommunityManifest,
+  type CommunityImage,
+} from '@slug/contract'
 import type {ArticleRecord, ArticleTranslation, PublicationModel} from './types'
 
 // The language tabs follow the author's locale. Publication order must be
@@ -47,4 +59,59 @@ export function archiveGroups(posts: ArticleRecord[]) {
 export function commentsManifest(model: PublicationModel) {
   // The Worker only needs to authorize creation at the shared destination.
   return serializeCommentsManifest(model.articles.filter(post => !post.sharedDiscussion), model.site.discussionCategory)
+}
+
+type EmitBody = (file: string, json: string) => void
+type ResolveImage = (asset: string) => CommunityImage | undefined
+
+function articleBody(post: ArticleRecord, versions: ArticleRecord[], siteLang: string, emit?: EmitBody, image?: ResolveImage) {
+  const publicUrls = new Set(versions.map(version => version.canonicalUrl))
+  const translations = post.translations?.filter(version => publicUrls.has(version.canonicalUrl))
+  const images = post.assets.flatMap(asset => image?.(asset) ?? [])
+  const body = serializeCommunityBody({
+    version: 1,
+    canonicalUrl: post.canonicalUrl,
+    html: post.html,
+    lang: post.lang ?? siteLang,
+    tags: post.tags,
+    readingTime: post.readingTime,
+    toc: post.toc ?? [],
+    modifiedAt: post.modifiedAt,
+    translations: translations && translations.length > 1 ? translations : undefined,
+    images: images.length ? images : undefined,
+  })
+  const hash = createHash('sha256').update(body).digest('hex')
+  emit?.(communityArticlePath(hash), body)
+  return hash
+}
+
+function communityManifest({site, articles}: PublicationModel, emit?: EmitBody, image?: ResolveImage) {
+  // Group after filtering so a draft or a post from another section can't
+  // displace the first public version, even in a local draft preview.
+  const posts = articles.filter(post => post.section === ARTICLE_ROUTE_SEGMENT && !post.draft)
+  const {owner, repo, baseUrl, commentsOrigin, discussionCategory} = site
+  const comments = site.comments && commentsOrigin && parsePagesBaseUrl(commentsOrigin).ok
+  return serializeCommunityManifest({
+    version: 1,
+    owner,
+    repo,
+    baseUrl,
+    ...(comments ? {commentsOrigin, category: discussionCategory} : {}),
+    articles: archiveGroups(posts).map(({post, versions}) => {
+      const {canonicalUrl, title, description, publishedAt} = post
+      const topics = communityTopics(post.tags)
+      const thread = comments ? versions.find(version => version.comments) : undefined
+      const discussionUrl = thread?.sharedDiscussion?.canonicalUrl ?? thread?.canonicalUrl
+      const bodyHash = articleBody(post, versions, site.lang, emit, image)
+      return {canonicalUrl, title, description, publishedAt, topics, discussionUrl, bodyHash}
+    }),
+  })
+}
+
+/** Visit each full body one at a time so a large archive doesn't duplicate all of its HTML in memory. */
+export function publicationManifests(model: PublicationModel, emitBody?: EmitBody, image?: ResolveImage) {
+  return {
+    [COMMENTS_MANIFEST]: model.site.comments ? commentsManifest(model) : undefined,
+    [COMMUNITY_MANIFEST]: model.site.community ? communityManifest(model, emitBody, image) : undefined,
+  }
 }
