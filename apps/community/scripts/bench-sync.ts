@@ -1,4 +1,4 @@
-// From the workspace root: pnpm exec tsx apps/community/scripts/bench-sync.ts [--v2] 100 1000 10000
+// From the workspace root: pnpm exec tsx apps/community/scripts/bench-sync.ts [--background] [--v2] 100 1000 10000
 // Emits NDJSON per pass. Fixture generation, migrations and progress probes are outside the timer.
 import assert from 'node:assert/strict'
 import {createHash, generateKeyPairSync} from 'node:crypto'
@@ -10,7 +10,7 @@ import comments from '../../comments/worker'
 import {resetAppCache} from '../../comments/worker/github'
 import {migrate} from '../test/database'
 import type {Env} from '../worker'
-import {manageBlogs} from '../worker/blogs'
+import {manageBlogs, refreshDue} from '../worker/blogs'
 
 const origin = 'https://community.example'
 const viewer = {id: 12, login: 'writer'}
@@ -20,6 +20,7 @@ const repoId = 37
 const baseUrl = 'https://writer.github.io/journal'
 
 // Also runs unchanged when copied to the pre-sharding checkout.
+const background = process.argv.includes('--background')
 const usePublication = process.argv.includes('--v2')
 const serializePublication = Reflect.get(contract, 'serializeCommunityPublication')
 if (usePublication) assert(typeof serializePublication === 'function', 'This checkout only supports v1')
@@ -31,6 +32,7 @@ function hash(text: string) {
 function metrics() {
   return {
     ms: 0,
+    ticks: 0,
     writes: 0,
     verifications: 0,
     installation: 0,
@@ -179,6 +181,7 @@ async function measure(n: number) {
       ARTICLES: proxy.env.ARTICLES,
       COMMENTS: {
         async fetch(request) {
+          assert.equal(new URL(request.url).pathname, '/auth/pages')
           stats.verifications++
           const response = await comments.fetch(request, commentsEnv)
           if (!response.ok) throw new Error(await response.text())
@@ -201,25 +204,39 @@ async function measure(n: number) {
     }
     async function phase(name: string, expected: number, manifestBytes: number) {
       const total = metrics()
+      let copied = name === 'initial' ? 0 : n
+      // Skip the hourly wait only between completed phases. Use the raw
+      // binding so this fixture update never contributes to measured writes.
+      if (background && name !== 'initial') {
+        await db.prepare('UPDATE blog_sources SET next_check=0 WHERE repo_id=?').bind(repoId).run()
+      }
       for (let pass = 1; pass <= expected + 1; pass++) {
         stats = metrics()
         const start = performance.now()
-        await manageBlogs(
-          env,
-          origin,
-          viewer,
-          pass === 1 && name === 'initial' ? {action: 'connect', repo} : {action: 'sync', repoId},
-        )
+        if (pass === 1 && name === 'initial') {
+          await manageBlogs(env, origin, viewer, {action: 'connect', repo})
+        } else if (background) {
+          stats.ticks++
+          await refreshDue(env)
+        } else {
+          await manageBlogs(env, origin, viewer, {action: 'sync', repoId})
+        }
         stats.ms = performance.now() - start
         const snapshot = await db
           .prepare('SELECT count(*) AS metadata, count(body_key) AS copied FROM blog_articles')
           .first<{metadata: number; copied: number}>()
         assert(snapshot)
         assert(snapshot.metadata <= expected)
+        // refreshDue handles failures internally. Reject idle ticks and make
+        // sure the unchanged phase really checked the publication.
+        if (name === 'unchanged') assert(stats.manifestReads > 0 && stats.bodies === 0)
+        else assert(snapshot.copied > copied, 'No import progress during ' + name + ' pass ' + pass)
+        copied = snapshot.copied
         for (const k of Object.keys(stats) as (keyof Metrics)[]) total[k] += stats[k]
-        console.log(JSON.stringify({n, name, manifestBytes, pass, ...snapshot, ...stats}))
+        console.log(JSON.stringify({n, name, background, manifestBytes, pass, ...snapshot, ...stats}))
         if (snapshot.copied === expected) {
-          console.log(JSON.stringify({n, name, manifestBytes, passes: pass, total}))
+          assert.equal(total.bodies, name === 'initial' ? n : name === 'unchanged' ? 0 : 2)
+          console.log(JSON.stringify({n, name, background, manifestBytes, passes: pass, total}))
           return
         }
       }
@@ -242,7 +259,7 @@ async function measure(n: number) {
     await proxy.dispose()
   }
 }
-for (const input of process.argv.slice(2).filter(input => input !== '--v2')) {
+for (const input of process.argv.slice(2).filter(input => input !== '--v2' && input !== '--background')) {
   const size = Number(input)
   assert(Number.isSafeInteger(size) && size > 0)
   await measure(size)
