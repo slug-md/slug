@@ -2,7 +2,47 @@
 
 The read-only deployment serves Community and synthetic articles at its own workers.dev hostname. Login, Comments, deployment hints and cron are disabled. R2 staging can serve published images. The measurement build reserves the image route for the controlled reads and adds an authenticated benchmark endpoint. Neither build binds production services or GitHub credentials.
 
-See the [oldest-first scheduling and concurrency results](oldest-results.md), [sustained import results](sustained-results.md), [Queues comparison](queue-results.md), [batched R2 comparison](packed-results.md), [original R2 results](r2-results.md) and the earlier [short-article results](results.md).
+See the [mixed workload and rate-limit results](mixed-results.md), [oldest-first scheduling and concurrency results](oldest-results.md), [sustained import results](sustained-results.md), [Queues comparison](queue-results.md), [batched R2 comparison](packed-results.md), [original R2 results](r2-results.md) and the earlier [short-article results](results.md).
+
+## Measure mixed publication sizes and rate limits
+
+The [mixed benchmark](mixed-results.md) uses [oldest-first selection](../worker/blogs.ts), a maximum of two consumer batches and up to two messages per batch. It connects immutable sites with 100, 1,000 or 10,000 posts. Each [synthetic repository](mix.ts) gets a unique ID. Repositories of the same personal owner share an installation and can reuse an installation token within one warm verification Worker. The [verification fixture](verification.ts) timestamps requests and intercepts both App and installation authentication. Use only synthetic data and keep both Workers isolated from real services.
+
+| Scenario                           | Workload                                                                         |
+| ---------------------------------- | -------------------------------------------------------------------------------- |
+| `shared10`, `shared25`, `shared50` | Three repositories per installation, submitted together                          |
+| `single10`                         | Same size mix as `shared10` with 30 separate installations                       |
+| `limited25`, `limited50`           | Same publications, at most 30 simultaneous connect requests                      |
+| `steady50`                         | 150 repositories, one new connect every 500 ms with at most six in flight        |
+| `hot`                              | One installation with eight 100-post repositories and one 1,000-post repository  |
+| `faults`                           | Six installations with three repositories each, three injected upstream failures |
+
+Start with `shared10`. Both `shared50` and `limited50` generated HTTP 500s in staging. Use `steady50` for paced arrivals. Each run uses paid resources. Create a fresh isolated deployment for each scenario. The following commands run from the workspace root.
+
+```sh
+scenario=shared10
+name="slug-community-staging-x$scenario"
+pnpm --filter community exec wrangler queues create "$name-imports"
+pnpm --filter community exec wrangler d1 create "$name-packed" --location=apac --update-config=false
+pnpm --filter community exec wrangler r2 bucket create "$name-packed-articles" --location=apac --storage-class=Standard
+export SLUG_BENCH_TOKEN=$(openssl rand -hex 32)
+pnpm --filter community exec wrangler d1 list --json | node apps/community/staging/config.mjs --benchmark --mixed="$scenario"
+pnpm --filter community exec wrangler d1 migrations apply DB -c staging/stage.generated.json --remote
+pnpm --filter community exec wrangler d1 execute DB -c staging/stage.generated.json --remote --file=staging/schema.sql
+pnpm --filter community exec wrangler deploy -c staging/fixture.generated.json
+pnpm --filter community exec vite build --mode staging
+pnpm --filter community exec wrangler deploy -c out/staging/server/wrangler.json
+export SLUG_STAGE_ORIGIN=https://$name.YOUR-SUBDOMAIN.workers.dev
+node apps/community/staging/run-mixed.mjs > "/tmp/$name.json"
+node apps/community/staging/summarize-mixed.mjs "/tmp/$name.json" > "/tmp/$name-metrics.json"
+unset SLUG_BENCH_TOKEN SLUG_STAGE_ORIGIN
+```
+
+As with the sustained tests, the [measurement entry](mixed.ts) needs no static assets. Wait for the hostname to propagate. The [driver](run-mixed.mjs) posts authenticated requests and polls D1 through the Worker. The deployment has no automatic cron. The driver calls the production recovery handler at one-minute boundaries throughout the fault scenario and when other workloads have pending sources with no remaining deliveries or leases.
+
+The fault scenario delays the first sends by 15 seconds. The first automated repository GET for writers 1–3 respectively returns a primary-limit 403 with a reset timestamp, a secondary-limit 429 with `Retry-After`, and a 503 with `Retry-After`. The driver takes a D1 snapshot and probes manual sync and connect during cooldown. The [assessment](assess-cooldowns.mjs) checks scope, deadlines, rejected probes, observed fixture calls and the first successful recovery reservation. A driver interruption loses this snapshot. Use a fresh fault run.
+
+Never replay an ambiguous write automatically. Compare `staging_mixed_actions`, `staging_imports`, `staging_cpu` and `blog_sources`. A repository can commit before its HTTP response or its trace is recorded. Only use `--resume` on a stopped, healthy non-fault deployment with complete producer records. Exclude interrupted runs from the main timing comparison. The [summarizer](summarize-mixed.mjs) rejects missing traces, duplicated completions and incomplete copies. Compare the final D1 indexes and private R2 key counts and bytes with the measured totals. On completion or failure detach the consumer, remove both disposable Workers and the matching queue, then clear only the synthetic bucket and database. Restore the original local staging configuration.
 
 ## Run sustained concurrent imports
 

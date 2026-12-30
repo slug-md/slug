@@ -18,3 +18,7 @@ CREATE TABLE IF NOT EXISTS staging_publishers (
   round INTEGER NOT NULL,
   complete INTEGER NOT NULL
 );
+
+-- Retry-safe driver actions and one injected failure per selected installation.
+CREATE TABLE IF NOT EXISTS staging_mixed_actions (id TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS staging_mixed_faults (owner INTEGER PRIMARY KEY, repo_id INTEGER NOT NULL, kind TEXT NOT NULL);

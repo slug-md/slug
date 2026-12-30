@@ -5,16 +5,20 @@ import {join} from 'node:path'
 import {expect, it} from 'vitest'
 
 // The generator writes beside itself. Never replace a developer's staging settings.
-function generate(name: string, args: string[]) {
+function generate(name: string, args: string[], sustained = true) {
   const cwd = mkdtempSync(join(tmpdir(), 'slug-config-'))
   try {
     copyFileSync(new URL('../staging/config.mjs', import.meta.url), join(cwd, 'config.mjs'))
-    const result = spawnSync(process.execPath, ['config.mjs', '--benchmark', '--sustained=50', ...args], {
-      cwd,
-      env: {NODE_ENV: 'test', SLUG_BENCH_TOKEN: 'a'.repeat(64)},
-      encoding: 'utf8',
-      input: JSON.stringify([{name: name + '-packed', uuid: 'test-db'}]),
-    })
+    const result = spawnSync(
+      process.execPath,
+      ['config.mjs', '--benchmark', ...(sustained ? ['--sustained=50'] : []), ...args],
+      {
+        cwd,
+        env: {NODE_ENV: 'test', SLUG_BENCH_TOKEN: 'a'.repeat(64)},
+        encoding: 'utf8',
+        input: JSON.stringify([{name: name + '-packed', uuid: 'test-db'}]),
+      },
+    )
     if (result.status !== 0) throw Error(result.stderr)
     return JSON.parse(readFileSync(join(cwd, 'stage.generated.json'), 'utf8'))
   } finally {
@@ -51,4 +55,21 @@ it('rejects incomplete settings instead of silently reusing the original queue',
   expect(() => generate(name, ['--concurrency=2'])).toThrow('Use --sustained')
   expect(() => generate(name, ['--scheduler=oldest', '--concurrency=3'])).toThrow('Use --sustained')
   expect(generate(name, []).queues.consumers[0].max_concurrency).toBe(1)
+})
+
+it('isolates the mixed benchmarks at two consumers and rejects incompatible settings', () => {
+  for (const scenario of ['shared10', 'limited25', 'steady50', 'faults', 'hot']) {
+    const name = 'slug-community-staging-x' + scenario
+    const config = generate(name, ['--mixed=' + scenario], false)
+    expect(config).toMatchObject({
+      name,
+      main: 'mixed.ts',
+      vars: {SCENARIO: scenario, PACKED: true},
+      services: [{binding: 'FIXTURES', service: name + '-fixture'}],
+      queues: {consumers: [{queue: name + '-imports', max_concurrency: 2, max_batch_size: 2, max_retries: 3}]},
+    })
+    expect(config).not.toHaveProperty('triggers')
+  }
+  expect(() => generate('unused', ['--mixed=shared50'])).toThrow('Use --benchmark --mixed')
+  expect(() => generate('unused', ['--mixed=unknown'], false)).toThrow('Use --benchmark --mixed')
 })
