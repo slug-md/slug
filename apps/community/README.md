@@ -188,4 +188,4 @@ Omit `--v2` to exercise the version 1 compatibility path. The script uses dispos
 
 ## Measure concurrent imports on Cloudflare
 
-See the [staging runbook](staging/README.md) and [measurements](staging/results.md). Staging uses synthetic publications and a private GitHub fixture. Deploy the read-only build after collecting the traces.
+See the [staging runbook](staging/README.md) and [R2 measurements](staging/r2-results.md). Staging uses synthetic publications and a private GitHub fixture. Deploy the read-only build after collecting the traces.

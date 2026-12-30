@@ -3,7 +3,9 @@
 import {createHash} from 'node:crypto'
 import {readFileSync, writeFileSync} from 'node:fs'
 const databases = JSON.parse(readFileSync(0, 'utf8'))
-const name = 'slug-community-staging'
+const trial = process.argv.find(arg => arg.startsWith('--trial='))?.slice(8) ?? '1'
+if (!['1', '2', '3'].includes(trial)) throw Error('Expected --trial=1, --trial=2 or --trial=3')
+const name = 'slug-community-staging' + (trial === '1' ? '' : '-t' + trial)
 const fixture = name + '-fixture'
 const run = process.argv.includes('--benchmark')
 const r2 = process.argv.includes('--r2')
@@ -13,7 +15,7 @@ function binding(binding, suffix = '') {
   if (!database_id) throw Error('Missing ' + database_name)
   return {binding, database_name, database_id}
 }
-const db = {...binding('DB'), migrations_dir: '../migrations'}
+const db = {...binding('DB', r2 ? '-r2' : ''), migrations_dir: '../migrations'}
 const base = {compatibility_date: '2026-12-01', compatibility_flags: ['nodejs_compat'], preview_urls: false}
 function emit(file, config) {
   writeFileSync(new URL(file + '.generated.json', import.meta.url), JSON.stringify({...base, ...config}, null, 2))

@@ -60,3 +60,37 @@ it('keeps staging hosts separate and rejects unconfigured sites and files', asyn
   ])
     expect(pages(new Request(url), false).status).toBe(404)
 })
+
+it('recreates rich body files from the verified manifest and limits changes to an edit plus a new post', async () => {
+  const {richPages} = await import('../staging/rich-pages')
+  const base = 'https://writer1.example/posts100'
+  const read = (file: string, edit = false) => richPages(new Request(base + '/' + file), edit)
+  const original = parseCommunityRoot(await read(COMMUNITY_MANIFEST).json())
+  const latest = parseCommunityRoot(await read(COMMUNITY_MANIFEST, true).json())
+  if (original.version !== 1 || latest.version !== 1) throw Error('Expected a compact root')
+  expect(latest.articles.length).toBe(101)
+  expect(latest.articles.slice(1, 100)).toEqual(original.articles.slice(1))
+  expect(latest.articles[0].bodyHash).not.toBe(original.articles[0].bodyHash)
+  let images = 0
+  for (const article of [...original.articles, latest.articles[0], latest.articles[100]]) {
+    const response = read(communityArticlePath(article.bodyHash))
+    const bytes = Buffer.from(await response.arrayBuffer())
+    expect(Number(response.headers.get('X-Source-Bytes'))).toBe(bytes.byteLength)
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(article.bodyHash)
+    const body = JSON.parse(bytes.toString())
+    expect(body.canonicalUrl).toBe(article.canonicalUrl)
+    for (const image of body.images ?? []) {
+      images++
+      expect(body.html).toContain('src="' + image.url + '"')
+      const png = richPages(new Request(image.url), false)
+      expect(
+        createHash('sha256')
+          .update(new Uint8Array(await png.arrayBuffer()))
+          .digest('hex'),
+      ).toBe(image.hash)
+    }
+  }
+  expect(images).toBe(102)
+  expect(read('community/articles/missing.json').status).toBe(404)
+  expect(richPages(new Request('https://example.com/community.json'), false).status).toBe(404)
+})

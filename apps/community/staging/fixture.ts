@@ -9,7 +9,9 @@ export default {
   async tail(events: TraceItem[], env: {DB: D1Database}) {
     for (const trace of events) {
       const event = trace.event
-      if (trace.scriptName !== 'slug-community-staging' || !event || !('request' in event)) continue
+      if (!/^slug-community-staging(?:-t[23])?$/.test(trace.scriptName ?? '') || !event || !('request' in event))
+        continue
+      if (event.request.method !== 'POST' || event.response?.status !== 200) continue
       const path = new URL(event.request.url).pathname
       if (!/^\/__bench\/[a-z]+\/\d+\/[a-f0-9]{16}$/.test(path)) continue
       await env.DB.prepare('INSERT OR IGNORE INTO staging_cpu VALUES (?,?,?,?)')

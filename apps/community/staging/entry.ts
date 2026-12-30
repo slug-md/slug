@@ -1,5 +1,6 @@
 import type {D1Database, R2Bucket} from '@cloudflare/workers-types'
 import {handle, type Env} from '../worker'
+import {imageResponse} from './media'
 
 export type Stage = Pick<Env, 'DB' | 'ASSETS'> & ({ARTICLES: R2Bucket} | {BODIES: D1Database})
 
@@ -41,7 +42,7 @@ export default {
     if (path === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n')
     if (
       path.startsWith('/__bench/') ||
-      path.startsWith('/article-media/') ||
+      (path.startsWith('/article-media/') && !('ARTICLES' in env)) ||
       path.startsWith('/auth/') ||
       path === '/api/deployments'
     )
@@ -49,6 +50,12 @@ export default {
     const response = await handle(request, {
       DB: env.DB,
       ASSETS: env.ASSETS,
+      // Never issue network requests to synthetic publisher URLs, even on a cache miss.
+      PAGES: {
+        async fetch(request) {
+          return imageResponse(request) ?? new Response(null, {status: 404})
+        },
+      },
       ARTICLES: articles(env, () => {}),
       COMMENTS: {
         async fetch(request) {

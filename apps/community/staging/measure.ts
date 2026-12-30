@@ -5,6 +5,8 @@ import type {Env} from '../worker'
 import {manageBlogs, refreshDue} from '../worker/blogs'
 import readOnly, {articles, type Stage} from './entry'
 import {pages} from './pages'
+import {richPages} from './rich-pages'
+import {readMedia} from './read-media'
 
 type Benchmark = Stage & {
   BENCH_HASH: string
@@ -13,11 +15,52 @@ type Benchmark = Stage & {
 
 async function run(stage: Benchmark, origin: string, action: string, size: number) {
   const {DB} = stage
-  const stats = {writes: 0, bodyWrites: 0, gets: 0, tokens: 0, verification: 0, files: 0, cold: 0}
+  const stats = {
+    writes: 0,
+    bodyWrites: 0,
+    gets: 0,
+    tokens: 0,
+    verification: 0,
+    files: 0,
+    cold: 0,
+    r2Puts: 0,
+    r2Gets: 0,
+    r2Lists: 0,
+    r2Deletes: 0,
+    r2Bytes: 0,
+    sourceBytes: 0,
+    mediaBytes: 0,
+    mediaCount: 0,
+  }
+  const bucket = articles(stage, n => (stats.bodyWrites += n))
+  const r2 = 'ARTICLES' in stage
+  const encoder = new TextEncoder()
+  const storage = r2
+    ? ({
+        async put(key: string, value: string | Uint8Array, options?: Parameters<typeof bucket.put>[2]) {
+          const result = await bucket.put(key, value, options)
+          stats.r2Puts++
+          stats.r2Bytes += typeof value === 'string' ? encoder.encode(value).byteLength : value.byteLength
+          return result
+        },
+        async get(key: string) {
+          stats.r2Gets++
+          return bucket.get(key)
+        },
+        async list(options: Parameters<typeof bucket.list>[0]) {
+          stats.r2Lists++
+          return bucket.list(options)
+        },
+        async delete(key: string | string[]) {
+          stats.r2Deletes += Array.isArray(key) ? key.length : 1
+          return bucket.delete(key)
+        },
+      } as unknown as typeof bucket)
+    : bucket
   const env: Env = {
     DB: countWrites(DB, n => (stats.writes += n)),
     ASSETS: stage.ASSETS,
-    ARTICLES: articles(stage, n => (stats.bodyWrites += n)),
+    ARTICLES: storage,
     COMMENTS: {
       async fetch(request) {
         stats.verification++
@@ -29,7 +72,8 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
     },
     PAGES: {
       async fetch(request) {
-        const response = pages(request, action === 'edit')
+        const response = (r2 ? richPages : pages)(request, action === 'edit')
+        stats.sourceBytes += Number(response.headers.get('X-Source-Bytes'))
         stats.files++
         stats.cold += Number(response.headers.get('X-Fixture-Generated'))
         return response
@@ -57,6 +101,11 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
     const response = await env.COMMENTS.fetch(new Request(origin + '/auth/pages?owner=writer8&repo=' + repo))
     if (!response.ok) throw Error('Missing verification fixture')
     await response.text()
+  } else if (action === 'media' || action === 'cached') {
+    if (!r2) throw Error('Expected R2')
+    const media = await readMedia(env, size)
+    stats.mediaCount = media.count
+    stats.mediaBytes = media.bytes
   } else if (action === 'connect') {
     await Promise.all(writers.map(id => manageBlogs(env, origin, {id, login: 'writer' + id}, {action, repo})))
   } else await refreshDue(env)
@@ -70,14 +119,18 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
   )
     .bind(size * 10 + 1, size * 10 + 2)
     .all()
-  return {action, size, ms, ...stats, results}
+  return {action, size, r2, ms, ...stats, results}
 }
 
 export default {
   async fetch(request: Request, stage: Benchmark) {
     const {origin, pathname} = new URL(request.url)
+    // Public readers must not prefill the private cold-cache measurements.
+    if (pathname.startsWith('/article-media/')) return new Response(null, {status: 404})
     if (!pathname.startsWith('/__bench/')) return readOnly.fetch(request, stage)
-    const match = /^\/__bench\/(warm|connect|tick|poll|edit)\/(100|1000|10000)\/[a-f0-9]{16}$/.exec(pathname)
+    const match = /^\/__bench\/(warm|connect|tick|poll|edit|media|cached)\/(100|1000|10000)\/[a-f0-9]{16}$/.exec(
+      pathname,
+    )
     const token = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get('Authorization') ?? '')?.[1]
     if (
       !match ||
