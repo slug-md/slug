@@ -4,7 +4,8 @@ import type {Message, MessageBatch} from '@cloudflare/workers-types'
 import {COMMUNITY_ARTICLES_DIR} from '@slug/contract'
 import {countWrites} from '../scripts/count-writes'
 import type {Env} from '../worker'
-import {consumeImports, manageBlogs, refreshDue, type ImportJob} from '../worker/blogs'
+import {manageBlogs, refreshDue, type ImportJob} from '../worker/blogs'
+import {consumeDirect} from './direct'
 import readOnly, {articles, type Stage} from './entry'
 import {pages} from './pages'
 import {richPages} from './rich-pages'
@@ -22,7 +23,9 @@ export function instrument(stage: Benchmark, action: string, round?: number) {
   const stats = {
     githubTimes: [] as number[],
     sendBacklog: null as number | null,
+    enqueuedAt: undefined as number | undefined,
     writes: 0,
+    reads: 0,
     bodyWrites: 0,
     gets: 0,
     tokens: 0,
@@ -69,12 +72,16 @@ export function instrument(stage: Benchmark, action: string, round?: number) {
       } as unknown as typeof bucket)
     : bucket
   const env: Env = {
-    DB: countWrites(DB, n => (stats.writes += n)),
+    DB: countWrites(DB, (writes, reads) => {
+      stats.writes += writes
+      stats.reads += reads
+    }),
     ASSETS: stage.ASSETS,
     ARTICLES: storage,
     SINGLE_ARTICLE_OBJECTS: !r2 || !stage.PACKED,
     IMPORTS: stage.IMPORTS && {
       async send(body, options) {
+        if (round) stats.enqueuedAt = Date.now()
         const sent = await stage.IMPORTS!.send(body, options)
         stats.sendBacklog = sent?.metadata?.metrics?.backlogCount ?? null
         stats.queued++
@@ -102,7 +109,12 @@ export function instrument(stage: Benchmark, action: string, round?: number) {
       },
     },
   }
-  return {env, stats, r2}
+  // Oldest-first consumers learn which publisher to simulate only after
+  // their measured D1 claim. The snapshot is local to this one delivery.
+  const setRound = (value: number) => {
+    round = value
+  }
+  return {env, stats, r2, setRound}
 }
 
 async function run(stage: Benchmark, origin: string, action: string, size: number, job?: Message<ImportJob>) {
@@ -136,7 +148,7 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
     stats.mediaBytes = media.bytes
   } else if (action === 'connect') {
     await Promise.all(writers.map(id => manageBlogs(env, origin, {id, login: 'writer' + id}, {action, repo})))
-  } else if (job) await consumeImports([job], env)
+  } else if (job) await consumeDirect(job, env)
   else if (action !== 'status') await refreshDue(env)
   const finishedAt = Date.now()
   const {results} = await DB.prepare(

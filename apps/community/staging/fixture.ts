@@ -7,7 +7,9 @@ function benchmarkPath(trace: TraceItem) {
   if (
     !event ||
     !scriptName ||
-    !/^slug-community-staging(?:-t[23]|-q[1-6]|-s(?:10|25|50)(?:-t[23])?)?$/.test(scriptName)
+    !/^slug-community-staging(?:-t[23]|-q[1-6]|-s(?:10|25|50)(?:-t[23])?|-m[do][124]-(?:10|25|50)(?:-t[23])?)?$/.test(
+      scriptName,
+    )
   )
     return
   if ('request' in event) {

@@ -2,39 +2,46 @@
 
 The read-only deployment serves Community and synthetic articles at its own workers.dev hostname. Login, Comments, deployment hints and cron are disabled. R2 staging can serve published images. The measurement build reserves the image route for the controlled reads and adds an authenticated benchmark endpoint. Neither build binds production services or GitHub credentials.
 
-See the [sustained import results](sustained-results.md), [Queues comparison](queue-results.md), [batched R2 comparison](packed-results.md), [original R2 results](r2-results.md) and the earlier [short-article results](results.md).
+See the [oldest-first scheduling and concurrency results](oldest-results.md), [sustained import results](sustained-results.md), [Queues comparison](queue-results.md), [batched R2 comparison](packed-results.md), [original R2 results](r2-results.md) and the earlier [short-article results](results.md).
 
 ## Run sustained concurrent imports
 
 Use a fresh deployment per cohort. Each publisher connects a 100-post blog and adds another 100 posts through **Sync now** after each completed release until all 500 posts are readable. Each runs independently, so a fast publisher can finish several releases while others wait. The driver does not invoke cron. It checks status roughly once per second and waits for the real Queue and the matching Cloudflare CPU traces.
 
-The example uses 10 publishers. Repeat with `n=25` and `n=50`. Run these commands from the workspace root with Wrangler authenticated and R2 enabled. Use the actual staging account subdomain in the final commands. Each run consumes Cloudflare resources. Keep the token private and use a new one per deployment.
+The example uses 10 publishers with oldest-first scheduling and a consumer cap of two. For the full comparison cross `n=10,25,50` with `policy=direct,oldest` and `cap=1,2,4`. Each invocation still handles up to two messages. The [direct control](direct.ts) follows the repository and revision in each delivery, as in commit `27124b2`. The [current consumer](../worker/blogs.ts) claims the oldest eligible work in D1. Run these commands from the workspace root with Wrangler authenticated and R2 enabled. Use the actual staging account subdomain in the final commands. Each run consumes Cloudflare resources. Keep the token private and use a new one per deployment.
 
 ```sh
 n=10
-name=slug-community-staging-s$n
+policy=oldest
+cap=2
+case "$policy" in
+  direct) prefix=d ;;
+  oldest) prefix=o ;;
+  *) exit 1 ;;
+esac
+name="slug-community-staging-m$prefix$cap-$n"
 pnpm --filter community exec wrangler queues create "$name-imports"
 pnpm --filter community exec wrangler d1 create "$name-packed" --location=apac --update-config=false
 pnpm --filter community exec wrangler r2 bucket create "$name-packed-articles" --location=apac --storage-class=Standard
 export SLUG_BENCH_TOKEN=$(openssl rand -hex 32)
-pnpm --filter community exec wrangler d1 list --json | node apps/community/staging/config.mjs --benchmark --sustained="$n"
+pnpm --filter community exec wrangler d1 list --json | node apps/community/staging/config.mjs --benchmark --sustained="$n" --scheduler="$policy" --concurrency="$cap"
 pnpm --filter community exec wrangler d1 migrations apply DB -c staging/stage.generated.json --remote
 pnpm --filter community exec wrangler d1 execute DB -c staging/stage.generated.json --remote --file=staging/schema.sql
 pnpm --filter community exec wrangler deploy -c staging/fixture.generated.json
 pnpm --filter community exec vite build --mode staging
 pnpm --filter community exec wrangler deploy -c out/staging/server/wrangler.json
 export SLUG_STAGE_ORIGIN=https://$name.YOUR-SUBDOMAIN.workers.dev
-node apps/community/staging/run-sustained.mjs > "/tmp/stream-$n.json"
-node apps/community/staging/summarize-sustained.mjs "/tmp/stream-$n.json" > "/tmp/metrics-$n.json"
+node apps/community/staging/run-sustained.mjs > "/tmp/stream-$name.json"
+node apps/community/staging/summarize-sustained.mjs "/tmp/stream-$name.json" > "/tmp/metrics-$name.json"
 ```
 
-For an independent repeat, append `-t2` or `-t3` to `name` before creating resources and pass `--trial=2` or `--trial=3` to the generator. Finish building and deploying one cohort before replacing its generated configuration.
+Finish building and deploying one cohort before replacing its generated configuration. For an independent repeat, append `-t2` or `-t3` to `name` before creating resources and pass `--trial=2` or `--trial=3` to the generator. To reproduce the original direct runs, omit both scheduler and concurrency flags and use `name=slug-community-staging-s$n`.
 
 The [sustained entry point](sustained.ts) handles only authenticated POSTs. To skip the unused static client upload, remove the generated `assets` property from a copy of the sustained server configuration in the same directory and deploy that copy. There is no live GitHub binding. The [verification fixture](verification.ts) timestamps each simulated request, including token creation. The [publisher](rich-pages.ts) retains one snapshot per writer. The benchmark imports article markup and image references. It never opens a reader or downloads an image.
 
 Wait for the new hostname to propagate. The [driver](run-sustained.mjs) checks the route repeatedly before the opening burst. It can retry explicit routing failures. A conditional D1 write guards each publisher and round. If a start response is ambiguous, inspect `staging_publishers`, `staging_imports`, `blog_sources` and `staging_cpu` before resuming. Use `--resume` only after stopping the original driver and confirming no incomplete producer claim remains. A paused driver changes the workload, so exclude interrupted runs from timing comparisons.
 
-The [summarizer](summarize-sustained.mjs) reports per-publisher and per-release metrics, every backlog transition and per-invocation CPU. Check the final source counts, attempt counts, traces and private R2 contents before teardown. Detach the consumer, remove both disposable Workers and their queue, then clear only the matching synthetic bucket and database. Restore the local read-only staging configuration. The retained read-only site uses separate resources.
+The [summarizer](summarize-sustained.mjs) reports per-publisher and per-release metrics, every backlog transition and per-invocation CPU. The publisher is determined at claim time. `readyToClaimMs` runs from the matching producer's send attempt to the successful D1 claim. `transportWaitMs` measures the delivered message's time in Queues. These can refer to different publishers. `peakBatchConcurrency` measures overlapping imports, ending at the last import completion within each batch. Check the final source counts, attempt counts, traces and private R2 contents before teardown. Detach the consumer, remove both disposable Workers and their queue, then clear only the matching synthetic bucket and database. Restore the local read-only staging configuration. The retained read-only site uses separate resources.
 
 ## Deploy an isolated benchmark
 
@@ -59,7 +66,7 @@ The generator writes ignored configuration files with staging IDs and the token 
 
 ## Run a real Queue trial
 
-Use a fresh deployment for each test. Add `--queue` to the two config commands above to select one message per consumer invocation and up to two concurrent invocations. Add `--paired` as well for up to two messages processed in parallel in one invocation. The two configurations use separate resource names. For trials 1, 2 and 3 the single-message names end in `-q1`, `-q2` and `-q3`. The paired names end in `-q4`, `-q5` and `-q6`.
+This earlier two-publisher harness retains direct delivery so its measurements stay comparable. Use a fresh deployment for each test. Add `--queue` to the two config commands above to select one message per consumer invocation and up to two concurrent invocations. Add `--paired` as well for up to two messages processed in parallel in one invocation. The two configurations use separate resource names. For trials 1, 2 and 3 the single-message names end in `-q1`, `-q2` and `-q3`. The paired names end in `-q4`, `-q5` and `-q6`.
 
 For example, run the following from the workspace root for the first paired trial. The private verification Worker has no network path to GitHub. The runner requires the matching queue hostname. Cron is disabled during these measurements to isolate the Queue. The harness rejects the manual tick endpoint and calls the real periodic scheduler only for the subsequent unchanged and edit checks.
 

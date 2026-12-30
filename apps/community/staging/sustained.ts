@@ -3,13 +3,16 @@
 import {createHash} from 'node:crypto'
 import type {MessageBatch, Queue, R2Bucket} from '@cloudflare/workers-types'
 import type {Env} from '../worker'
-import {consumeImports, manageBlogs, type ImportJob} from '../worker/blogs'
+import {consumeOldest, manageBlogs, type ImportJob} from '../worker/blogs'
+import {consumeDirect} from './direct'
 import {instrument} from './measure'
 
 type Stage = Pick<Env, 'DB' | 'ASSETS'> & {
   BENCH_HASH: string
   PACKED: true
   PUBLISHERS: number
+  SCHEDULER?: 'direct' | 'oldest'
+  CONCURRENCY?: number
   ARTICLES: R2Bucket
   IMPORTS: Queue<ImportJob>
   FIXTURES: Env['COMMENTS']
@@ -26,6 +29,7 @@ async function status(stage: Stage) {
   ])
   return {
     publishers,
+    ...(stage.SCHEDULER && {scheduler: stage.SCHEDULER, concurrency: stage.CONCURRENCY}),
     records: records.results.map(row => JSON.parse(String(row.record))),
     traces: traces.results,
     sources: sources.results,
@@ -40,16 +44,27 @@ export default {
     if (![1, 2].includes(batchSize)) throw Error('Unexpected batch')
     const startedAt = Date.now()
     const tracePath = nonce()
+    const consume = stage.SCHEDULER === 'direct' ? consumeDirect : consumeOldest
     console.log(tracePath)
     await Promise.all(
       batch.messages.map(async message => {
-        const owner = message.body.repoId - 90_000
-        const round = await stage.DB.prepare('SELECT round FROM staging_publishers WHERE owner=?')
-          .bind(owner)
-          .first<number>('round')
-        if (!round) throw Error('Missing synthetic snapshot')
-        const {env, stats} = instrument(stage, 'consumer', round)
-        await consumeImports([message], env)
+        const {env, stats, setRound} = instrument(stage, 'consumer')
+        // A wakeup can process a completely different publisher. Resolve the
+        // simulated snapshot from the claimed source outside importer counts.
+        let owner = 0
+        let round = 0
+        let claimedAt = 0
+        await consume(message, env, async repoId => {
+          claimedAt = Date.now()
+          owner = repoId - 90_000
+          const snapshot = await stage.DB.prepare('SELECT round FROM staging_publishers WHERE owner=?')
+            .bind(owner)
+            .first<number>('round')
+          if (!snapshot) throw Error('Missing synthetic snapshot')
+          round = snapshot
+          setRound(round)
+        })
+        if (!round) return
         const record = {
           path: nonce(),
           tracePath,
@@ -57,6 +72,7 @@ export default {
           owner,
           round,
           startedAt,
+          claimedAt,
           finishedAt: Date.now(),
           sentAt: message.timestamp.getTime(),
           attempts: message.attempts,

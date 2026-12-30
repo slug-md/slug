@@ -6,9 +6,12 @@ import {setTimeout as sleep} from 'node:timers/promises'
 const args = process.argv.slice(2)
 assert(args.length === 0 || (args.length === 1 && args[0] === '--resume'))
 const origin = process.env.SLUG_STAGE_ORIGIN
-const target = /^https:\/\/slug-community-staging-s(10|25|50)(?:-t[23])?\.[a-z0-9-]+\.workers\.dev$/.exec(origin)
+const target =
+  /^https:\/\/slug-community-staging-(?:s(10|25|50)|m([do])([124])-(10|25|50))(?:-t[23])?\.[a-z0-9-]+\.workers\.dev$/.exec(
+    origin,
+  )
 assert(target, 'Expected an isolated sustained-import deployment')
-const publishers = Number(target[1])
+const publishers = Number(target[1] ?? target[4])
 const token = process.env.SLUG_BENCH_TOKEN
 assert(/^[0-9a-f]{64}$/.test(token), 'Expected SLUG_BENCH_TOKEN')
 const rounds = 5
@@ -142,6 +145,10 @@ async function collect() {
     })
     if (status) {
       assert.equal(status.publishers, publishers)
+      if (target[2]) {
+        assert.equal(status.scheduler, target[2] === 'd' ? 'direct' : 'oldest')
+        assert.equal(status.concurrency, Number(target[3]))
+      }
       const {records, sources, traces} = status
       if (first && !args.length)
         assert(

@@ -8,14 +8,22 @@ if (!['1', '2', '3'].includes(trial)) throw Error('Expected --trial=1, --trial=2
 const run = process.argv.includes('--benchmark')
 const sustained = process.argv.find(arg => arg.startsWith('--sustained'))
 const publishers = sustained?.match(/^--sustained=(10|25|50)$/)?.[1]
+const scheduling = process.argv.find(arg => arg.startsWith('--scheduler'))
+const scheduler = scheduling?.match(/^--scheduler=(direct|oldest)$/)?.[1]
+const parallelism = process.argv.find(arg => arg.startsWith('--concurrency'))
+const concurrency = Number(parallelism?.match(/^--concurrency=([124])$/)?.[1])
+if ((scheduling || parallelism) && (!publishers || !scheduler || !concurrency))
+  throw Error('Use --sustained with --scheduler=direct or oldest and --concurrency=1, 2 or 4')
 if (sustained && (!publishers || !run))
   throw Error('Use --benchmark with --sustained=10, --sustained=25 or --sustained=50')
 const queued = !!publishers || process.argv.includes('--queue')
 const paired = !!publishers || process.argv.includes('--paired')
 if (paired && !queued) throw Error('--paired requires --queue')
 let name = 'slug-community-staging'
-if (publishers) name += '-s' + publishers + (trial === '1' ? '' : '-t' + trial)
-else if (queued) name += '-q' + (Number(trial) + (paired ? 3 : 0))
+if (publishers) {
+  const group = scheduler ? '-m' + scheduler[0] + concurrency + '-' : '-s'
+  name += group + publishers + (trial === '1' ? '' : '-t' + trial)
+} else if (queued) name += '-q' + (Number(trial) + (paired ? 3 : 0))
 else if (trial !== '1') name += '-t' + trial
 const fixture = name + '-fixture'
 const r2 = !!publishers || process.argv.includes('--r2')
@@ -52,7 +60,7 @@ emit('stage', {
             queue: name + '-imports',
             max_batch_size: paired ? 2 : 1,
             max_batch_timeout: paired ? 1 : 0,
-            max_concurrency: paired ? 1 : 2,
+            max_concurrency: scheduler ? concurrency : paired ? 1 : 2,
             max_retries: 3,
             retry_delay: 60,
           },
@@ -66,6 +74,7 @@ emit('stage', {
       BENCH_HASH: createHash('sha256').update(token).digest('hex'),
       PACKED: packed,
       ...(publishers && {PUBLISHERS: Number(publishers)}),
+      ...(scheduler && {SCHEDULER: scheduler, CONCURRENCY: concurrency}),
     },
     services: [{binding: 'FIXTURES', service: fixture}],
   }),

@@ -29,15 +29,15 @@ export interface ImportJob {
   revision: string
 }
 
-const queueSpacing = 6_000
-const maxCopies = 1024
+export const queueSpacing = 6_000
+export const maxCopies = 1024
 const minute = 60_000
 const hour = 3_600_000
 const backoff = (failures: number) => Math.min(hour, minute * 2 ** failures)
 const coolingDown = () => new HttpError(429, 'GitHub Pages verification is temporarily rate limited. Try again later.')
 const stale = () => new HttpError(409, 'This blog changed during sync. Reload and try again.')
 
-interface Source {
+export interface Source {
   repo_id: number
   author_id: number
   author_login: string
@@ -277,13 +277,15 @@ export async function manageBlogs(env: Env, origin: string, viewer: Viewer, data
   return 'Blog disconnected.'
 }
 
-async function refreshScheduled(env: Env, source: Source, limit: number, queued = false) {
+type OnClaim = (repoId: number) => Promise<void>
+
+export async function refreshScheduled(env: Env, source: Source, limit: number, onClaim?: OnClaim) {
   const now = Date.now()
   const revision = crypto.randomUUID()
   // The revision fences a late completion after lease expiry, a manual
   // sync, a deployment hint or a disconnect. The same statement reserves
   // an owner-wide slot for both cron and Queues via sources_by_owner.
-  const paced = queued || !!env.IMPORTS
+  const paced = !!env.IMPORTS
   const claim = await env.DB.prepare(
     `
     UPDATE blog_sources SET revision=?1, lease_until=?2,
@@ -305,27 +307,19 @@ async function refreshScheduled(env: Env, source: Source, limit: number, queued 
       now - queueSpacing,
     )
     .run()
-  if (!claim.meta.changes) {
-    // Only retry a still-current, throttled job. A racing consumer or cron
-    // claim already advanced the revision, so its duplicates can be acked.
-    if (
-      queued &&
-      (await env.DB.prepare(
-        'SELECT 1 FROM blog_sources WHERE repo_id=? AND revision=? AND retry_after<=? AND lease_until<=?',
-      )
-        .bind(source.repo_id, source.revision, now, now)
-        .first())
-    )
-      return 'retry'
-    return
-  }
+  if (!claim.meta.changes) return false
+  // A hard runtime stop can leave an expired lease. Cron handles that
+  // recovery on the smaller budget, as it does after reported failures.
+  const retry = source.failures > 0 || source.lease_until > 0
+  const claimed = {...source, revision, queue_checked_at: paced ? now : source.queue_checked_at}
+  await onClaim?.(claimed.repo_id)
+  await pullClaimed(env, claimed, retry ? Math.min(continuationCopies, limit) : limit)
+  return true
+}
 
+async function pullClaimed(env: Env, source: Source, limit: number) {
   try {
-    // A hard CPU or memory stop can leave an expired lease without ever
-    // reaching catch. Retry that batch on the smaller manual budget too.
-    const retry = source.failures > 0 || source.lease_until > 0
-    const claimed = {...source, revision, queue_checked_at: paced ? now : source.queue_checked_at}
-    await refresh(env, claimed, retry ? Math.min(continuationCopies, limit) : limit)
+    await refresh(env, source, limit)
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 503
     if (status !== 409) console.error('Blog refresh failed', source.repo_id, status)
@@ -335,12 +329,12 @@ async function refreshScheduled(env: Env, source: Source, limit: number, queued 
       WHERE repo_id=? AND revision=?
     `,
     )
-      .bind(Date.now() + backoff(source.failures), source.repo_id, revision)
+      .bind(Date.now() + backoff(source.failures), source.repo_id, source.revision)
       .run()
   }
 }
 
-function isJob(value: unknown): value is ImportJob {
+export function isJob(value: unknown): value is ImportJob {
   if (!value || typeof value !== 'object') return false
   const {repoId, revision} = value as Partial<ImportJob>
   return (
@@ -352,22 +346,58 @@ function isJob(value: unknown): value is ImportJob {
   )
 }
 
-type Delivery = Pick<Message<unknown>, 'body' | 'ack' | 'retry'>
+export type Delivery = Pick<Message<unknown>, 'body' | 'ack' | 'retry'>
 
-// Deliveries carry no credentials, URLs or trusted publisher metadata.
-async function consumeImport(message: Delivery, env: Env) {
+// Use sources_due for due-time ordering and the partial articles_pending
+// index for the existence check. Cron owns periodic checks, failed pulls
+// and abandoned leases. A Queue wakeup only advances unfinished copies.
+const pending = `
+  s.lease_until=0 AND s.failures=0 AND s.retry_after<=?1
+  AND EXISTS (
+    SELECT 1 FROM blog_articles a WHERE a.source_repo_id=s.repo_id
+      AND a.body_key IS NULL AND a.body_hash IS NOT NULL
+  )
+`
+
+// The message is a wakeup. Keep its old shape for rolling deployments.
+// Selection, owner pacing and the lease must all commit in ONE statement.
+// A second consumer then sees the next eligible source, even within a pair.
+export async function consumeOldest(message: Delivery, env: Env, onClaim?: OnClaim) {
   try {
     if (!isJob(message.body)) return message.ack()
-    const {repoId, revision} = message.body
-    const source = await env.DB.prepare(
-      'SELECT * FROM blog_sources WHERE repo_id=?1 AND revision=?2 AND retry_after<=?3 AND lease_until<=?3',
+    const now = Date.now()
+    const {results} = await env.DB.prepare(
+      `
+      UPDATE blog_sources SET revision=?2, lease_until=?3, queue_checked_at=?1
+      WHERE repo_id=(
+        SELECT s.repo_id FROM blog_sources s
+        WHERE s.next_check<=?1 AND ${pending}
+          AND NOT EXISTS (
+            SELECT 1 FROM blog_sources owner WHERE owner.author_id=s.author_id AND owner.queue_checked_at>?4
+          )
+        ORDER BY s.next_check, s.repo_id LIMIT 1
+      )
+      RETURNING *
+    `,
     )
-      .bind(repoId, revision, Date.now())
-      .first<Source>()
-    if (source && (await refreshScheduled(env, source, maxCopies, true)) === 'retry')
-      return message.retry({delaySeconds: queueSpacing / 1000})
-    // A failed pull already recorded its backoff. Let cron retry at the
-    // due time without issuing another verification on redelivery.
+      .bind(now, crypto.randomUUID(), now + 5 * minute, now - queueSpacing)
+      .all<Source>()
+    const source = results[0]
+    if (source) {
+      await onClaim?.(source.repo_id)
+      await pullClaimed(env, source, maxCopies)
+    } else {
+      // A competing claim can take this owner's slot. Preserve one wakeup
+      // for work becoming eligible soon. Longer cooldowns stay with cron.
+      const delayed = await env.DB.prepare(
+        `
+        SELECT 1 FROM blog_sources s WHERE s.next_check<=?2 AND ${pending} LIMIT 1
+      `,
+      )
+        .bind(now, now + queueSpacing)
+        .first()
+      if (delayed) return message.retry({delaySeconds: queueSpacing / 1000})
+    }
     message.ack()
   } catch {
     console.error('Could not process a blog continuation')
@@ -379,7 +409,7 @@ async function consumeImport(message: Delivery, env: Env) {
 // Per-message acknowledgements protect a successful sibling from retries.
 export async function consumeImports(messages: readonly Delivery[], env: Env) {
   for (let i = 0; i < messages.length; i += 2)
-    await Promise.all(messages.slice(i, i + 2).map(message => consumeImport(message, env)))
+    await Promise.all(messages.slice(i, i + 2).map(message => consumeOldest(message, env)))
 }
 
 // A minute tick does not imply a minute poll. Completed blogs keep their

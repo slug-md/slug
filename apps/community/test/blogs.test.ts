@@ -364,16 +364,115 @@ it('refreshes due blogs only and removes their index after the published opt-in 
 const schedule = () =>
   env.DB.prepare('SELECT next_check, lease_until, failures FROM blog_sources WHERE repo_id=?').bind(repoId).first()
 
-function queuedBlog(count = 20) {
+function importWorker() {
   const send = vi.fn<NonNullable<Env['IMPORTS']>['send']>()
   const worker = {...env, IMPORTS: {send}}
+  return {worker, send}
+}
+
+function queuedBlog(count = 20) {
+  const {worker, send} = importWorker()
   const posts = Array.from({length: count}, (_, i) => standalone('queued-' + i, article.publishedAt))
   publish(posts)
   const connect = () => manageBlogs(worker, origin, viewer, {action: 'connect', repo})
   return {worker, posts, send, connect}
 }
 
+async function queuedPublishers(ownerIds: number[]) {
+  const {worker, send} = importWorker()
+  const sites = new Map<string, typeof site>()
+  const content = new Map<string, string>()
+  verify.mockImplementation(async request => {
+    const repo = new URL(request.url).searchParams.get('repo')
+    return Response.json(sites.get(repo ?? ''))
+  })
+  pages.mockImplementation(async request => new Response(content.get(request.url)))
+  for (const [index, ownerId] of ownerIds.entries()) {
+    const owner = 'writer' + ownerId
+    const repo = 'blog' + (index + 1)
+    const baseUrl = 'https://' + owner + '.example/' + repo
+    sites.set(repo, {repoId: index + 1, ownerId, owner, repo, baseUrl})
+    // Each connection copies eight bodies, leaving one for a queued claim.
+    const articles = Array.from({length: 9}, (_, i) => {
+      const file = published({...body, canonicalUrl: baseUrl + '/posts/' + i})
+      delete file.entry.discussionUrl
+      content.set(baseUrl + '/' + communityArticlePath(file.entry.bodyHash), file.content)
+      return file.entry
+    })
+    content.set(baseUrl + '/community.json', serializeCommunityManifest({version: 1, owner, repo, baseUrl, articles}))
+    await manageBlogs(worker, origin, {id: ownerId, login: owner}, {action: 'connect', repo})
+  }
+  verify.mockClear()
+  const owners = () => verify.mock.calls.map(([request]) => new URL(request.url).searchParams.get('owner'))
+  return {worker, jobs: send.mock.calls.map(([job]) => job), owners}
+}
+
 const message = (body: unknown) => ({body, ack: vi.fn(), retry: vi.fn()})
+
+it('serves the oldest pending publishers first, breaking ties by repository ID regardless of delivery order', async () => {
+  const {worker, jobs, owners} = await queuedPublishers([1, 2, 3])
+  await env.DB.prepare('UPDATE blog_sources SET next_check=CASE WHEN repo_id=1 THEN 2 ELSE 1 END').run()
+  for (const job of jobs) {
+    const delivery = message(job)
+    await consumeImports([delivery], worker)
+    expect(delivery.ack).toHaveBeenCalledTimes(1)
+    expect(delivery.retry).not.toHaveBeenCalled()
+  }
+  expect(owners()).toEqual(['writer2', 'writer3', 'writer1'])
+  expect(await bodyRefs()).toHaveLength(27)
+})
+
+it('claims distinct publishers atomically when four consumers receive the same wakeup', async () => {
+  const {worker, jobs, owners} = await queuedPublishers([1, 2, 3, 4])
+  await due()
+  const deliveries = jobs.map(() => message(jobs[3]))
+  await Promise.all(deliveries.map(delivery => consumeImports([delivery], worker)))
+  expect(owners().sort()).toEqual(['writer1', 'writer2', 'writer3', 'writer4'])
+  expect(await bodyRefs()).toHaveLength(36)
+  for (const delivery of deliveries) expect(delivery.ack).toHaveBeenCalledTimes(1)
+})
+
+it('reserves one verification slot per owner across simultaneous consumers and retries the remaining work', async () => {
+  const {worker, jobs, owners} = await queuedPublishers([1, 1, 2])
+  await due()
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  try {
+    const deliveries = jobs.map(message)
+    await Promise.all(deliveries.map(delivery => consumeImports([delivery], worker)))
+    expect(owners().sort()).toEqual(['writer1', 'writer2'])
+    const delayed = deliveries.filter(delivery => delivery.retry.mock.calls.length)
+    expect(delayed).toHaveLength(1)
+    expect(delayed[0].retry).toHaveBeenCalledWith({delaySeconds: 6})
+    expect(delayed[0].ack).not.toHaveBeenCalled()
+    clock.mockReturnValue(now + 6_000)
+    await consumeImports([message(delayed[0].body)], worker)
+    expect(owners().sort()).toEqual(['writer1', 'writer1', 'writer2'])
+    expect(await bodyRefs()).toHaveLength(27)
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('skips ineligible publishers and leaves expired leases, failures and scheduled checks for cron', async () => {
+  const {worker, jobs, owners} = await queuedPublishers([1, 2, 3, 4, 5, 6, 7, 8])
+  const {DB} = env
+  const later = Date.now() + 60_000
+  await due()
+  await DB.batch([
+    DB.prepare('UPDATE blog_sources SET lease_until=? WHERE repo_id=1').bind(later),
+    DB.prepare('UPDATE blog_sources SET lease_until=1 WHERE repo_id=2'),
+    DB.prepare('UPDATE blog_sources SET failures=1 WHERE repo_id=3'),
+    DB.prepare('UPDATE blog_sources SET retry_after=? WHERE repo_id=4').bind(later),
+    DB.prepare('UPDATE blog_sources SET next_check=? WHERE repo_id=5').bind(later),
+    DB.prepare('UPDATE blog_articles SET body_hash=NULL WHERE source_repo_id=6 AND body_key IS NULL'),
+    DB.prepare('UPDATE blog_sources SET queue_checked_at=? WHERE repo_id=7').bind(Date.now()),
+  ])
+  await consumeImports([message(jobs[0])], worker)
+  expect(owners()).toEqual(['writer8'])
+  await refreshDue(worker)
+  expect(owners().sort()).toEqual(['writer2', 'writer3', 'writer6', 'writer8'])
+})
 
 it('claims a queued revision once across duplicate deliveries and a competing cron tick', async () => {
   const {worker, posts, send, connect} = queuedBlog()
@@ -395,7 +494,7 @@ it('claims a queued revision once across duplicate deliveries and a competing cr
   expect(send).toHaveBeenCalledTimes(1)
 })
 
-it('ignores malformed and superseded deliveries, and chains only unfinished revisions', async () => {
+it('rejects malformed messages and lets a superseded wakeup finish only the current revision', async () => {
   const {worker, posts, send, connect} = queuedBlog()
   await connect()
   const original = send.mock.calls[0][0]
@@ -405,13 +504,21 @@ it('ignores malformed and superseded deliveries, and chains only unfinished revi
   const current = send.mock.calls[1][0]
   expect(current.revision).not.toBe(original.revision)
   verify.mockClear()
-  const ignored = [null, {repoId}, original].map(message)
+  const ignored = [null, {repoId}, {repoId, revision: 'bad'}].map(message)
   await consumeImports(ignored, worker)
   for (const delivery of ignored) expect(delivery.ack).toHaveBeenCalledTimes(1)
   expect(verify).not.toHaveBeenCalled()
-  await consumeImports([message(current)], worker)
+  const superseded = message(original)
+  await consumeImports([superseded], worker)
+  expect(superseded.ack).toHaveBeenCalledTimes(1)
   expect(await bodyRefs()).toHaveLength(posts.length + 1)
   expect(send).toHaveBeenCalledTimes(2)
+  await due()
+  const completed = message(current)
+  await consumeImports([completed], worker)
+  expect(completed.ack).toHaveBeenCalledTimes(1)
+  expect(completed.retry).not.toHaveBeenCalled()
+  expect(verify).toHaveBeenCalledTimes(1)
   await manageBlogs(worker, origin, viewer, {action: 'disconnect', repoId})
   await consumeImports([message(current)], worker)
   expect(verify).toHaveBeenCalledTimes(1)

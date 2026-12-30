@@ -5,8 +5,17 @@ import {readFileSync} from 'node:fs'
 
 const filename = process.argv[2]
 assert(filename, 'Expected a sustained staging run JSON file')
-const {publishers, records, traces} = JSON.parse(readFileSync(filename === '-' ? 0 : filename, 'utf8'))
+const {publishers, scheduler, concurrency, records, traces} = JSON.parse(
+  readFileSync(filename === '-' ? 0 : filename, 'utf8'),
+)
 assert([10, 25, 50].includes(publishers))
+const matched = scheduler !== undefined || concurrency !== undefined
+if (matched) {
+  assert(['direct', 'oldest'].includes(scheduler), 'Unknown scheduler')
+  assert([1, 2, 4].includes(concurrency), 'Invalid consumer concurrency')
+}
+const hasReads = matched || records.some(r => r.reads != null)
+const reads = rows => (hasReads ? sum(rows, 'reads') : null)
 const ascending = (a, b) => a - b
 const sum = (rows, field) => rows.reduce((total, r) => total + r[field], 0)
 const max = (rows, field) => Math.max(...rows.map(r => r[field]))
@@ -50,6 +59,7 @@ for (const r of records) {
   assert(Number.isInteger(r.round) && r.round >= 1 && r.round <= 5)
   for (const key of ['startedAt', 'finishedAt', 'bodyFiles', 'writes', 'cold', 'r2Puts'])
     assert(Number.isSafeInteger(r[key]) && r[key] >= 0, 'Invalid ' + key + ' for ' + r.path)
+  if (hasReads) assert(Number.isSafeInteger(r.reads) && r.reads >= 0, 'Missing D1 reads for ' + r.path)
   assert(r.finishedAt >= r.startedAt && r.bodyFiles > 0 && [0, 1].includes(r.queued))
   assert.equal(r.gets, 3)
   assert([0, 1].includes(r.tokens))
@@ -61,6 +71,16 @@ for (const r of records) {
     assert([1, 2].includes(r.batchSize))
     assert(Number.isSafeInteger(r.sentAt) && r.sentAt <= r.startedAt, 'Invalid enqueue time')
     assert(r.backlogCount == null || (Number.isSafeInteger(r.backlogCount) && r.backlogCount >= 0))
+    if (matched || r.claimedAt != null)
+      assert(
+        Number.isSafeInteger(r.claimedAt) && r.startedAt <= r.claimedAt && r.claimedAt <= r.finishedAt,
+        'Invalid claim time',
+      )
+  } else if (matched || r.enqueuedAt != null) {
+    assert(
+      Number.isSafeInteger(r.enqueuedAt) && r.startedAt <= r.enqueuedAt && r.enqueuedAt <= r.finishedAt,
+      'Missing or invalid producer enqueue time',
+    )
   }
   const batch = batches.get(r.tracePath) ?? []
   batch.push(r)
@@ -81,6 +101,7 @@ const invocationsByTrace = Array.from(batches, ([path, batch]) => {
     path,
     action,
     startedAt: Math.min(...batch.map(r => r.startedAt)),
+    finishedAt: max(batch, 'finishedAt'),
     batchSize: batch.length,
     cpuMs: t.cpu_ms,
     wallMs: t.wall_ms,
@@ -100,28 +121,42 @@ for (let owner = 1; owner <= publishers; owner++) {
   for (let round = 1; round <= 5; round++) {
     const rows = source.filter(r => r.round === round)
     const requests = rows.filter(r => r.action !== 'consumer')
-    const deliveries = rows.filter(r => r.action === 'consumer').sort((a, b) => a.startedAt - b.startedAt)
+    const deliveries = rows.filter(r => r.action === 'consumer')
     assert.equal(requests.length, 1, 'Expected one producer per release')
     const [request] = requests
     assert.equal(request.action, round === 1 ? 'connect' : 'sync')
     assert.equal(request.bodyFiles, 8)
     assert.equal(request.queued, 1)
-    assert.equal(deliveries.length, sum(rows, 'queued'))
-    assert.equal(deliveries.at(-1).queued, 0)
+    assert.equal(deliveries.length, 1, 'Expected one continuation per 100-post release')
+    const [job] = deliveries
+    assert.equal(job.queued, 0)
     assert.equal(sum(rows, 'bodyFiles'), 100, 'Incomplete or repeated article copies')
-    const finishedAt = max(deliveries, 'finishedAt')
-    assert(deliveries[0].startedAt >= request.startedAt, 'Delivery before this release')
+    const {finishedAt, claimedAt} = job
+    // A generic wake-up can select a different publisher from the one
+    // that sent it. A batch already running when this publisher commits
+    // can claim it before the producer's send returns. Count no wait then.
+    // Older direct runs only captured the message timestamp.
+    const enqueuedAt = request.enqueuedAt ?? job.sentAt
+    assert(finishedAt >= enqueuedAt, 'Completion before this release')
+    assert((claimedAt ?? job.startedAt) >= request.startedAt, 'Delivery before this release')
     assert(request.startedAt >= (releases.at(-1)?.finishedAt ?? startedAt), 'Overlapping releases for one publisher')
     releases.push({
       owner,
       round,
       startedAt: request.startedAt,
+      enqueuedAt,
+      consumerStartedAt: job.startedAt,
       finishedAt,
       syncMs: finishedAt - request.startedAt,
       producerMs: request.finishedAt - request.startedAt,
-      consumerMs: deliveries.reduce((total, r) => total + r.finishedAt - r.startedAt, 0),
+      consumerMs: finishedAt - job.startedAt,
       messages: deliveries.length,
-      waitMs: deliveries.reduce((total, r) => total + r.startedAt - r.sentAt, 0),
+      waitMs: Math.max(0, job.startedAt - enqueuedAt),
+      transportWaitMs: job.startedAt - job.sentAt,
+      claimedAt: claimedAt ?? null,
+      claimDelayMs: claimedAt == null ? null : claimedAt - job.startedAt,
+      readyToClaimMs: claimedAt == null ? null : Math.max(0, claimedAt - enqueuedAt),
+      reads: reads(rows),
       writes: sum(rows, 'writes'),
       simulatedCalls: sum(rows, 'gets') + sum(rows, 'tokens'),
     })
@@ -135,6 +170,7 @@ for (let owner = 1; owner <= publishers; owner++) {
     firstSyncMs: releases[0].syncMs,
     waitMs: sum(releases, 'waitMs'),
     worstSyncMs: max(releases, 'syncMs'),
+    reads: reads(source),
     writes: sum(source, 'writes'),
     ...github(source),
   })
@@ -143,9 +179,11 @@ const finishedAt = max(byOwner, 'finishedAt')
 const elapsedMs = finishedAt - startedAt
 assert(elapsedMs > 0)
 
-// Merge simultaneous events before measuring peaks. Waiting includes delayed
-// messages. Outstanding adds active jobs until the importer returns.
+// Merge simultaneous events before measuring peaks. Intervals are half-open
+// so finishing one batch as the next starts never adds a phantom consumer.
+// Transport entries track wake-ups, logical entries track actual publishers.
 const times = new Set([startedAt, finishedAt])
+for (const release of byRound) times.add(release.enqueuedAt)
 for (const job of jobs) {
   times.add(job.sentAt)
   times.add(job.startedAt)
@@ -156,11 +194,22 @@ const backlog = Array.from(times)
   .map(at => {
     const pending = jobs.filter(r => r.sentAt <= at && r.finishedAt > at)
     const waiting = pending.filter(r => r.startedAt > at).length
-    return {at, waiting, inFlight: pending.length - waiting, outstanding: pending.length}
+    const logical = byRound.filter(r => r.enqueuedAt <= at && r.finishedAt > at)
+    const logicalWaiting = logical.filter(r => r.consumerStartedAt > at).length
+    const activeBatches = queue.filter(r => r.startedAt <= at && r.finishedAt > at).length
+    return {
+      at,
+      waiting,
+      inFlight: pending.length - waiting,
+      outstanding: pending.length,
+      logicalWaiting,
+      logicalOutstanding: logical.length,
+      activeBatches,
+    }
   })
 assert.equal(backlog[0].at, startedAt)
 assert.equal(backlog.at(-1).outstanding, 0)
-const waits = jobs.map(r => ({ms: r.startedAt - r.sentAt}))
+const claims = byRound.filter(r => r.claimedAt !== null)
 const reported = queue.filter(t => t.backlogCount !== null)
 const sends = records.filter(r => r.sendBacklog != null)
 
@@ -171,16 +220,24 @@ const halfAt = milestones[Math.ceil(milestones.length / 2) - 1]
 for (const row of byOwner) row.halfRounds = byRound.filter(r => r.owner === row.owner && r.finishedAt <= halfAt).length
 const progress = byOwner.map(r => r.halfRounds)
 const halfJain = sum(byOwner, 'halfRounds') ** 2 / (publishers * progress.reduce((s, n) => s + n ** 2, 0))
-let maxRoundGap = 0
+// Sample the gap once per distinct completion time, including all ties.
+const gaps = []
 for (const at of new Set(milestones)) {
   const counts = Array(publishers).fill(0)
   for (const r of byRound) if (r.finishedAt <= at) counts[r.owner - 1]++
-  maxRoundGap = Math.max(maxRoundGap, Math.max(...counts) - Math.min(...counts))
+  gaps.push({gap: Math.max(...counts) - Math.min(...counts)})
 }
+const roundGap = distribution(gaps, 'gap')
+const firsts = byRound.filter(r => r.round === 1)
+const lastFirst = max(firsts, 'finishedAt')
 
 console.log(
   JSON.stringify({
     publishers,
+    scheduler,
+    concurrency,
+    peakBatchConcurrency: max(backlog, 'activeBatches'),
+    meanBatchConcurrency: queue.reduce((s, t) => s + t.finishedAt - t.startedAt, 0) / elapsedMs,
     posts: sum(records, 'bodyFiles'),
     messages: jobs.length,
     pairedBatches: queue.filter(t => t.batchSize === 2).length,
@@ -197,6 +254,9 @@ console.log(
     peakCpuMs: max(invocationsByTrace, 'cpuMs'),
     httpPeakCpuMs: max(http, 'cpuMs'),
     queuePeakCpuMs: max(queue, 'cpuMs'),
+    reads: reads(records),
+    httpReads: reads(producers),
+    queueReads: reads(jobs),
     writes: sum(records, 'writes'),
     httpWrites: sum(producers, 'writes'),
     queueWrites: sum(jobs, 'writes'),
@@ -211,13 +271,24 @@ console.log(
     startSpreadMs: max(byOwner, 'startedAt') - startedAt,
     peakWaiting: max(backlog, 'waiting'),
     peakOutstanding: max(backlog, 'outstanding'),
+    peakLogicalWaiting: max(backlog, 'logicalWaiting'),
+    peakLogicalOutstanding: max(backlog, 'logicalOutstanding'),
     peakInFlight: max(backlog, 'inFlight'),
     peakReportedBacklog: reported.length ? max(reported, 'backlogCount') : null,
     peakSendBacklog: sends.length ? max(sends, 'sendBacklog') : null,
-    meanWaiting: sum(waits, 'ms') / elapsedMs,
+    meanWaiting: sum(byRound, 'transportWaitMs') / elapsedMs,
     meanOutstanding: jobs.reduce((s, r) => s + r.finishedAt - r.sentAt, 0) / elapsedMs,
-    waitMs: distribution(waits, 'ms'),
-    waitShare: sum(waits, 'ms') / sum(byRound, 'syncMs'),
+    meanLogicalWaiting: sum(byRound, 'waitMs') / elapsedMs,
+    meanLogicalOutstanding: byRound.reduce((s, r) => s + r.finishedAt - r.enqueuedAt, 0) / elapsedMs,
+    waitMs: distribution(byRound, 'waitMs'),
+    transportWaitMs: distribution(byRound, 'transportWaitMs'),
+    claimSamples: claims.length,
+    prestartedClaims: byRound.filter(r => r.consumerStartedAt < r.enqueuedAt).length,
+    claimDelayMs: claims.length ? distribution(claims, 'claimDelayMs') : null,
+    readyToClaimMs: claims.length ? distribution(claims, 'readyToClaimMs') : null,
+    waitShare: sum(byRound, 'waitMs') / sum(byRound, 'syncMs'),
+    firstWaitMs: distribution(firsts, 'waitMs'),
+    releasesThroughLastFirst: milestones.filter(at => at <= lastFirst).length,
     firstSyncMs: distribution(byOwner, 'firstSyncMs'),
     producerMs: distribution(byRound, 'producerMs'),
     consumerMs: distribution(byRound, 'consumerMs'),
@@ -227,7 +298,8 @@ console.log(
     halfJain,
     halfMin: Math.min(...progress),
     halfMax: Math.max(...progress),
-    maxRoundGap,
+    p95RoundGap: roundGap.p95,
+    maxRoundGap: roundGap.max,
     byOwner,
     byRound,
     backlog,
