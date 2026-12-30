@@ -17,9 +17,11 @@ type Benchmark = Stage & {
   FIXTURES: Env['COMMENTS']
 }
 
-async function run(stage: Benchmark, origin: string, action: string, size: number, job?: Message<ImportJob>) {
+export function instrument(stage: Benchmark, action: string, round?: number) {
   const {DB} = stage
   const stats = {
+    githubTimes: [] as number[],
+    sendBacklog: null as number | null,
     writes: 0,
     bodyWrites: 0,
     gets: 0,
@@ -74,6 +76,7 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
     IMPORTS: stage.IMPORTS && {
       async send(body, options) {
         const sent = await stage.IMPORTS!.send(body, options)
+        stats.sendBacklog = sent?.metadata?.metrics?.backlogCount ?? null
         stats.queued++
         return sent
       },
@@ -82,6 +85,7 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
       async fetch(request) {
         stats.verification++
         const response = await stage.FIXTURES.fetch(request)
+        if (round) stats.githubTimes.push(...JSON.parse(response.headers.get('X-GitHub-Times') ?? '[]'))
         stats.gets += Number(response.headers.get('X-GitHub-Gets'))
         stats.tokens += Number(response.headers.get('X-GitHub-Tokens'))
         return response
@@ -89,7 +93,7 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
     },
     PAGES: {
       async fetch(request) {
-        const response = (r2 ? richPages : pages)(request, action === 'edit')
+        const response = (r2 ? richPages : pages)(request, action === 'edit', round)
         stats.sourceBytes += Number(response.headers.get('X-Source-Bytes'))
         stats.files++
         if (request.url.includes('/' + COMMUNITY_ARTICLES_DIR + '/')) stats.bodyFiles++
@@ -98,6 +102,12 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
       },
     },
   }
+  return {env, stats, r2}
+}
+
+async function run(stage: Benchmark, origin: string, action: string, size: number, job?: Message<ImportJob>) {
+  const {DB} = stage
+  const {env, stats, r2} = instrument(stage, action)
   const repo = 'posts' + size
   const writers = [1, 2]
   // Advance the clock for the two completed sources only, outside importer accounting.

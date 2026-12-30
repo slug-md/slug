@@ -4,14 +4,21 @@ import {verifyFixture} from './verification'
 
 function benchmarkPath(trace: TraceItem) {
   const {event, scriptName} = trace
-  if (!event || !scriptName || !/^slug-community-staging(?:-t[23]|-q[1-6])?$/.test(scriptName)) return
+  if (
+    !event ||
+    !scriptName ||
+    !/^slug-community-staging(?:-t[23]|-q[1-6]|-s(?:10|25|50)(?:-t[23])?)?$/.test(scriptName)
+  )
+    return
   if ('request' in event) {
     if (event.request.method !== 'POST' || event.response?.status !== 200) return
     const path = new URL(event.request.url).pathname
+    if (/^\/__sustain\/start\/\d{1,2}\/[1-5]\/[a-f0-9]{16}$/.test(path)) return path
     if (/^\/__bench\/(?:warm|connect|tick|poll|edit|media|cached)\/\d+\/[a-f0-9]{16}$/.test(path)) return path
   } else if ('queue' in event && event.queue === scriptName + '-imports' && [1, 2].includes(event.batchSize)) {
     for (const log of trace.logs) {
       const value = Array.isArray(log.message) ? log.message[0] : log.message
+      if (typeof value === 'string' && /^\/__sustain\/consumer\/[a-f0-9]{16}$/.test(value)) return value
       if (typeof value === 'string' && /^\/__bench\/consumer\/(?:100|1000|10000)\/[a-f0-9]{16}$/.test(value))
         return value
     }

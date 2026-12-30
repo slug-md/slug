@@ -13,6 +13,7 @@ interface Lookup {
   repoId: number
   gets: number
   tokens: number
+  times: number[]
 }
 
 const current = new AsyncLocalStorage<Lookup>()
@@ -22,6 +23,7 @@ let privateKey: string | undefined
 async function fixtureFetch(input: string, init: RequestInit) {
   const lookup = current.getStore()
   if (!lookup) throw new Error('Missing staging lookup.')
+  lookup.times.push(Date.now())
   const {owner, ownerId, repo, repoId} = lookup
   const path = api + '/repos/' + owner + '/' + repo
   if (init.method === 'POST' && input === api + '/app/installations/' + repoId + '/access_tokens') {
@@ -60,18 +62,16 @@ export async function verifyFixture(request: Request): Promise<Response> {
   const url = new URL(request.url)
   const owner = url.searchParams.get('owner') ?? ''
   const repo = url.searchParams.get('repo') ?? ''
-  if (
-    request.method !== 'GET' ||
-    url.pathname !== '/auth/pages' ||
-    url.searchParams.size !== 2 ||
-    !/^writer[1-8]$/.test(owner) ||
-    !/^posts(100|1000|10000)$/.test(repo)
-  )
+  const valid =
+    repo === 'stream'
+      ? /^writer(?:[1-9]|[1-4]\d|50)$/.test(owner)
+      : /^writer[1-8]$/.test(owner) && /^posts(100|1000|10000)$/.test(repo)
+  if (request.method !== 'GET' || url.pathname !== '/auth/pages' || url.searchParams.size !== 2 || !valid)
     return new Response(null, {status: 404})
 
   const ownerId = Number(owner.slice(6))
-  const repoId = Number(repo.slice(5)) * 10 + ownerId
-  const lookup = {owner, ownerId, repo, repoId, gets: 0, tokens: 0}
+  const repoId = (repo === 'stream' ? 90_000 : Number(repo.slice(5)) * 10) + ownerId
+  const lookup: Lookup = {owner, ownerId, repo, repoId, gets: 0, tokens: 0, times: []}
   privateKey ??= generateKeyPairSync('rsa', {modulusLength: 2048})
     .privateKey.export({type: 'pkcs8', format: 'pem'})
     .toString()
@@ -80,5 +80,6 @@ export async function verifyFixture(request: Request): Promise<Response> {
   const response = await current.run(lookup, () => communityPages(url, env))
   response.headers.set('X-GitHub-Gets', String(lookup.gets))
   response.headers.set('X-GitHub-Tokens', String(lookup.tokens))
+  response.headers.set('X-GitHub-Times', JSON.stringify(lookup.times))
   return response
 }

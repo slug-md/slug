@@ -5,15 +5,21 @@ import {readFileSync, writeFileSync} from 'node:fs'
 const databases = JSON.parse(readFileSync(0, 'utf8'))
 const trial = process.argv.find(arg => arg.startsWith('--trial='))?.slice(8) ?? '1'
 if (!['1', '2', '3'].includes(trial)) throw Error('Expected --trial=1, --trial=2 or --trial=3')
-const queued = process.argv.includes('--queue')
-const paired = process.argv.includes('--paired')
-if (paired && !queued) throw Error('--paired requires --queue')
-const name =
-  'slug-community-staging' + (queued ? '-q' + (Number(trial) + (paired ? 3 : 0)) : trial === '1' ? '' : '-t' + trial)
-const fixture = name + '-fixture'
 const run = process.argv.includes('--benchmark')
-const r2 = process.argv.includes('--r2')
-const packed = process.argv.includes('--packed')
+const sustained = process.argv.find(arg => arg.startsWith('--sustained'))
+const publishers = sustained?.match(/^--sustained=(10|25|50)$/)?.[1]
+if (sustained && (!publishers || !run))
+  throw Error('Use --benchmark with --sustained=10, --sustained=25 or --sustained=50')
+const queued = !!publishers || process.argv.includes('--queue')
+const paired = !!publishers || process.argv.includes('--paired')
+if (paired && !queued) throw Error('--paired requires --queue')
+let name = 'slug-community-staging'
+if (publishers) name += '-s' + publishers + (trial === '1' ? '' : '-t' + trial)
+else if (queued) name += '-q' + (Number(trial) + (paired ? 3 : 0))
+else if (trial !== '1') name += '-t' + trial
+const fixture = name + '-fixture'
+const r2 = !!publishers || process.argv.includes('--r2')
+const packed = !!publishers || process.argv.includes('--packed')
 if (queued && !packed) throw Error('--queue requires --packed')
 if (packed && !r2) throw Error('--packed requires --r2')
 function binding(binding, suffix = '') {
@@ -32,9 +38,9 @@ if (run && !/^[0-9a-f]{64}$/.test(token ?? '')) throw Error('Set SLUG_BENCH_TOKE
 emit('fixture', {name: fixture, main: 'fixture.ts', workers_dev: false, d1_databases: [db]})
 emit('stage', {
   name,
-  main: run ? 'measure.ts' : 'entry.ts',
+  main: publishers ? 'sustained.ts' : run ? 'measure.ts' : 'entry.ts',
   workers_dev: true,
-  assets: {binding: 'ASSETS', run_worker_first: true},
+  ...(!publishers && {assets: {binding: 'ASSETS', run_worker_first: true}}),
   d1_databases: r2 ? [db] : [db, binding('BODIES', '-bodies')],
   ...(r2 && {r2_buckets: [{binding: 'ARTICLES', bucket_name: name + (packed ? '-packed-articles' : '-articles')}]}),
   ...(queued &&
@@ -56,7 +62,11 @@ emit('stage', {
   // Explicitly detach the previous tail subscription on read-only deploys.
   tail_consumers: run ? [{service: fixture}] : [],
   ...(run && {
-    vars: {BENCH_HASH: createHash('sha256').update(token).digest('hex'), PACKED: packed},
+    vars: {
+      BENCH_HASH: createHash('sha256').update(token).digest('hex'),
+      PACKED: packed,
+      ...(publishers && {PUBLISHERS: Number(publishers)}),
+    },
     services: [{binding: 'FIXTURES', service: fixture}],
   }),
 })

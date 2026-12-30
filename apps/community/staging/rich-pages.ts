@@ -62,20 +62,29 @@ function generate(owner: string, repo: string, baseUrl: string, size: number) {
   }
   const publish = () => serializeCommunityPublication(manifest, sha256, (name, json) => files.set(name, json))
   const original = publish()
+  if (repo === 'stream') return {size, files, bodies, original, edited: original}
   manifest.articles[0] = post(0, true)
   manifest.articles.push(post(size))
   const edited = publish()
-  return {files, bodies, original, edited}
+  return {size, files, bodies, original, edited}
 }
 const archives = new Map<string, ReturnType<typeof generate>>()
-export function richPages(request: Request, edited: boolean) {
-  const match = /^https:\/\/(writer[12])\.example\/(posts(100|1000|10000))\/(.+)$/.exec(request.url)
+export function richPages(request: Request, edited: boolean, round = 1) {
+  const match = /^https:\/\/(writer(?:[1-9]|[1-4]\d|50))\.example\/(stream|posts(100|1000|10000))\/(.+)$/.exec(
+    request.url,
+  )
   if (request.method !== 'GET' || !match) return new Response(null, {status: 404})
   const [, owner, repo, count, file] = match
+  if (repo === 'stream' ? !Number.isInteger(round) || round < 1 || round > 5 : !/^writer[12]$/.test(owner))
+    return new Response(null, {status: 404})
   if (file.startsWith('assets/')) return imageResponse(request) ?? new Response(null, {status: 404})
   const baseUrl = 'https://' + owner + '.example/' + repo
-  const cached = archives.get(baseUrl)
-  const archive = cached ?? generate(owner, repo, baseUrl, Number(count))
+  // Replace the previous snapshot for each publisher. At most 50 × 500
+  // stream entries stay resident, even if all clients share one isolate.
+  const size = repo === 'stream' ? round * 100 : Number(count)
+  const previous = archives.get(baseUrl)
+  const cached = previous?.size === size
+  const archive = cached ? previous : generate(owner, repo, baseUrl, size)
   if (!cached) archives.set(baseUrl, archive)
   const index = archive.bodies.get(file)
   const text =

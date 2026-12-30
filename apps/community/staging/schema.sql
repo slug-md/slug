@@ -11,3 +11,10 @@ CREATE TABLE IF NOT EXISTS staging_imports (
   posts INTEGER NOT NULL,
   record TEXT NOT NULL
 ) WITHOUT ROWID;
+
+-- The synthetic publisher exposes one immutable snapshot per round.
+CREATE TABLE IF NOT EXISTS staging_publishers (
+  owner INTEGER PRIMARY KEY,
+  round INTEGER NOT NULL,
+  complete INTEGER NOT NULL
+);

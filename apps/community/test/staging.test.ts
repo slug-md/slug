@@ -6,12 +6,86 @@ import {verifyFixture} from '../staging/verification'
 import readOnly, {type Stage} from '../staging/entry'
 import fixture from '../staging/fixture'
 import measure from '../staging/measure'
+import sustained from '../staging/sustained'
 import type {Env} from '../worker'
 import {migrate} from './database'
 
 vi.mock('vinext/server/pages-router-entry', () => ({default: {}}))
 
 const origin = 'https://staging.example'
+it('advances one snapshot per completed sustained release and keeps status read-only', async () => {
+  const proxy = await getPlatformProxy<Required<Pick<Env, 'DB' | 'ARTICLES'>>>({
+    configPath: new URL('../worker/wrangler.jsonc', import.meta.url).pathname,
+    persist: false,
+  })
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  try {
+    const {DB, ARTICLES} = proxy.env
+    await migrate(DB)
+    const schema = readFileSync(new URL('../staging/schema.sql', import.meta.url), 'utf8')
+    await DB.batch(unstable_splitSqlQuery(schema).map(sql => DB.prepare(sql)))
+    const token = randomBytes(32).toString('hex')
+    const send = vi.fn<NonNullable<Env['IMPORTS']>['send']>()
+    const stage = {
+      DB,
+      ARTICLES,
+      ASSETS: {fetch: vi.fn()},
+      IMPORTS: {send, metrics: vi.fn(), sendBatch: vi.fn()},
+      FIXTURES: fixture,
+      BENCH_HASH: createHash('sha256').update(token).digest('hex'),
+      PUBLISHERS: 10,
+      PACKED: true as const,
+    }
+    const invoke = (path: string, secret = token) =>
+      sustained.fetch(
+        new Request(origin + '/__sustain/' + path + '/' + randomBytes(8).toString('hex'), {
+          method: 'POST',
+          headers: {Authorization: 'Bearer ' + secret},
+        }),
+        stage,
+      )
+    expect((await invoke('start/1/1', 'wrong')).status).toBe(404)
+    expect((await invoke('start/11/1')).status).toBe(400)
+    expect((await invoke('start/1/2')).status).toBe(409)
+    const starts = await Promise.all([invoke('start/1/1'), invoke('start/1/1')])
+    expect(starts.map(r => r.status).sort()).toEqual([200, 409])
+    expect((await invoke('start/1/2')).status).toBe(409)
+    const job = {
+      body: send.mock.calls[0][0],
+      attempts: 1,
+      id: crypto.randomUUID(),
+      timestamp: new Date(),
+      ack: vi.fn(),
+      retry: vi.fn(),
+    }
+    await sustained.queue(
+      {
+        messages: [job],
+        queue: 'slug-community-staging-s10-imports',
+        metadata: {metrics: {backlogCount: 1, backlogBytes: 100}},
+        ackAll: vi.fn(),
+        retryAll: vi.fn(),
+      },
+      stage,
+    )
+    expect(job.ack).toHaveBeenCalledOnce()
+    expect(await (await invoke('start/1/2')).json()).toMatchObject({round: 2, action: 'sync', bodyFiles: 8, queued: 1})
+    const snapshot = await (await invoke('status/0/0')).json()
+    expect(snapshot).toMatchObject({
+      publishers: 10,
+      sources: [{author_id: 1, indexed: 200, ready: 108}],
+      records: expect.arrayContaining([
+        expect.objectContaining({action: 'consumer', backlogCount: 1, bodyFiles: 92, tracePath: log.mock.calls[0][0]}),
+      ]),
+    })
+    expect(await (await invoke('status/0/0')).json()).toEqual(snapshot)
+    expect(send).toHaveBeenCalledTimes(2)
+  } finally {
+    log.mockRestore()
+    await proxy.dispose()
+  }
+}, 20_000)
+
 it('verifies concurrent fixtures with no live GitHub requests or shared counters', async () => {
   const deny = vi.fn(() => {
     throw Error('Unexpected network request')

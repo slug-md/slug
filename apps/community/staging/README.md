@@ -2,7 +2,39 @@
 
 The read-only deployment serves Community and synthetic articles at its own workers.dev hostname. Login, Comments, deployment hints and cron are disabled. R2 staging can serve published images. The measurement build reserves the image route for the controlled reads and adds an authenticated benchmark endpoint. Neither build binds production services or GitHub credentials.
 
-See the [Queues comparison](queue-results.md), [batched R2 comparison](packed-results.md), [original R2 results](r2-results.md) and the earlier [short-article results](results.md).
+See the [sustained import results](sustained-results.md), [Queues comparison](queue-results.md), [batched R2 comparison](packed-results.md), [original R2 results](r2-results.md) and the earlier [short-article results](results.md).
+
+## Run sustained concurrent imports
+
+Use a fresh deployment per cohort. Each publisher connects a 100-post blog and adds another 100 posts through **Sync now** after each completed release until all 500 posts are readable. Each runs independently, so a fast publisher can finish several releases while others wait. The driver does not invoke cron. It checks status roughly once per second and waits for the real Queue and the matching Cloudflare CPU traces.
+
+The example uses 10 publishers. Repeat with `n=25` and `n=50`. Run these commands from the workspace root with Wrangler authenticated and R2 enabled. Use the actual staging account subdomain in the final commands. Each run consumes Cloudflare resources. Keep the token private and use a new one per deployment.
+
+```sh
+n=10
+name=slug-community-staging-s$n
+pnpm --filter community exec wrangler queues create "$name-imports"
+pnpm --filter community exec wrangler d1 create "$name-packed" --location=apac --update-config=false
+pnpm --filter community exec wrangler r2 bucket create "$name-packed-articles" --location=apac --storage-class=Standard
+export SLUG_BENCH_TOKEN=$(openssl rand -hex 32)
+pnpm --filter community exec wrangler d1 list --json | node apps/community/staging/config.mjs --benchmark --sustained="$n"
+pnpm --filter community exec wrangler d1 migrations apply DB -c staging/stage.generated.json --remote
+pnpm --filter community exec wrangler d1 execute DB -c staging/stage.generated.json --remote --file=staging/schema.sql
+pnpm --filter community exec wrangler deploy -c staging/fixture.generated.json
+pnpm --filter community exec vite build --mode staging
+pnpm --filter community exec wrangler deploy -c out/staging/server/wrangler.json
+export SLUG_STAGE_ORIGIN=https://$name.YOUR-SUBDOMAIN.workers.dev
+node apps/community/staging/run-sustained.mjs > "/tmp/stream-$n.json"
+node apps/community/staging/summarize-sustained.mjs "/tmp/stream-$n.json" > "/tmp/metrics-$n.json"
+```
+
+For an independent repeat, append `-t2` or `-t3` to `name` before creating resources and pass `--trial=2` or `--trial=3` to the generator. Finish building and deploying one cohort before replacing its generated configuration.
+
+The [sustained entry point](sustained.ts) handles only authenticated POSTs. To skip the unused static client upload, remove the generated `assets` property from a copy of the sustained server configuration in the same directory and deploy that copy. There is no live GitHub binding. The [verification fixture](verification.ts) timestamps each simulated request, including token creation. The [publisher](rich-pages.ts) retains one snapshot per writer. The benchmark imports article markup and image references. It never opens a reader or downloads an image.
+
+Wait for the new hostname to propagate. The [driver](run-sustained.mjs) checks the route repeatedly before the opening burst. It can retry explicit routing failures. A conditional D1 write guards each publisher and round. If a start response is ambiguous, inspect `staging_publishers`, `staging_imports`, `blog_sources` and `staging_cpu` before resuming. Use `--resume` only after stopping the original driver and confirming no incomplete producer claim remains. A paused driver changes the workload, so exclude interrupted runs from timing comparisons.
+
+The [summarizer](summarize-sustained.mjs) reports per-publisher and per-release metrics, every backlog transition and per-invocation CPU. Check the final source counts, attempt counts, traces and private R2 contents before teardown. Detach the consumer, remove both disposable Workers and their queue, then clear only the matching synthetic bucket and database. Restore the local read-only staging configuration. The retained read-only site uses separate resources.
 
 ## Deploy an isolated benchmark
 
