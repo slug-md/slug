@@ -9,13 +9,15 @@ const name = 'slug-community-staging' + (trial === '1' ? '' : '-t' + trial)
 const fixture = name + '-fixture'
 const run = process.argv.includes('--benchmark')
 const r2 = process.argv.includes('--r2')
+const packed = process.argv.includes('--packed')
+if (packed && !r2) throw Error('--packed requires --r2')
 function binding(binding, suffix = '') {
   const database_name = name + suffix
   const database_id = databases.find(db => db.name === database_name)?.uuid
   if (!database_id) throw Error('Missing ' + database_name)
   return {binding, database_name, database_id}
 }
-const db = {...binding('DB', r2 ? '-r2' : ''), migrations_dir: '../migrations'}
+const db = {...binding('DB', packed ? '-packed' : r2 ? '-r2' : ''), migrations_dir: '../migrations'}
 const base = {compatibility_date: '2026-12-01', compatibility_flags: ['nodejs_compat'], preview_urls: false}
 function emit(file, config) {
   writeFileSync(new URL(file + '.generated.json', import.meta.url), JSON.stringify({...base, ...config}, null, 2))
@@ -29,11 +31,11 @@ emit('stage', {
   workers_dev: true,
   assets: {binding: 'ASSETS', run_worker_first: true},
   d1_databases: r2 ? [db] : [db, binding('BODIES', '-bodies')],
-  ...(r2 && {r2_buckets: [{binding: 'ARTICLES', bucket_name: name + '-articles'}]}),
+  ...(r2 && {r2_buckets: [{binding: 'ARTICLES', bucket_name: name + (packed ? '-packed-articles' : '-articles')}]}),
   // Explicitly detach the previous tail subscription on read-only deploys.
   tail_consumers: run ? [{service: fixture}] : [],
   ...(run && {
-    vars: {BENCH_HASH: createHash('sha256').update(token).digest('hex')},
+    vars: {BENCH_HASH: createHash('sha256').update(token).digest('hex'), PACKED: packed},
     services: [{binding: 'FIXTURES', service: fixture}],
   }),
 })

@@ -1,6 +1,7 @@
 import {COMMUNITY_BODY_MAX_BYTES, communityArticlePath, parseCommunityBody} from '@slug/contract'
 import {HttpError} from '../src/model'
 import type {Env} from './index'
+import {articleWriter, putSingle, releaseArticleObjects} from './article-store'
 import {sanitizeArticle} from './sanitize-article'
 
 // Only a GitHub-verified Pages base and paths constructed by the contract
@@ -58,9 +59,8 @@ export interface BodyRef {
   bodyHash: string
 }
 
-async function copyBody(env: Env, baseUrl: string, item: BodyRef, key: string) {
+async function prepareBody(env: Env, baseUrl: string, item: BodyRef) {
   const hash = item.bodyHash
-  if (!env.ARTICLES) throw new HttpError(503, 'Community article storage is unavailable.')
   const bytes = await publicationFile(env, baseUrl, communityArticlePath(hash), COMMUNITY_BODY_MAX_BYTES)
   // A missing individual file can mean a Pages deployment is in progress.
   // Only the manifest can withdraw an article.
@@ -78,9 +78,7 @@ async function copyBody(env: Env, baseUrl: string, item: BodyRef, key: string) {
   }
   // Never store publisher-supplied HTML without sanitizing it. Only the Worker
   // can write/read this bucket. Each attempt owns distinct immutable keys.
-  if (body.images?.length) key += '.media'
-  await env.ARTICLES.put(key, JSON.stringify(body))
-  return {id: item.id, key, bytes: bytes.length}
+  return {id: item.id, json: JSON.stringify(body), media: !!body.images?.length, bytes: bytes.length}
 }
 
 // Keep the interactive connect small. Continuations work from the pending
@@ -92,27 +90,39 @@ export const continuationCopies = 128
 export async function stageArticles(env: Env, repoId: number, baseUrl: string, pending: BodyRef[], limit: number) {
   const keys = new Map<string, string>()
   if (!pending.length) return {keys, prefix: null}
+  const bucket = env.ARTICLES
+  if (!bucket) throw new HttpError(503, 'Community article storage is unavailable.')
+  // Only normal scheduled continuations exceed the manual limit. Keep small
+  // updates, retries and interactive imports on their existing budget.
+  const pack = !env.SINGLE_ARTICLE_OBJECTS && limit > continuationCopies && pending.length > firstCopies
+  const byteLimit = pack ? limit * 12 * 1024 : 2 * 1024 * 1024
   // Reserve the entire attempt before its first R2 write. One marker covers
   // even a partially uploaded group, and only the winning D1 batch clears it.
   const prefix = 'articles/' + repoId + '/' + crypto.randomUUID() + '/'
   await env.DB.prepare('INSERT INTO article_cleanup VALUES (?, ?)')
     .bind(prefix, Date.now() + 86_400_000)
     .run()
+  const writer = pack ? articleWriter(bucket, prefix, keys) : null
   const deadline = Date.now() + 30_000
   let bytes = 0
   for (let i = 0; i < Math.min(limit, pending.length); i += 3) {
     const group = pending.slice(i, Math.min(i + 3, limit))
     const results = await Promise.allSettled(
-      group.map(item => copyBody(env, baseUrl, item, prefix + item.id + '.json')),
+      group.map(async item => {
+        const copy = await prepareBody(env, baseUrl, item)
+        if (!writer) keys.set(copy.id, await putSingle(bucket, prefix, copy))
+        return copy
+      }),
     )
     for (const result of results) {
       if (result.status === 'rejected') throw result.reason
       const copy = result.value
-      keys.set(copy.id, copy.key)
+      if (writer) await writer.append(copy)
       bytes += copy.bytes
     }
-    if (bytes >= 2 * 1024 * 1024 || Date.now() >= deadline) break
+    if (bytes >= byteLimit || Date.now() >= deadline) break
   }
+  await writer?.flush()
   return {keys, prefix}
 }
 
@@ -124,20 +134,11 @@ export async function collectArticles(env: Env) {
     .bind(Date.now())
     .all<{object_key: string}>()
   if (!results.length) return
-  const keys: string[] = []
-  for (const {object_key: key} of results) {
-    // A trailing slash identifies an abandoned import. Committed objects
-    // (including legacy keys) are released individually by the SQL triggers.
-    if (key.endsWith('/') || key.endsWith('.media')) {
-      const prefix = key.endsWith('/') ? key : key + '/'
-      const batch = await env.ARTICLES.list({prefix, limit: 256})
-      if (batch.objects.length) await env.ARTICLES.delete(batch.objects.map(object => object.key))
-      if (batch.truncated) continue
-    }
-    keys.push(key)
-  }
+  const keys = await releaseArticleObjects(
+    env.ARTICLES,
+    results.map(row => row.object_key),
+  )
   if (!keys.length) return
-  await env.ARTICLES.delete(keys)
   await env.DB.prepare('DELETE FROM article_cleanup WHERE object_key IN (SELECT value FROM json_each(?))')
     .bind(JSON.stringify(keys))
     .run()

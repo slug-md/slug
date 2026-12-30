@@ -10,6 +10,7 @@ const index = new Map(rows.map(row => [row.path, row]))
 assert.equal(index.size, rows.length, 'Duplicate trace path')
 const seen = new Set()
 const counters = ['r2Puts', 'r2Gets', 'r2Bytes', 'r2Lists', 'r2Deletes', 'sourceBytes', 'mediaBytes', 'mediaCount']
+const packCounters = [...counters, 'r2PackPuts', 'bodyFiles']
 const summary = []
 for (const [i, filename] of files.entries()) {
   const groups = new Map()
@@ -32,7 +33,10 @@ for (const [i, filename] of files.entries()) {
     const phase = ['connect', 'tick'].includes(r.action) ? 'initial' : r.action
     const media = phase === 'media' || phase === 'cached'
     assert(media || ['initial', 'poll', 'edit'].includes(phase), 'Unexpected action ' + r.action)
-    const extra = r.r2 === true ? counters : []
+    // The original R2 benchmark emitted one object per article and lacked
+    // pack counters. Its logs must still pass the original strict PUT check.
+    const hasPacks = r.r2 === true && ('r2PackPuts' in r || 'bodyFiles' in r)
+    const extra = r.r2 === true ? (hasPacks ? packCounters : counters) : []
     for (const field of ['writes', 'bodyWrites', 'gets', 'tokens', 'files', 'cold', ...extra]) {
       assert(Number.isSafeInteger(r[field]) && r[field] >= 0, 'Invalid ' + field + ' for ' + r.path)
     }
@@ -66,6 +70,7 @@ for (const [i, filename] of files.entries()) {
       ...Object.fromEntries(extra.map(field => [field, 0])),
     }
     assert.equal('r2Puts' in group, extra.length > 0, 'Mixed counter formats ' + key)
+    assert.equal('r2PackPuts' in group, hasPacks, 'Mixed pack counter formats ' + key)
     for (const field of extra) group[field] += r[field]
     if (phase === 'initial')
       assert.equal(r.action, group.invocations ? 'tick' : 'connect', 'Incomplete or repeated initial phase')
@@ -88,6 +93,22 @@ for (const [i, filename] of files.entries()) {
       assert(Number.isSafeInteger(row.ready) && row.ready >= 0 && row.ready <= target)
       if (phase !== 'initial') assert.equal(row.ready, target)
     }
+    if (hasPacks) {
+      assert(r.bodyFiles <= r.files && r.r2PackPuts <= r.r2Puts)
+      if (phase === 'initial') {
+        // Count successful logical copies independently from physical writes.
+        assert.equal(
+          group.bodyFiles,
+          r.results.reduce((sum, row) => sum + row.ready, 0),
+        )
+        const singles = r.r2Puts - r.r2PackPuts
+        const packed = r.bodyFiles - singles
+        assert(packed >= 2 * r.r2PackPuts && packed <= 32 * r.r2PackPuts, 'Expected 2–32 bodies per pack')
+      } else {
+        assert.equal(r.r2PackPuts, 0)
+        assert.equal(r.bodyFiles, phase === 'edit' ? 4 : 0)
+      }
+    }
     group.complete = r.results.every(row => row.ready === target)
     groups.set(key, group)
   }
@@ -95,7 +116,7 @@ for (const [i, filename] of files.entries()) {
   for (const group of groups.values()) {
     assert(group.complete, 'Incomplete trial')
     if ('r2Puts' in group) {
-      if (group.phase === 'initial') assert.equal(group.r2Puts, group.posts * 2)
+      if (group.phase === 'initial') assert.equal(group.bodyFiles ?? group.r2Puts, group.posts * 2)
       if (group.phase === 'edit') assert.equal(group.r2Puts, 4)
       if (group.phase === 'poll') assert.equal(group.r2Puts, 0)
     }

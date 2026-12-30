@@ -16,6 +16,7 @@ import {getPlatformProxy} from 'wrangler'
 import {articleUrl} from '../src/urls'
 import type {Env} from '../worker'
 import {articleImage} from '../worker/article-image'
+import {getStoredBody} from '../worker/article-store'
 import {listBlogs, manageBlogs, refreshDue} from '../worker/blogs'
 import {notifyDeployment} from '../worker/deployments'
 import {setFollowing} from '../worker/follows'
@@ -81,6 +82,13 @@ const articles = async () => (await feed(env.DB, new URLSearchParams({kind: 'art
 const blogs = () => listBlogs(env.DB, viewer)
 const due = () => env.DB.prepare('UPDATE blog_sources SET next_check=0').run()
 const storedKeys = async () => (await env.ARTICLES.list()).objects.map(object => object.key)
+const bodyRefs = async () =>
+  (
+    await env.DB.prepare('SELECT id, body_key FROM blog_articles WHERE body_key IS NOT NULL ORDER BY rowid').all<{
+      id: string
+      body_key: string
+    }>()
+  ).results
 const read = (id: string, commentsOrigin?: string) => readArticle(env.DB, env.ARTICLES, id, origin, commentsOrigin)
 
 const body: CommunityBody = {
@@ -670,6 +678,140 @@ it('finishes large archives on the next scheduled check without fetching complet
   for (const file of files) expect(pages.mock.calls.filter(([request]) => request.url === file.url)).toHaveLength(1)
 })
 
+it('reads packed UTF-8 articles independently and erases only the withdrawn range and its images', async () => {
+  const image = (i: number) => ({
+    url: baseUrl + '/assets/' + i + '.png',
+    hash: createHash('sha256')
+      .update('image-' + i)
+      .digest('hex'),
+  })
+  const posts = Array.from({length: 32}, (_, i) =>
+    published({
+      ...body,
+      canonicalUrl: baseUrl + '/posts/' + i,
+      html: '<p>猫 🐈 ' + i + '</p><script>bad()</script><img src="../assets/' + i + '.png">',
+      images: [image(i)],
+    }),
+  )
+  publish(posts)
+  await connect()
+  const initial = await storedKeys()
+  expect(initial).toHaveLength(8)
+  await refreshDue(env)
+  const keys = (await storedKeys()).filter(key => !initial.includes(key))
+  expect(keys).toHaveLength(1)
+  const [pack] = keys
+  expect(pack).toMatch(/\.pack$/)
+  const rows = await bodyRefs()
+  const path = (i: number, source = i) => '/article-media/' + posts[i].entry.bodyHash + '/' + image(source).hash
+  for (const i of [0, 8, 19, 31]) {
+    const {body} = await read(rows[i].id)
+    expect(body.html).toBe('<p>猫 🐈 ' + i + '</p><img src="' + path(i) + '">')
+    expect(body).not.toHaveProperty('images')
+  }
+  for (const i of [19, 31]) {
+    pages.mockResolvedValueOnce(new Response('image-' + i))
+    expect(await (await articleImage(env, path(i), false)).text()).toBe('image-' + i)
+  }
+  // A cached image still needs the correct article hash, even inside one pack.
+  expect((await articleImage(env, path(31, 19), false)).status).toBe(404)
+  const packedBytes = async () => Buffer.from(await (await env.ARTICLES.get(pack))!.arrayBuffer())
+  const before = await packedBytes()
+  const [key, range] = rows[19].body_key.split('#')
+  expect(key).toBe(pack)
+  expect(range).toMatch(/^\d+:\d+\.media$/)
+  const [offset, length] = range.replace('.media', '').split(':').map(Number)
+  expect(before.subarray(offset, offset + length).toString()).toContain('猫 🐈 19')
+  publish(posts.filter((_, i) => i !== 19))
+  await sync()
+  await expect(read(rows[19].id)).rejects.toMatchObject({status: 404})
+  expect((await articleImage(env, path(19), false)).status).toBe(404)
+  await collectArticles(env)
+  expect((await packedBytes()).equals(before.fill(0, offset, offset + length))).toBe(true)
+  // A reader could already have obtained this key before D1 revoked it.
+  expect(await getStoredBody(env.ARTICLES, rows[19].body_key)).toBeNull()
+  expect(await storedKeys()).not.toContain(rows[19].body_key + '/' + image(19).hash)
+  expect((await read(rows[31].id)).body.html).toContain('猫 🐈 31')
+  expect(await (await articleImage(env, path(31), false)).text()).toBe('image-31')
+  await manageBlogs(env, origin, viewer, {action: 'disconnect', repoId})
+  await collectArticles(env)
+  expect(await storedKeys()).toEqual([])
+  expect(await env.DB.prepare('SELECT * FROM article_cleanup').first()).toBeNull()
+})
+
+it('bounds packs by encoded bytes and stores an oversized article on its own', async () => {
+  const posts = Array.from({length: 17}, (_, i) =>
+    published({
+      ...body,
+      canonicalUrl: baseUrl + '/posts/' + i,
+      html: '<p>' + '猫'.repeat(i < 8 ? 1 : i === 12 ? 180_000 : 44_000) + '</p>',
+    }),
+  )
+  publish(posts)
+  await connect()
+  await refreshDue(env)
+  const {objects} = await env.ARTICLES.list()
+  const packed = objects.filter(object => object.key.endsWith('.pack'))
+  expect(packed.length).toBeGreaterThan(1)
+  expect(packed.every(object => object.size <= 512 * 1024)).toBe(true)
+  const results = await bodyRefs()
+  expect(results[12].body_key).toMatch(/\.json$/)
+  for (const i of [11, 12, 13]) expect((await read(results[i].id)).body.canonicalUrl).toBe(posts[i].entry.canonicalUrl)
+})
+
+it('keeps one object per article when packing is disabled for a scheduled import', async () => {
+  const posts = Array.from({length: 32}, (_, i) => standalone('single-' + i, article.publishedAt))
+  publish(posts)
+  await connect()
+  await refreshDue({...env, SINGLE_ARTICLE_OBJECTS: true})
+  const keys = await storedKeys()
+  expect(keys).toHaveLength(posts.length)
+  expect(keys.every(key => key.endsWith('.json'))).toBe(true)
+})
+
+it('shrinks the first retry after a Worker stops without releasing its lease', async () => {
+  const posts = Array.from({length: 160}, (_, i) => standalone('expired-' + i, article.publishedAt))
+  publish(posts)
+  await connect()
+  await env.DB.prepare('UPDATE blog_sources SET lease_until=1 WHERE repo_id=?').bind(repoId).run()
+  await refreshDue(env)
+  expect(await bodyRefs()).toHaveLength(8 + 128)
+  expect((await storedKeys()).every(key => key.endsWith('.json'))).toBe(true)
+  expect(await schedule()).toMatchObject({lease_until: 0, failures: 0})
+  await refreshDue(env)
+  expect(await bodyRefs()).toHaveLength(posts.length)
+  expect((await storedKeys()).filter(key => key.endsWith('.pack'))).toHaveLength(1)
+})
+
+it('prevents a stale collector from restoring a second withdrawn article in the same pack', async () => {
+  const posts = Array.from({length: 20}, (_, i) => standalone('race-' + i, article.publishedAt))
+  publish(posts)
+  await connect()
+  await refreshDue(env)
+  const rows = await bodyRefs()
+  const [pack] = rows[19].body_key.split('#')
+  publish(posts.slice(0, -1))
+  await sync()
+  const racing = new Proxy(env.ARTICLES, {
+    get(bucket, property) {
+      if (property !== 'put') return Reflect.get(bucket, property)
+      return async (...args: Parameters<typeof bucket.put>) => {
+        // Pause between the first collector's GET and PUT. A second collector
+        // sees both withdrawals and gets its conditional write in first.
+        publish(posts.slice(0, -2))
+        await sync()
+        await collectArticles(env)
+        return bucket.put(...args)
+      }
+    },
+  })
+  await expect(collectArticles({...env, ARTICLES: racing})).rejects.toThrow('raced another collector')
+  const text = await (await env.ARTICLES.get(pack))!.text()
+  expect(text).not.toContain('race-18')
+  expect(text).not.toContain('race-19')
+  expect((await read(rows[17].id)).body.canonicalUrl).toBe(posts[17].entry.canonicalUrl)
+})
+
 it('rejects missing or malformed body hashes without changing the previous snapshot', async () => {
   await connect()
   const before = await articles()
@@ -1007,6 +1149,7 @@ it('backs off to small copies after a failed large batch and reclaims every aban
   const posts = Array.from({length: 270}, (_, i) => standalone('queue-' + i, article.publishedAt))
   publish(posts)
   await connect()
+  const initial = new Set(await storedKeys())
   const serving = pages.getMockImplementation()!
   pages.mockImplementation(request =>
     request.url === posts[269].url ? Promise.resolve(new Response(null, {status: 503})) : serving(request),
@@ -1020,15 +1163,21 @@ it('backs off to small copies after a failed large batch and reclaims every aban
   }
   expect(await count()).toBe(8)
   expect(await schedule()).toMatchObject({failures: 1, lease_until: 0})
-  expect(await storedKeys()).toHaveLength(269)
+  const abandoned = (await storedKeys()).filter(key => !initial.has(key))
+  expect(abandoned).toHaveLength(8)
+  expect(abandoned.every(key => key.endsWith('.pack'))).toBe(true)
   await env.DB.prepare('UPDATE article_cleanup SET delete_after=0').run()
   await due()
   await refreshDue(env)
   expect(await count()).toBe(136)
+  const retried = await storedKeys()
+  expect(retried).toHaveLength(136)
+  expect(abandoned.some(key => retried.includes(key))).toBe(false)
   expect(await schedule()).toMatchObject({failures: 0, lease_until: 0})
   publish(posts)
   await refreshDue(env)
   expect(await count()).toBe(270)
-  expect(await storedKeys()).toHaveLength(270)
+  expect(await storedKeys()).toHaveLength(136 + 5) // Five new packs for the remaining 134 articles.
+  expect((await read((await bodyRefs())[269].id)).body.canonicalUrl).toBe(posts[269].entry.canonicalUrl)
   expect(await env.DB.prepare('SELECT * FROM article_cleanup').first()).toBeNull()
 }, 20_000)

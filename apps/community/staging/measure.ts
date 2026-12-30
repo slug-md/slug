@@ -1,5 +1,6 @@
 // Only the temporary benchmark build includes this entry point.
 import {createHash} from 'node:crypto'
+import {COMMUNITY_ARTICLES_DIR} from '@slug/contract'
 import {countWrites} from '../scripts/count-writes'
 import type {Env} from '../worker'
 import {manageBlogs, refreshDue} from '../worker/blogs'
@@ -10,6 +11,7 @@ import {readMedia} from './read-media'
 
 type Benchmark = Stage & {
   BENCH_HASH: string
+  PACKED: boolean
   FIXTURES: Env['COMMENTS']
 }
 
@@ -22,8 +24,10 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
     tokens: 0,
     verification: 0,
     files: 0,
+    bodyFiles: 0,
     cold: 0,
     r2Puts: 0,
+    r2PackPuts: 0,
     r2Gets: 0,
     r2Lists: 0,
     r2Deletes: 0,
@@ -39,13 +43,15 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
     ? ({
         async put(key: string, value: string | Uint8Array, options?: Parameters<typeof bucket.put>[2]) {
           const result = await bucket.put(key, value, options)
+          if (!result) return result
           stats.r2Puts++
+          if (key.endsWith('.pack')) stats.r2PackPuts++
           stats.r2Bytes += typeof value === 'string' ? encoder.encode(value).byteLength : value.byteLength
           return result
         },
-        async get(key: string) {
+        async get(key: string, options?: Parameters<typeof bucket.get>[1]) {
           stats.r2Gets++
-          return bucket.get(key)
+          return bucket.get(key, options)
         },
         async list(options: Parameters<typeof bucket.list>[0]) {
           stats.r2Lists++
@@ -61,6 +67,7 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
     DB: countWrites(DB, n => (stats.writes += n)),
     ASSETS: stage.ASSETS,
     ARTICLES: storage,
+    SINGLE_ARTICLE_OBJECTS: !r2 || !stage.PACKED,
     COMMENTS: {
       async fetch(request) {
         stats.verification++
@@ -75,6 +82,7 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
         const response = (r2 ? richPages : pages)(request, action === 'edit')
         stats.sourceBytes += Number(response.headers.get('X-Source-Bytes'))
         stats.files++
+        if (request.url.includes('/' + COMMUNITY_ARTICLES_DIR + '/')) stats.bodyFiles++
         stats.cold += Number(response.headers.get('X-Fixture-Generated'))
         return response
       },

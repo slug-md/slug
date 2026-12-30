@@ -2,7 +2,7 @@
 
 The read-only deployment serves Community and synthetic articles at its own workers.dev hostname. Login, Comments, deployment hints and cron are disabled. R2 staging can serve published images. The measurement build reserves the image route for the controlled reads and adds an authenticated benchmark endpoint. Neither build binds production services or GitHub credentials.
 
-See the [R2 results](r2-results.md) and the earlier [short-article results](results.md).
+See the [batched R2 comparison](packed-results.md), [original R2 results](r2-results.md) and the earlier [short-article results](results.md).
 
 ## Deploy an isolated benchmark
 
@@ -10,10 +10,10 @@ Run from the workspace root with Wrangler authenticated to the staging account. 
 
 ```sh
 pnpm --filter community exec wrangler whoami
-pnpm --filter community exec wrangler d1 create slug-community-staging-r2 --location=apac --update-config=false
-pnpm --filter community exec wrangler r2 bucket create slug-community-staging-articles --location=apac --storage-class=Standard
+pnpm --filter community exec wrangler d1 create slug-community-staging-packed --location=apac --update-config=false
+pnpm --filter community exec wrangler r2 bucket create slug-community-staging-packed-articles --location=apac --storage-class=Standard
 export SLUG_BENCH_TOKEN=$(openssl rand -hex 32)
-pnpm --filter community exec wrangler d1 list --json | node apps/community/staging/config.mjs --benchmark --r2
+pnpm --filter community exec wrangler d1 list --json | node apps/community/staging/config.mjs --benchmark --r2 --packed
 pnpm --filter community exec wrangler d1 migrations apply DB -c staging/stage.generated.json --remote
 pnpm --filter community exec wrangler d1 execute DB -c staging/stage.generated.json --remote --file=staging/schema.sql
 pnpm --filter community exec wrangler deploy -c staging/fixture.generated.json
@@ -29,7 +29,9 @@ The generator writes ignored configuration files with staging IDs and the token 
 
 `pnpm exec tsx apps/community/staging/compile-content.mts` rebuilds [the templates](content.ts) with Slug’s Markdown compiler offline. They are checked in so the Worker never needs a compiler. [Rich Pages](rich-pages.ts) assigns titles and canonical URLs, stores manifest files and reconstructs source bodies by hash on demand to fit in the Worker heap. CPU measurements include that reconstruction. The benchmark checks every body hash and uses the normal HTML sanitizer, D1 indexing and R2 storage paths. [Image fixtures](media.ts) are deterministic PNG contour maps generated without downloads.
 
-To reproduce the old short-post experiment, omit `--r2` from both config commands. Create D1 databases `slug-community-staging` and `slug-community-staging-bodies` in place of the R2 index and bucket. After applying migrations and the telemetry schema, execute `pnpm --filter community exec wrangler d1 execute BODIES -c staging/stage.generated.json --remote --file=staging/bodies.sql`. This mode skips the media tests.
+To run a single-object R2 control, omit `--packed` from both config commands. Use `slug-community-staging-r2` for D1 and `slug-community-staging-articles` for R2, with trial suffixes as above. This restores the 2 MiB limit and individual writes. The control and packed trials use the same Worker names, so run them separately.
+
+To reproduce the old short-post experiment, omit both `--r2` and `--packed` from both config commands. Create D1 databases `slug-community-staging` and `slug-community-staging-bodies` in place of the R2 index and bucket. After applying migrations and the telemetry schema, execute `pnpm --filter community exec wrangler d1 execute BODIES -c staging/stage.generated.json --remote --file=staging/bodies.sql`. This mode skips the media tests.
 
 ## Collect results
 
@@ -46,7 +48,7 @@ Tail delivery is asynchronous. Repeat the query if a trace is still pending. For
 
 The two connects run in one invocation. Subsequent requests call the production scheduler back-to-back, without cron waits. The runner makes both completed sources due for an unchanged poll and then an edit plus one new post per blog. Two readers fetch all three images from article 5 on each site and then repeat the six reads. The media phase verifies the actual response bytes and cache behavior. It makes no GitHub requests.
 
-Use trace CPU and wall times for comparisons. Worker clocks can pause during synchronous work. The response's `ms` field is only diagnostic. `cold` counts fixture archives generated during measured invocations. Warmups are excluded. `sourceBytes` counts simulated Pages JSON bytes. `mediaBytes` counts bytes delivered to the readers. `r2Bytes` counts bytes written, including any newly cached images. D1 writes use `meta.rows_written`, including index and trigger effects. Setup, forced scheduling, progress checks and telemetry writes are outside the importer write counters.
+Use trace CPU and wall times for comparisons. Worker clocks can pause during synchronous work. The response's `ms` field is only diagnostic. `cold` counts fixture archives generated during measured invocations. Warmups are excluded. `sourceBytes` counts simulated Pages JSON bytes. `mediaBytes` counts bytes delivered to the readers. `r2Bytes` counts bytes written, including any newly cached images. `bodyFiles` counts fetched article files. The summarizer compares that count with changes in D1 readiness, checks that each packed write accounts for 2–32 bodies on average and reports `r2PackPuts` as a subset of `r2Puts`. D1 writes use `meta.rows_written`, including index and trigger effects. Setup, forced scheduling, progress checks and telemetry writes are outside the importer write counters.
 
 ## Return to read-only staging
 
@@ -54,9 +56,19 @@ Run after testing, even if a trial failed. This excludes the measurement handler
 
 ```sh
 unset SLUG_BENCH_TOKEN
-pnpm --filter community exec wrangler d1 list --json | node apps/community/staging/config.mjs --r2
+pnpm --filter community exec wrangler d1 list --json | node apps/community/staging/config.mjs --r2 --packed
 pnpm --filter community exec vite build --mode staging
 pnpm --filter community exec wrangler deploy -c out/staging/server/wrangler.json
 curl -fsS "$SLUG_STAGE_ORIGIN/robots.txt"
 curl -fsS "$SLUG_STAGE_ORIGIN/articles" -o /dev/null
+```
+
+## Check article read latency
+
+After a complete packed run, use the read-only deployment and the same D1 index. The [reader probe](read-articles.mts) pairs each individually stored post 1–6 with the packed post at eleven times its index. Both posts in a pair have the same template and image count. The probe warms the listing, fetches 72 distinct HTML documents sequentially and alternates which storage format goes first. It validates the article and canonical URL. Use `elapsedMs` for client time through the last HTML byte. `bytes` is the decoded HTML length. The probe excludes assets, image requests and browser rendering.
+
+```sh
+pnpm --filter community exec wrangler d1 execute DB -c staging/stage.generated.json --remote --json \
+  --command "SELECT id, title, canonical_url, instr(body_key,'#')>0 AS packed FROM blog_articles WHERE CAST(substr(canonical_url,instr(canonical_url,'/posts/')+7) AS INTEGER) IN (1,2,3,4,5,6,11,22,33,44,55,66)" \
+  | pnpm exec tsx apps/community/staging/read-articles.mts > /tmp/community-reads.ndjson
 ```

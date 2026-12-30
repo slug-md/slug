@@ -38,6 +38,7 @@ it('isolates staging mutations and excludes the entire benchmark from the read-o
   const stage = {
     ...({} as Stage),
     BENCH_HASH: createHash('sha256').update(token).digest('hex'),
+    PACKED: true,
     FIXTURES: {fetch: vi.fn()},
   }
   const url = origin + '/__bench/connect/100/0000000000000000'

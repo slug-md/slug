@@ -40,6 +40,7 @@ interface Source {
   community_origin: string
   revision: string
   manifest_hash: string
+  lease_until: number
   failures: number
   retry_after: number
 }
@@ -270,9 +271,10 @@ async function refreshScheduled(env: Env, source: Source, limit: number) {
   if (!claim.meta.changes) return
 
   try {
-    // After a failed batch, try a smaller group before scaling back up.
-    // One missing body should not cause repeated thousand-file uploads.
-    await refresh(env, {...source, revision}, source.failures ? Math.min(continuationCopies, limit) : limit)
+    // A hard CPU or memory stop can leave an expired lease without ever
+    // reaching catch. Retry that batch on the smaller manual budget too.
+    const retry = source.failures > 0 || source.lease_until > 0
+    await refresh(env, {...source, revision}, retry ? Math.min(continuationCopies, limit) : limit)
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 503
     if (status !== 409) console.error('Blog refresh failed', source.repo_id, status)

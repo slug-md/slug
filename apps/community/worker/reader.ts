@@ -1,6 +1,7 @@
 import type {D1Database, R2Bucket} from '@cloudflare/workers-types'
 import type {CommunityBody} from '@slug/contract'
 import {HttpError, type Article, type Viewer} from '../src/model'
+import {getStoredBody} from './article-store'
 import {articleTopicsSql} from './topics'
 
 export interface Reading {
@@ -59,10 +60,8 @@ export async function readArticle(
     ...(row.thread_url && {threadUrl: row.thread_url}),
   }
   // D1 is the access check. Never look up a key supplied in a request.
-  const object = await bucket?.get(row.body_key)
-  if (!object) throw new HttpError(503, 'The article is temporarily unavailable.')
-  const body = await object.json<CommunityBody>()
-  if (body.canonicalUrl !== article.canonicalUrl) throw new HttpError(503, 'The article is temporarily unavailable.')
+  const body = bucket && (await getStoredBody(bucket, row.body_key))
+  if (body?.canonicalUrl !== article.canonicalUrl) throw new HttpError(503, 'The article is temporarily unavailable.')
   // Image integrity metadata is only used by the server-side media route.
   delete body.images
   const service = article.threadUrl && new URL(article.threadUrl).origin

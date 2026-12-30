@@ -1,5 +1,6 @@
-import {COMMUNITY_IMAGE_MAX_BYTES, type CommunityBody} from '@slug/contract'
+import {COMMUNITY_IMAGE_MAX_BYTES} from '@slug/contract'
 import type {Env} from './index'
+import {getStoredBody} from './article-store'
 import {digestHex, publicationFile} from './publication'
 
 const typeByExtension = new Map([
@@ -37,8 +38,7 @@ export async function articleImage(env: Env, path: string, head: boolean) {
     const stream = cached.body as unknown as ReadableStream<Uint8Array>
     return new Response(head ? null : stream, {headers})
   }
-  const object = await env.ARTICLES.get(parent)
-  const body = await object?.json<CommunityBody>()
+  const body = await getStoredBody(env.ARTICLES, parent)
   const image = body?.images?.find(item => item.hash === imageHash)
   if (!image) return missing()
   const type = typeByExtension.get(image.url.slice(image.url.lastIndexOf('.') + 1).toLowerCase())

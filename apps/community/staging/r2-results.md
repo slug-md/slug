@@ -52,7 +52,7 @@ For each size, two readers opened three images each. The six responses contained
 
 ## Verification
 
-The three D1 indexes each held 22,206 readable articles, including the six new posts. Every source had one edit, zero failures and no remaining lease. Each private bucket held 22,208 bodies and 18 cached images immediately after measurement. Two superseded bodies from the last edit were awaiting the next cleanup pass. The final staging smoke test also checked a rendered table, quoted text, syntax highlighting, a JavaScript asset and both image hashes in [a sample article](https://slug-community-staging.lonr.workers.dev/articles/e0c5d715-f51e-4a28-ac26-b80f395205bb/planning-a-photo-walk-from-a-handful-of-notes-walk-00002). That extra read was outside the benchmark.
+The three D1 indexes each held 22,206 readable articles, including the six new posts. Every source had one edit, zero failures and no remaining lease. Each private bucket held 22,208 bodies and 18 cached images immediately after measurement. Two superseded bodies from the last edit were awaiting the next cleanup pass. The final staging smoke test also checked a rendered table, quoted text, syntax highlighting, a JavaScript asset and both image hashes in a sample article from that deployment. The staging hostname now serves the [batched import trial](packed-results.md). That extra read was outside the benchmark.
 
 ## Test design
 

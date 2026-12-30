@@ -17,6 +17,8 @@ export interface Env {
   DB: D1Database
   ASSETS: Service
   ARTICLES?: R2Bucket
+  /** Compare single-object writes in staging or pause new packs during rollout. */
+  SINGLE_ARTICLE_OBJECTS?: boolean
   COMMENTS_ORIGIN?: string
   DEPLOYMENT_ORIGIN?: string
   COMMENTS: Service
