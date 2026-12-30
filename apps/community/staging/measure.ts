@@ -1,9 +1,10 @@
 // Only the temporary benchmark build includes this entry point.
 import {createHash} from 'node:crypto'
+import type {Message, MessageBatch} from '@cloudflare/workers-types'
 import {COMMUNITY_ARTICLES_DIR} from '@slug/contract'
 import {countWrites} from '../scripts/count-writes'
 import type {Env} from '../worker'
-import {manageBlogs, refreshDue} from '../worker/blogs'
+import {consumeImports, manageBlogs, refreshDue, type ImportJob} from '../worker/blogs'
 import readOnly, {articles, type Stage} from './entry'
 import {pages} from './pages'
 import {richPages} from './rich-pages'
@@ -12,10 +13,11 @@ import {readMedia} from './read-media'
 type Benchmark = Stage & {
   BENCH_HASH: string
   PACKED: boolean
+  IMPORTS?: Env['IMPORTS']
   FIXTURES: Env['COMMENTS']
 }
 
-async function run(stage: Benchmark, origin: string, action: string, size: number) {
+async function run(stage: Benchmark, origin: string, action: string, size: number, job?: Message<ImportJob>) {
   const {DB} = stage
   const stats = {
     writes: 0,
@@ -23,6 +25,7 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
     gets: 0,
     tokens: 0,
     verification: 0,
+    queued: 0,
     files: 0,
     bodyFiles: 0,
     cold: 0,
@@ -68,6 +71,13 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
     ASSETS: stage.ASSETS,
     ARTICLES: storage,
     SINGLE_ARTICLE_OBJECTS: !r2 || !stage.PACKED,
+    IMPORTS: stage.IMPORTS && {
+      async send(body, options) {
+        const sent = await stage.IMPORTS!.send(body, options)
+        stats.queued++
+        return sent
+      },
+    },
     COMMENTS: {
       async fetch(request) {
         stats.verification++
@@ -95,7 +105,7 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
     await DB.prepare('UPDATE blog_sources SET next_check=0 WHERE repo_id IN (?,?)')
       .bind(size * 10 + 1, size * 10 + 2)
       .run()
-  const start = Date.now()
+  const startedAt = Date.now()
   if (action === 'warm') {
     await Promise.all(
       writers.map(async id => {
@@ -116,8 +126,9 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
     stats.mediaBytes = media.bytes
   } else if (action === 'connect') {
     await Promise.all(writers.map(id => manageBlogs(env, origin, {id, login: 'writer' + id}, {action, repo})))
-  } else await refreshDue(env)
-  const ms = Date.now() - start
+  } else if (job) await consumeImports([job], env)
+  else if (action !== 'status') await refreshDue(env)
+  const finishedAt = Date.now()
   const {results} = await DB.prepare(
     `
     SELECT repo_id, failures, count(a.id) AS indexed, count(a.body_key) AS ready
@@ -127,21 +138,62 @@ async function run(stage: Benchmark, origin: string, action: string, size: numbe
   )
     .bind(size * 10 + 1, size * 10 + 2)
     .all()
-  return {action, size, r2, ms, ...stats, results}
+  if (action === 'status') {
+    const records = await DB.prepare(
+      "SELECT record FROM staging_imports WHERE posts=? ORDER BY json_extract(record, '$.startedAt')",
+    )
+      .bind(size)
+      .all<{record: string}>()
+    return {action, size, results, records: records.results.map(({record}) => JSON.parse(record))}
+  }
+  return {action, size, r2, ms: finishedAt - startedAt, startedAt, finishedAt, ...stats, results}
 }
 
 export default {
+  async queue(batch: MessageBatch<ImportJob>, stage: Benchmark) {
+    const batchSize = batch.messages.length
+    if (!stage.IMPORTS || ![1, 2].includes(batchSize)) throw Error('Unexpected queue batch')
+    const size = Math.floor(batch.messages[0].body.repoId / 10)
+    if (![100, 1000, 10000].includes(size)) throw Error('Invalid benchmark size')
+    // A tail trace measures the whole invocation. Keep one join key per
+    // batch and an independent set of import counters for each source.
+    const nonce = () => '/__bench/consumer/' + size + '/' + crypto.randomUUID().replaceAll('-', '').slice(0, 16)
+    const tracePath = nonce()
+    console.log(tracePath)
+    await Promise.all(
+      batch.messages.map(async job => {
+        const {repoId} = job.body
+        if (![size * 10 + 1, size * 10 + 2].includes(repoId)) throw Error('Invalid benchmark source')
+        const path = nonce()
+        const stats = await run(stage, '', 'consumer', size, job)
+        const record = {
+          path,
+          tracePath,
+          batchSize,
+          repoId,
+          attempts: job.attempts,
+          sentAt: job.timestamp.getTime(),
+          ...stats,
+        }
+        await stage.DB.prepare('INSERT INTO staging_imports VALUES (?,?,?)')
+          .bind(path, size, JSON.stringify(record))
+          .run()
+      }),
+    )
+  },
   async fetch(request: Request, stage: Benchmark) {
     const {origin, pathname} = new URL(request.url)
     // Public readers must not prefill the private cold-cache measurements.
     if (pathname.startsWith('/article-media/')) return new Response(null, {status: 404})
     if (!pathname.startsWith('/__bench/')) return readOnly.fetch(request, stage)
-    const match = /^\/__bench\/(warm|connect|tick|poll|edit|media|cached)\/(100|1000|10000)\/[a-f0-9]{16}$/.exec(
+    const match = /^\/__bench\/(warm|connect|tick|poll|edit|media|cached|status)\/(100|1000|10000)\/[a-f0-9]{16}$/.exec(
       pathname,
     )
     const token = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get('Authorization') ?? '')?.[1]
     if (
       !match ||
+      (match[1] === 'tick' && !!stage.IMPORTS) ||
+      (match[1] === 'status' && !stage.IMPORTS) ||
       request.method !== 'POST' ||
       !token ||
       createHash('sha256').update(token).digest('hex') !== stage.BENCH_HASH

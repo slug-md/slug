@@ -2,7 +2,7 @@
 
 The read-only deployment serves Community and synthetic articles at its own workers.dev hostname. Login, Comments, deployment hints and cron are disabled. R2 staging can serve published images. The measurement build reserves the image route for the controlled reads and adds an authenticated benchmark endpoint. Neither build binds production services or GitHub credentials.
 
-See the [batched R2 comparison](packed-results.md), [original R2 results](r2-results.md) and the earlier [short-article results](results.md).
+See the [Queues comparison](queue-results.md), [batched R2 comparison](packed-results.md), [original R2 results](r2-results.md) and the earlier [short-article results](results.md).
 
 ## Deploy an isolated benchmark
 
@@ -25,6 +25,32 @@ For independent repeats use `--trial=2` or `--trial=3` in both config generation
 
 The generator writes ignored configuration files with staging IDs and the token digest. Keep the token private and never send it to a custom host. The private fixture receives only synthetic repository names and owners. It runs Comments Pages verification and Octokit with a local transport that handles the installation lookup, token creation, repository and Pages requests. The tail handler stores only benchmark paths, CPU time, wall time and outcomes.
 
+## Run a real Queue trial
+
+Use a fresh deployment for each test. Add `--queue` to the two config commands above to select one message per consumer invocation and up to two concurrent invocations. Add `--paired` as well for up to two messages processed in parallel in one invocation. The two configurations use separate resource names. For trials 1, 2 and 3 the single-message names end in `-q1`, `-q2` and `-q3`. The paired names end in `-q4`, `-q5` and `-q6`.
+
+For example, run the following from the workspace root for the first paired trial. The private verification Worker has no network path to GitHub. The runner requires the matching queue hostname. Cron is disabled during these measurements to isolate the Queue. The harness rejects the manual tick endpoint and calls the real periodic scheduler only for the subsequent unchanged and edit checks.
+
+```sh
+name=slug-community-staging-q4
+pnpm --filter community exec wrangler queues create "$name-imports"
+pnpm --filter community exec wrangler d1 create "$name-packed" --location=apac --update-config=false
+pnpm --filter community exec wrangler r2 bucket create "$name-packed-articles" --location=apac --storage-class=Standard
+export SLUG_BENCH_TOKEN=$(openssl rand -hex 32)
+pnpm --filter community exec wrangler d1 list --json | node apps/community/staging/config.mjs --benchmark --r2 --packed --queue --paired --trial=1
+pnpm --filter community exec wrangler d1 migrations apply DB -c staging/stage.generated.json --remote
+pnpm --filter community exec wrangler d1 execute DB -c staging/stage.generated.json --remote --file=staging/schema.sql
+pnpm --filter community exec wrangler deploy -c staging/fixture.generated.json
+pnpm --filter community exec vite build --mode staging
+pnpm --filter community exec wrangler deploy -c out/staging/server/wrangler.json
+export SLUG_STAGE_ORIGIN=https://slug-community-staging-q4.YOUR-SUBDOMAIN.workers.dev
+node apps/community/staging/run.mjs --queue 100 1000 10000 > /tmp/community-run.ndjson
+```
+
+Collect traces and summarize using the commands below. Each message records its own counters in `staging_imports`. The consumer logs a random path once per invocation for the tail Worker. The summarizer joins the two, counts CPU and wall time once per invocation and validates the number of messages, body files and completed sources. A retry, incomplete batch or missing trace requires investigation. `elapsedMs` spans connection start to the last consumer finishing its import. `activeMs` merges overlapping import intervals. `wallMs` sums Worker trace durations, which can overlap. `peakCallsPerMinute` estimates the busiest rolling minute by assigning the simulated requests to the start of each invocation.
+
+Status probes use authenticated POSTs every two seconds and never advance the scheduler. The runner separates forced hourly checks by 6.5 seconds so the pacing gate stays active. These pauses and progress probes are outside measured phases. For an interrupted initial import, append `--queue 10000/resume` output to the original run only after confirming the connect row is present and consumer rows have yet to be emitted. Confirm D1 state and traces before resuming later phases. Keep the `--queue` flag on all runner commands. After verifying the results, remove the temporary consumer, benchmark and fixture Workers, queue and disposable data stores. For a retained read-only trial, regenerate with the same flags except `--benchmark` and follow the read-only deployment steps. Verify that the temporary consumer is detached.
+
 ### Publications
 
 `pnpm exec tsx apps/community/staging/compile-content.mts` rebuilds [the templates](content.ts) with Slug’s Markdown compiler offline. They are checked in so the Worker never needs a compiler. [Rich Pages](rich-pages.ts) assigns titles and canonical URLs, stores manifest files and reconstructs source bodies by hash on demand to fit in the Worker heap. CPU measurements include that reconstruction. The benchmark checks every body hash and uses the normal HTML sanitizer, D1 indexing and R2 storage paths. [Image fixtures](media.ts) are deterministic PNG contour maps generated without downloads.
@@ -46,7 +72,7 @@ node apps/community/staging/summarize.mjs /tmp/community-traces.json /tmp/commun
 
 Tail delivery is asynchronous. Repeat the query if a trace is still pending. For independent databases, summarize each trial with its matching traces or concatenate the arrays of trace rows into one JSON array and pass one NDJSON file per trial. Inspect D1 before resuming interrupted work. `10000/resume` continues a connected, incomplete import and runs the remaining phases. Append results to the matching trial file. Specify `10000/tick`, `10000/poll`, `10000/edit`, `10000/media` or `10000/cached` for a single known step. Do not replay a successful connect or edit.
 
-The two connects run in one invocation. Subsequent requests call the production scheduler back-to-back, without cron waits. The runner makes both completed sources due for an unchanged poll and then an edit plus one new post per blog. Two readers fetch all three images from article 5 on each site and then repeat the six reads. The media phase verifies the actual response bytes and cache behavior. It makes no GitHub requests.
+The two connects run in one invocation. In the cron-only control, subsequent requests call the production scheduler back-to-back, without cron waits. In Queue mode, real consumer deliveries finish the imports. The runner makes both completed sources due for an unchanged poll and then an edit plus one new post per blog. Two readers fetch all three images from article 5 on each site and then repeat the six reads. The media phase verifies the actual response bytes and cache behavior. It makes no GitHub requests.
 
 Use trace CPU and wall times for comparisons. Worker clocks can pause during synchronous work. The response's `ms` field is only diagnostic. `cold` counts fixture archives generated during measured invocations. Warmups are excluded. `sourceBytes` counts simulated Pages JSON bytes. `mediaBytes` counts bytes delivered to the readers. `r2Bytes` counts bytes written, including any newly cached images. `bodyFiles` counts fetched article files. The summarizer compares that count with changes in D1 readiness, checks that each packed write accounts for 2–32 bodies on average and reports `r2PackPuts` as a subset of `r2Puts`. D1 writes use `meta.rows_written`, including index and trigger effects. Setup, forced scheduling, progress checks and telemetry writes are outside the importer write counters.
 

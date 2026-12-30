@@ -1,8 +1,13 @@
 import {createHash, randomBytes} from 'node:crypto'
+import {readFileSync} from 'node:fs'
 import {expect, it, vi} from 'vitest'
+import {getPlatformProxy, unstable_splitSqlQuery} from 'wrangler'
 import {verifyFixture} from '../staging/verification'
 import readOnly, {type Stage} from '../staging/entry'
+import fixture from '../staging/fixture'
 import measure from '../staging/measure'
+import type {Env} from '../worker'
+import {migrate} from './database'
 
 vi.mock('vinext/server/pages-router-entry', () => ({default: {}}))
 
@@ -51,3 +56,108 @@ it('isolates staging mutations and excludes the entire benchmark from the read-o
   expect((await measure.fetch(new Request(origin + '/auth/login'), stage)).status).toBe(404)
   expect(stage.FIXTURES.fetch).not.toHaveBeenCalled()
 })
+
+it.each([1, 2])(
+  'measures two queued 100-post imports with a batch size of %i',
+  async batchSize => {
+    const proxy = await getPlatformProxy<Required<Pick<Env, 'DB' | 'ARTICLES'>>>({
+      configPath: new URL('../worker/wrangler.jsonc', import.meta.url).pathname,
+      persist: false,
+    })
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      const {DB, ARTICLES} = proxy.env
+      await migrate(DB)
+      const schema = readFileSync(new URL('../staging/schema.sql', import.meta.url), 'utf8')
+      await DB.batch(unstable_splitSqlQuery(schema).map(sql => DB.prepare(sql)))
+      const token = randomBytes(32).toString('hex')
+      const send = vi.fn<NonNullable<Env['IMPORTS']>['send']>()
+      const stage = {
+        DB,
+        ARTICLES,
+        ASSETS: {fetch: vi.fn()},
+        IMPORTS: {send},
+        FIXTURES: fixture,
+        BENCH_HASH: createHash('sha256').update(token).digest('hex'),
+        PACKED: true,
+      }
+      const post = {method: 'POST', headers: {Authorization: 'Bearer ' + token}}
+      const invoke = (action: string) =>
+        measure.fetch(new Request(origin + '/__bench/' + action + '/100/0000000000000000', post), stage)
+      const deny = vi.fn(() => {
+        throw Error('Unexpected network request')
+      })
+      vi.stubGlobal('fetch', deny)
+      const connected = await (await invoke('connect')).json()
+      expect(connected).toMatchObject({queued: 2, gets: 6, verification: 2, bodyFiles: 16, r2Puts: 16})
+      expect((await invoke('tick')).status).toBe(404)
+      expect(await (await invoke('status')).json()).toMatchObject({records: [], results: [{ready: 8}, {ready: 8}]})
+      expect(send).toHaveBeenCalledTimes(2)
+      const scriptName = 'slug-community-staging-q1'
+      const queue = scriptName + '-imports'
+      const jobs = send.mock.calls.map(([body]) => ({
+        body,
+        attempts: 1,
+        id: crypto.randomUUID(),
+        timestamp: new Date(),
+        ack: vi.fn(),
+        retry: vi.fn(),
+      }))
+      const batches = batchSize === 1 ? jobs.map(job => [job]) : [jobs]
+      const metadata = {metrics: {backlogCount: 0, backlogBytes: 0}}
+      await Promise.all(
+        batches.map(messages => measure.queue({messages, queue, metadata, ackAll: vi.fn(), retryAll: vi.fn()}, stage)),
+      )
+      for (const job of jobs) {
+        expect(job.ack).toHaveBeenCalledTimes(1)
+        expect(job.retry).not.toHaveBeenCalled()
+      }
+      const done = await (await invoke('status')).json()
+      const record = {
+        action: 'consumer',
+        attempts: 1,
+        verification: 1,
+        gets: 3,
+        queued: 0,
+        bodyFiles: 92,
+        writes: expect.any(Number),
+        r2Puts: 3,
+        r2PackPuts: 3,
+      }
+      const source = {ready: 100, indexed: 100, failures: 0}
+      expect(done).toMatchObject({records: [record, record], results: [source, source]})
+      expect((await ARTICLES.list()).objects).toHaveLength(22)
+      // Each message has its own counters, but the whole batch shares one CPU trace.
+      expect(log).toHaveBeenCalledTimes(batches.length)
+      await fixture.tail(
+        log.mock.calls.map(message => ({
+          scriptName,
+          event: {queue, batchSize},
+          eventTimestamp: 0,
+          logs: [{timestamp: 0, level: 'log', message}],
+          exceptions: [],
+          diagnosticsChannelEvents: [],
+          cpuTime: 10,
+          wallTime: 20,
+          outcome: 'ok',
+          executionModel: 'stateless',
+          truncated: false,
+        })),
+        stage,
+      )
+      const counts = await DB.prepare(
+        `
+      SELECT count(DISTINCT json_extract(i.record, '$.path')) AS jobs, count(DISTINCT c.path) AS invocations
+      FROM staging_imports i JOIN staging_cpu c ON c.path=json_extract(i.record, '$.tracePath')
+    `,
+      ).first()
+      expect(counts).toEqual({jobs: 2, invocations: batches.length})
+      expect(deny).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+      log.mockRestore()
+      await proxy.dispose()
+    }
+  },
+  20_000,
+)

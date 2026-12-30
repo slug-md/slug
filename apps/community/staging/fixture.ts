@@ -2,18 +2,30 @@
 import type {D1Database, TraceItem} from '@cloudflare/workers-types'
 import {verifyFixture} from './verification'
 
+function benchmarkPath(trace: TraceItem) {
+  const {event, scriptName} = trace
+  if (!event || !scriptName || !/^slug-community-staging(?:-t[23]|-q[1-6])?$/.test(scriptName)) return
+  if ('request' in event) {
+    if (event.request.method !== 'POST' || event.response?.status !== 200) return
+    const path = new URL(event.request.url).pathname
+    if (/^\/__bench\/(?:warm|connect|tick|poll|edit|media|cached)\/\d+\/[a-f0-9]{16}$/.test(path)) return path
+  } else if ('queue' in event && event.queue === scriptName + '-imports' && [1, 2].includes(event.batchSize)) {
+    for (const log of trace.logs) {
+      const value = Array.isArray(log.message) ? log.message[0] : log.message
+      if (typeof value === 'string' && /^\/__bench\/consumer\/(?:100|1000|10000)\/[a-f0-9]{16}$/.test(value))
+        return value
+    }
+  }
+}
+
 export default {
   fetch(request: Request) {
     return verifyFixture(request)
   },
   async tail(events: TraceItem[], env: {DB: D1Database}) {
     for (const trace of events) {
-      const event = trace.event
-      if (!/^slug-community-staging(?:-t[23])?$/.test(trace.scriptName ?? '') || !event || !('request' in event))
-        continue
-      if (event.request.method !== 'POST' || event.response?.status !== 200) continue
-      const path = new URL(event.request.url).pathname
-      if (!/^\/__bench\/[a-z]+\/\d+\/[a-f0-9]{16}$/.test(path)) continue
+      const path = benchmarkPath(trace)
+      if (!path) continue
       await env.DB.prepare('INSERT OR IGNORE INTO staging_cpu VALUES (?,?,?,?)')
         .bind(path, trace.cpuTime, trace.wallTime, trace.outcome)
         .run()

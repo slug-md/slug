@@ -1,4 +1,4 @@
-import type {D1Database} from '@cloudflare/workers-types'
+import type {D1Database, Message} from '@cloudflare/workers-types'
 import {
   COMMUNITY_MANIFEST,
   MANIFEST_MAX_BYTES,
@@ -24,6 +24,13 @@ import {
   stageArticles,
 } from './publication'
 
+export interface ImportJob {
+  repoId: number
+  revision: string
+}
+
+const queueSpacing = 6_000
+const maxCopies = 1024
 const minute = 60_000
 const hour = 3_600_000
 const backoff = (failures: number) => Math.min(hour, minute * 2 ** failures)
@@ -40,6 +47,7 @@ interface Source {
   community_origin: string
   revision: string
   manifest_hash: string
+  queue_checked_at: number
   lease_until: number
   failures: number
   retry_after: number
@@ -86,14 +94,15 @@ async function verify(env: Env, origin: string, viewer: Viewer, repo: string, so
   const failure = new HttpError(503, 'GitHub Pages verification is unavailable. Try again later.')
   if (response.status === 429 || response.status === 503) {
     const delay = retryDelay(response.headers.get('Retry-After'))
-    if (source && (response.status === 429 || delay !== undefined)) {
-      // A newer deployment may already have invalidated this revision. The
-      // same repository and owner still share this upstream limit.
-      const until = Date.now() + Math.max(backoff(source.failures), delay ?? 0)
+    if (response.status === 429 || (source && delay !== undefined)) {
+      // GitHub App installations can cover several connected repositories.
+      // Preserve an installation cooldown even if a deployment raced this pull.
+      const until = Date.now() + Math.max(backoff(source?.failures ?? 0), delay ?? 0)
       await env.DB.prepare(
-        'UPDATE blog_sources SET retry_after=max(retry_after, ?) WHERE repo_id=? AND author_id=? AND community_origin=?',
+        `UPDATE blog_sources SET retry_after=max(retry_after, ?)
+         WHERE author_id=? AND community_origin=? AND (?=429 OR repo_id=?)`,
       )
-        .bind(until, source.repo_id, viewer.id, origin)
+        .bind(until, viewer.id, origin, response.status, source?.repo_id ?? null)
         .run()
     }
     if (response.status === 429) throw coolingDown()
@@ -174,7 +183,10 @@ async function publish(env: Env, origin: string, site: Repository, previous?: So
     : await diffArticles(db, site, await readManifest(env, site, bytes), now, !!previous)
   const copies = await stageArticles(env, repoId, baseUrl, changes.pending, unchanged ? limit : firstCopies)
   const {nextPublication} = changes
-  const nextCheck = changes.pending.length > copies.keys.size ? now : Math.min(now + hour, nextPublication ?? Infinity)
+  const incomplete = changes.pending.length > copies.keys.size
+  const nextCheck = incomplete
+    ? Math.max(now, (previous?.queue_checked_at ?? 0) + queueSpacing)
+    : Math.min(now + hour, nextPublication ?? Infinity)
   // Advance the source revision on every successful check, including no-ops.
   // A slower sync or a concurrent disconnect must never resurrect old data.
   const revision = crypto.randomUUID()
@@ -195,6 +207,16 @@ async function publish(env: Env, origin: string, site: Repository, previous?: So
   const statements = indexStatements(db, repoId, revision, changes, copies)
   const result = statements.length ? (await db.batch([claim, ...statements]))[0] : await claim.run()
   if (!result.meta.changes) throw previous ? stale() : new HttpError(409, 'Blog already connected. Use Sync now.')
+  // Never enqueue speculative work. A committed source is already scheduled
+  // in D1, so a lost send or an expired delivery can be recovered by cron.
+  if (incomplete && env.IMPORTS) {
+    try {
+      const delaySeconds = Math.max(0, Math.ceil((nextCheck - Date.now()) / 1000))
+      await env.IMPORTS.send({repoId, revision}, {delaySeconds})
+    } catch {
+      console.error('Blog continuation left for scheduled recovery', repoId)
+    }
+  }
   return true
 }
 
@@ -230,9 +252,9 @@ export async function manageBlogs(env: Env, origin: string, viewer: Viewer, data
     if (!validCommunityRepo(repo) || !validCommunityOwner(viewer.login))
       throw new HttpError(400, 'Enter a GitHub repository name.')
     const limited = await env.DB.prepare(
-      'SELECT 1 FROM blog_sources WHERE author_id=? AND repo=? COLLATE NOCASE AND retry_after>?',
+      'SELECT 1 FROM blog_sources WHERE author_id=? AND community_origin=? AND retry_after>?',
     )
-      .bind(viewer.id, repo, Date.now())
+      .bind(viewer.id, origin, Date.now())
       .first()
     if (limited) throw coolingDown()
     const site = await verify(env, origin, viewer, repo)
@@ -255,26 +277,55 @@ export async function manageBlogs(env: Env, origin: string, viewer: Viewer, data
   return 'Blog disconnected.'
 }
 
-async function refreshScheduled(env: Env, source: Source, limit: number) {
+async function refreshScheduled(env: Env, source: Source, limit: number, queued = false) {
   const now = Date.now()
   const revision = crypto.randomUUID()
-  // Claim only when a slot is free. The revision also fences a late completion
-  // after lease expiry, a manual sync, a deployment hint or a disconnect.
+  // The revision fences a late completion after lease expiry, a manual
+  // sync, a deployment hint or a disconnect. The same statement reserves
+  // an owner-wide slot for both cron and Queues via sources_by_owner.
+  const paced = queued || !!env.IMPORTS
   const claim = await env.DB.prepare(
     `
-    UPDATE blog_sources SET revision=?, lease_until=?
-    WHERE repo_id=? AND revision=? AND next_check<=? AND lease_until<=? AND retry_after<=?
+    UPDATE blog_sources SET revision=?1, lease_until=?2,
+      queue_checked_at=CASE WHEN ?6 THEN ?5 ELSE queue_checked_at END
+    WHERE repo_id=?3 AND revision=?4 AND next_check<=?5 AND lease_until<=?5 AND retry_after<=?5
+      AND (?6=0 OR NOT EXISTS (
+        SELECT 1 FROM blog_sources WHERE author_id=?7 AND queue_checked_at>?8
+      ))
   `,
   )
-    .bind(revision, now + 5 * minute, source.repo_id, source.revision, now, now, now)
+    .bind(
+      revision,
+      now + 5 * minute,
+      source.repo_id,
+      source.revision,
+      now,
+      Number(paced),
+      source.author_id,
+      now - queueSpacing,
+    )
     .run()
-  if (!claim.meta.changes) return
+  if (!claim.meta.changes) {
+    // Only retry a still-current, throttled job. A racing consumer or cron
+    // claim already advanced the revision, so its duplicates can be acked.
+    if (
+      queued &&
+      (await env.DB.prepare(
+        'SELECT 1 FROM blog_sources WHERE repo_id=? AND revision=? AND retry_after<=? AND lease_until<=?',
+      )
+        .bind(source.repo_id, source.revision, now, now)
+        .first())
+    )
+      return 'retry'
+    return
+  }
 
   try {
     // A hard CPU or memory stop can leave an expired lease without ever
     // reaching catch. Retry that batch on the smaller manual budget too.
     const retry = source.failures > 0 || source.lease_until > 0
-    await refresh(env, {...source, revision}, retry ? Math.min(continuationCopies, limit) : limit)
+    const claimed = {...source, revision, queue_checked_at: paced ? now : source.queue_checked_at}
+    await refresh(env, claimed, retry ? Math.min(continuationCopies, limit) : limit)
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 503
     if (status !== 409) console.error('Blog refresh failed', source.repo_id, status)
@@ -289,8 +340,50 @@ async function refreshScheduled(env: Env, source: Source, limit: number) {
   }
 }
 
+function isJob(value: unknown): value is ImportJob {
+  if (!value || typeof value !== 'object') return false
+  const {repoId, revision} = value as Partial<ImportJob>
+  return (
+    typeof repoId === 'number' &&
+    Number.isSafeInteger(repoId) &&
+    repoId > 0 &&
+    typeof revision === 'string' &&
+    /^[0-9a-f-]{36}$/.test(revision)
+  )
+}
+
+type Delivery = Pick<Message<unknown>, 'body' | 'ack' | 'retry'>
+
+// Deliveries carry no credentials, URLs or trusted publisher metadata.
+async function consumeImport(message: Delivery, env: Env) {
+  try {
+    if (!isJob(message.body)) return message.ack()
+    const {repoId, revision} = message.body
+    const source = await env.DB.prepare(
+      'SELECT * FROM blog_sources WHERE repo_id=?1 AND revision=?2 AND retry_after<=?3 AND lease_until<=?3',
+    )
+      .bind(repoId, revision, Date.now())
+      .first<Source>()
+    if (source && (await refreshScheduled(env, source, maxCopies, true)) === 'retry')
+      return message.retry({delaySeconds: queueSpacing / 1000})
+    // A failed pull already recorded its backoff. Let cron retry at the
+    // due time without issuing another verification on redelivery.
+    message.ack()
+  } catch {
+    console.error('Could not process a blog continuation')
+    message.retry({delaySeconds: 60})
+  }
+}
+
+// Two sources can progress together within the six outgoing connections.
+// Per-message acknowledgements protect a successful sibling from retries.
+export async function consumeImports(messages: readonly Delivery[], env: Env) {
+  for (let i = 0; i < messages.length; i += 2)
+    await Promise.all(messages.slice(i, i + 2).map(message => consumeImport(message, env)))
+}
+
 // A minute tick does not imply a minute poll. Completed blogs keep their
-// hourly cadence. New deployments and unfinished imports use the same queue.
+// hourly cadence. D1 also keeps unfinished imports eligible for recovery.
 export async function refreshDue(env: Env) {
   const deadline = Date.now() + 45_000
   try {
@@ -302,16 +395,19 @@ export async function refreshDue(env: Env) {
   const now = Date.now()
   const {results} = await env.DB.prepare(
     `
-    SELECT * FROM blog_sources WHERE next_check<=? AND lease_until<=? AND retry_after<=?
+    SELECT * FROM blog_sources s WHERE next_check<=?1 AND lease_until<=?1 AND retry_after<=?1
+      AND (?2=0 OR NOT EXISTS (
+        SELECT 1 FROM blog_sources owner WHERE owner.author_id=s.author_id AND owner.queue_checked_at>?3
+      ))
     ORDER BY next_check, repo_id LIMIT 8
   `,
   )
-    .bind(now, now, now)
+    .bind(now, Number(!!env.IMPORTS), now - queueSpacing)
     .all<Source>()
   if (!results.length) return
   // Two sources with three concurrent copies each fit six outgoing
   // connections. 2,048 copies cost at most 4,096 Pages/R2 subrequests.
-  const limit = Math.min(1024, Math.floor(2048 / results.length))
+  const limit = Math.min(maxCopies, Math.floor(2048 / results.length))
   async function drain() {
     while (Date.now() < deadline) {
       const source = results.shift()

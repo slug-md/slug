@@ -1,4 +1,4 @@
-import type {D1Database, R2Bucket} from '@cloudflare/workers-types'
+import type {D1Database, MessageBatch, Queue, R2Bucket} from '@cloudflare/workers-types'
 import {HttpError, type GitHubProfile, type Viewer} from '../src/model'
 import vinext from 'vinext/server/pages-router-entry'
 import {forum} from './forum'
@@ -9,7 +9,7 @@ import {rendering} from './render'
 import {bookmarkDetails, changeBookmarks, getLibrary} from './bookmarks'
 import {githubAvatarUrl, saveProfile, syncGithubProfile} from './profiles'
 import {syndication} from './syndication'
-import {listBlogs, manageBlogs, refreshDue} from './blogs'
+import {consumeImports, listBlogs, manageBlogs, refreshDue, type ImportJob} from './blogs'
 import {notifyDeployment} from './deployments'
 
 type Service = {fetch(request: Request): Promise<Response>}
@@ -17,6 +17,7 @@ export interface Env {
   DB: D1Database
   ASSETS: Service
   ARTICLES?: R2Bucket
+  IMPORTS?: Pick<Queue<ImportJob>, 'send'>
   /** Compare single-object writes in staging or pause new packs during rollout. */
   SINGLE_ARTICLE_OBJECTS?: boolean
   COMMENTS_ORIGIN?: string
@@ -223,6 +224,9 @@ async function cacheProfile(db: D1Database, viewer: Viewer, github: GitHubProfil
 }
 
 export default {
+  async queue(batch: MessageBatch<unknown>, env: Env) {
+    await consumeImports(batch.messages, env)
+  },
   async scheduled(_event: unknown, env: Env) {
     await refreshDue(env)
   },

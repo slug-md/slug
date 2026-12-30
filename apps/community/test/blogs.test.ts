@@ -17,7 +17,7 @@ import {articleUrl} from '../src/urls'
 import type {Env} from '../worker'
 import {articleImage} from '../worker/article-image'
 import {getStoredBody} from '../worker/article-store'
-import {listBlogs, manageBlogs, refreshDue} from '../worker/blogs'
+import {consumeImports, listBlogs, manageBlogs, refreshDue} from '../worker/blogs'
 import {notifyDeployment} from '../worker/deployments'
 import {setFollowing} from '../worker/follows'
 import {feed} from '../worker/forum'
@@ -363,6 +363,217 @@ it('refreshes due blogs only and removes their index after the published opt-in 
 
 const schedule = () =>
   env.DB.prepare('SELECT next_check, lease_until, failures FROM blog_sources WHERE repo_id=?').bind(repoId).first()
+
+function queuedBlog(count = 20) {
+  const send = vi.fn<NonNullable<Env['IMPORTS']>['send']>()
+  const worker = {...env, IMPORTS: {send}}
+  const posts = Array.from({length: count}, (_, i) => standalone('queued-' + i, article.publishedAt))
+  publish(posts)
+  const connect = () => manageBlogs(worker, origin, viewer, {action: 'connect', repo})
+  return {worker, posts, send, connect}
+}
+
+const message = (body: unknown) => ({body, ack: vi.fn(), retry: vi.fn()})
+
+it('claims a queued revision once across duplicate deliveries and a competing cron tick', async () => {
+  const {worker, posts, send, connect} = queuedBlog()
+  await connect()
+  expect(await bodyRefs()).toHaveLength(8)
+  const revision = await env.DB.prepare('SELECT revision FROM blog_sources').first('revision')
+  expect(send.mock.calls[0][0]).toEqual({repoId, revision})
+  const job = message(send.mock.calls[0][0])
+  const duplicate = message(job.body)
+  await due()
+  await Promise.all([consumeImports([job], worker), consumeImports([duplicate], worker), refreshDue(worker)])
+  for (const delivery of [job, duplicate]) {
+    expect(delivery.ack).toHaveBeenCalledTimes(1)
+    expect(delivery.retry).not.toHaveBeenCalled()
+  }
+  expect(await bodyRefs()).toHaveLength(posts.length)
+  for (const file of posts) expect(pages.mock.calls.filter(([request]) => request.url === file.url)).toHaveLength(1)
+  expect(verify).toHaveBeenCalledTimes(2)
+  expect(send).toHaveBeenCalledTimes(1)
+})
+
+it('ignores malformed and superseded deliveries, and chains only unfinished revisions', async () => {
+  const {worker, posts, send, connect} = queuedBlog()
+  await connect()
+  const original = send.mock.calls[0][0]
+  publish([...posts, standalone('added', article.publishedAt)])
+  await manageBlogs(worker, origin, viewer, {action: 'sync', repoId})
+  expect(send).toHaveBeenCalledTimes(2)
+  const current = send.mock.calls[1][0]
+  expect(current.revision).not.toBe(original.revision)
+  verify.mockClear()
+  const ignored = [null, {repoId}, original].map(message)
+  await consumeImports(ignored, worker)
+  for (const delivery of ignored) expect(delivery.ack).toHaveBeenCalledTimes(1)
+  expect(verify).not.toHaveBeenCalled()
+  await consumeImports([message(current)], worker)
+  expect(await bodyRefs()).toHaveLength(posts.length + 1)
+  expect(send).toHaveBeenCalledTimes(2)
+  await manageBlogs(worker, origin, viewer, {action: 'disconnect', repoId})
+  await consumeImports([message(current)], worker)
+  expect(verify).toHaveBeenCalledTimes(1)
+  expect(await blogs()).toEqual([])
+})
+
+it('paces a full 1,024-copy continuation and stops sending once the last body is readable', async () => {
+  const {worker, posts, send, connect} = queuedBlog(1033)
+  await connect()
+  expect(send.mock.calls[0][1]).toMatchObject({delaySeconds: 0})
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  try {
+    await consumeImports([message(send.mock.calls[0][0])], worker)
+    expect(await bodyRefs()).toHaveLength(1032)
+    const [last, options] = send.mock.calls[1]
+    expect(options).toMatchObject({delaySeconds: 6})
+    clock.mockReturnValue(now + 5_999)
+    const early = message(last)
+    await consumeImports([early], worker)
+    await refreshDue(worker)
+    expect(early.retry).toHaveBeenCalledTimes(1)
+    expect(verify).toHaveBeenCalledTimes(2)
+    clock.mockReturnValue(now + 6_000)
+    await consumeImports([message(last)], worker)
+    expect(await bodyRefs()).toHaveLength(posts.length)
+    expect(verify).toHaveBeenCalledTimes(3)
+    expect(send).toHaveBeenCalledTimes(2)
+  } finally {
+    clock.mockRestore()
+  }
+}, 20_000)
+
+it('recovers an unpublished queue message via cron and resumes queued work from the winning revision', async () => {
+  const {worker, posts, send, connect} = queuedBlog()
+  send.mockRejectedValueOnce(new Error('Queue unavailable'))
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await connect()
+  } finally {
+    log.mockRestore()
+  }
+  expect(await bodyRefs()).toHaveLength(8)
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+  try {
+    publish([...posts, standalone('new', article.publishedAt)])
+    await refreshDue(worker)
+    expect(await bodyRefs()).toHaveLength(16)
+    expect(send).toHaveBeenCalledTimes(2)
+    clock.mockReturnValue(Date.now() + 60_000)
+    await consumeImports([message(send.mock.calls[1][0])], worker)
+    expect(await bodyRefs()).toHaveLength(posts.length + 1)
+    expect(send).toHaveBeenCalledTimes(2)
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+async function addSiblingSource(checkedAt = 0) {
+  const revision = crypto.randomUUID()
+  await env.DB.prepare(
+    `INSERT INTO blog_sources(repo_id,author_id,author_login,repo,base_url,community_origin,revision,manifest_hash,
+                              synced_at,next_check,queue_checked_at)
+     SELECT repo_id+1, author_id, author_login, 'another', base_url||'/another', community_origin, ?, manifest_hash,
+            synced_at, next_check, ? FROM blog_sources WHERE repo_id=?`,
+  )
+    .bind(revision, checkedAt, repoId)
+    .run()
+  return {repoId: repoId + 1, revision}
+}
+
+it('spaces queue and cron verification across repositories owned by the same GitHub user', async () => {
+  const {worker, posts, send, connect} = queuedBlog()
+  await connect()
+  const job = message(send.mock.calls[0][0])
+  const now = Date.now()
+  await addSiblingSource(now)
+  verify.mockClear()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  try {
+    await consumeImports([job], worker)
+    expect(job.retry).toHaveBeenCalledWith({delaySeconds: 6})
+    expect(job.ack).not.toHaveBeenCalled()
+    await refreshDue(worker)
+    expect(verify).not.toHaveBeenCalled()
+    expect(await schedule()).toMatchObject({lease_until: 0, failures: 0})
+    clock.mockReturnValue(now + 6_000)
+    const retry = message(job.body)
+    await consumeImports([retry], worker)
+    expect(retry.ack).toHaveBeenCalledTimes(1)
+    expect(verify).toHaveBeenCalledTimes(1)
+    expect(await bodyRefs()).toHaveLength(posts.length)
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('applies a GitHub 429 to sibling imports, manual syncs and new connections by the same owner', async () => {
+  const {worker, connect} = queuedBlog()
+  await connect()
+  const sibling = await addSiblingSource()
+  verify.mockClear().mockResolvedValueOnce(new Response(null, {status: 429, headers: {'Retry-After': '900'}}))
+  const manage = (action: Record<string, unknown>) => manageBlogs(worker, origin, viewer, action)
+  await expect(manage({action: 'sync', repoId})).rejects.toMatchObject({status: 429})
+  await expect(manage({action: 'sync', repoId: sibling.repoId})).rejects.toMatchObject({status: 429})
+  await expect(manage({action: 'connect', repo: 'third'})).rejects.toMatchObject({status: 429})
+  await consumeImports([message(sibling)], worker)
+  await refreshDue(worker)
+  expect(verify).toHaveBeenCalledTimes(1)
+})
+
+it('persists a queued GitHub cooldown across redelivery, cron and manual sync', async () => {
+  const {worker, posts, send, connect} = queuedBlog()
+  await connect()
+  const job = message(send.mock.calls[0][0])
+  verify.mockClear().mockResolvedValueOnce(new Response(null, {status: 429, headers: {'Retry-After': '900'}}))
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await consumeImports([job], worker)
+    expect(job.ack).toHaveBeenCalledTimes(1)
+    expect(job.retry).not.toHaveBeenCalled()
+    expect(await schedule()).toEqual({lease_until: 0, failures: 1, next_check: now + 900_000})
+    clock.mockReturnValue(now + 899_999)
+    await consumeImports([message(job.body)], worker)
+    await refreshDue(worker)
+    await expect(manageBlogs(worker, origin, viewer, {action: 'sync', repoId})).rejects.toMatchObject({status: 429})
+    expect(verify).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledTimes(1)
+    clock.mockReturnValue(now + 900_000)
+    await refreshDue(worker)
+    expect(await bodyRefs()).toHaveLength(posts.length)
+    expect(verify).toHaveBeenCalledTimes(2)
+  } finally {
+    clock.mockRestore()
+    log.mockRestore()
+  }
+})
+
+it('retries only the failed message when D1 is unavailable before the claim', async () => {
+  const {worker, send, connect} = queuedBlog()
+  await connect()
+  const job = message(send.mock.calls[0][0])
+  const malformed = message(null)
+  const DB = new Proxy(env.DB, {
+    get() {
+      throw new Error('D1 unavailable')
+    },
+  })
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await consumeImports([job, malformed], {...worker, DB})
+  } finally {
+    log.mockRestore()
+  }
+  expect(job.retry).toHaveBeenCalledTimes(1)
+  expect(job.ack).not.toHaveBeenCalled()
+  expect(malformed.ack).toHaveBeenCalledTimes(1)
+  expect(malformed.retry).not.toHaveBeenCalled()
+  expect(verify).toHaveBeenCalledTimes(1)
+})
 
 async function pauseScheduledPull() {
   await due()

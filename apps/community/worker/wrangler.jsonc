@@ -11,6 +11,19 @@
   "vars": {"COMMENTS_ORIGIN": "https://comments.slug.md"},
   "services": [{"binding": "COMMENTS", "service": "slug-comments"}],
   "triggers": {"crons": ["* * * * *"]},
+  "queues": {
+    "producers": [{"binding": "IMPORTS", "queue": "slug-community-imports"}],
+    "consumers": [
+      {
+        "queue": "slug-community-imports",
+        "max_batch_size": 2,
+        "max_batch_timeout": 1,
+        "max_concurrency": 1,
+        "max_retries": 3,
+        "retry_delay": 60,
+      },
+    ],
+  },
   "r2_buckets": [{"binding": "ARTICLES", "bucket_name": "slug-community-articles"}],
   "d1_databases": [
     {
