@@ -76,8 +76,10 @@ function Community({boot}: {boot: Boot}) {
       visible = next.page
       const main = document.querySelector('main')
       if (main) {
-        main.tabIndex = -1
-        main.focus({preventScroll: true})
+        const fragment = location.hash && document.getElementById(location.hash.slice(1))
+        const target = fragment && main.contains(fragment) ? fragment : main
+        if (target.tabIndex < 0) target.tabIndex = -1
+        target.focus({preventScroll: true})
       }
     }
   })

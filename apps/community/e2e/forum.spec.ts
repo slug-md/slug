@@ -58,6 +58,7 @@ test('browses signed out and combines filters with a shareable search', async ({
   await expect(page.getByRole('article')).toHaveCount(1)
   await page.getByRole('link', {name: '4 comments'}).click()
   await expect(page.getByRole('heading', {name: '4 comments'})).toBeInViewport()
+  await expect(page.getByRole('heading', {name: '4 comments'})).toBeFocused()
   await expect(page.getByText('to join the conversation.', {exact: false})).toBeVisible()
   await expect(page.getByRole('textbox')).toHaveCount(0)
   await expect(page.getByRole('button', {name: 'Comment options'})).toHaveCount(0)
