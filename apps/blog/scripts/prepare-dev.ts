@@ -79,6 +79,8 @@ export async function serveDev(port: number, host = '127.0.0.1') {
     server: {
       middlewareMode: true,
       hmr: false,
+      // The Pages server handles reloads. A watcher needs no shared WebSocket port.
+      ws: false,
       watch: {ignored: ['**/.slug-build/**', '**/dist/**', '**/dist-drafts/**'], followSymlinks: false},
     },
   }).catch(async error => {
