@@ -126,9 +126,14 @@ test('restores the listing scroll position and preserves a literal percent on a 
   await expect(page.locator('html')).toHaveAttribute('data-solid-ready', 'true')
   const href = listing + '%252F'
   const target = page.locator('[data-post-row] h2 a[href="' + href + '"]')
-  await target.scrollIntoViewIfNeeded()
-  await page.evaluate(() => window.scrollTo(0, 340))
-  const scroll = await page.evaluate(() => window.scrollY)
+  // Solid Router records the position on the native scroll event. WebKit
+  // can dispatch it after a programmatic click made in the same frame.
+  const scroll = await page.evaluate(async () => {
+    const scrolled = new Promise<void>(resolve => window.addEventListener('scroll', () => resolve(), {once: true}))
+    window.scrollTo(0, 340)
+    await scrolled
+    return window.scrollY
+  })
   expect(scroll).toBeGreaterThan(100)
   await target.evaluate(a => (a as HTMLElement).click())
   await expect(page.locator('[data-route="post-detail"] article')).toHaveAttribute('data-article-stem', '%2F')
