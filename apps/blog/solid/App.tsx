@@ -13,28 +13,21 @@ import type {Boot, Content} from './data'
 import type {SiteRecord} from '../src/build/types'
 import listing from '../src/components/Listing.module.css'
 
-function Missing({base}: {base: string}) {
+function Missing(props: {base: string}) {
   const ui = useLanguage()
   return (
     <section class={listing.emptyPanel} data-route="not-found">
       <h1>{ui.messages.notFound.heading}</h1>
       <p>{ui.messages.notFound.body}</p>
       <p>
-        <a href={base + '/'}>{ui.messages.notFound.backHome}</a>
+        <a href={props.base + '/'}>{ui.messages.notFound.backHome}</a>
       </p>
     </section>
   )
 }
 
-function View({
-  site,
-  content,
-  readActivity,
-}: {
-  site: SiteRecord
-  content: Content
-  readActivity: Store['readActivity']
-}) {
+// The keyed page boundary passes an immutable publication record to this renderer.
+function renderPage(content: Content, site: SiteRecord, readActivity: Store['readActivity']) {
   if (content.kind === 'article') return <Article site={site} article={content.article} />
   if (content.kind === 'tree') {
     if (!import.meta.env.SLUG_HAS_TREE) throw new Error('Tree outside this publication')
@@ -57,9 +50,9 @@ function View({
 }
 
 export function App(boot: Boot) {
-  const {site, nav, searchCacheTag} = boot.site
   const store = pageStore(boot)
-  const base = site.encodedBasePath
+  const site = () => boot.site.site
+  const base = () => site().encodedBasePath
 
   function Publication() {
     const ui = useLanguage()
@@ -86,11 +79,11 @@ export function App(boot: Boot) {
     const activePath = () => {
       const {path, content} = current()
       const root = 'pagination' in content ? content.pagination?.first : undefined
-      return (root ?? path).slice(base.length)
+      return (root ?? path).slice(base().length)
     }
     onSettled(() => {
       document.documentElement.dataset.solidReady = 'true'
-      return bindNavigation(base, store, navigate)
+      return bindNavigation(base(), store, navigate)
     })
     let first = true
     createEffect(current, page => {
@@ -118,7 +111,7 @@ export function App(boot: Boot) {
         const target = anchor ?? main
         target?.focus({preventScroll: true})
       }
-      if (page.prefetch) prefetchVisible(page.prefetch, base, store, controller.signal)
+      if (page.prefetch) prefetchVisible(page.prefetch, base(), store, controller.signal)
       first = false
       return () => {
         controller.abort()
@@ -127,20 +120,20 @@ export function App(boot: Boot) {
     })
     return (
       <Shell
-        site={site}
-        nav={nav}
+        site={site()}
+        nav={boot.site.nav}
         path={activePath()}
-        search={searchCacheTag ? <SiteSearch basePath={base} lang={ui.lang} /> : null}
+        search={boot.site.searchCacheTag ? <SiteSearch basePath={base()} lang={ui.lang} /> : null}
       >
         <Show keyed when={current()}>
-          {page => <View site={site} content={page.content} readActivity={store.readActivity} />}
+          {page => renderPage(page.content, site(), store.readActivity)}
         </Show>
       </Shell>
     )
   }
-  const Router = createRouter({routes: [{path: '*page', component: Publication}], base, explicitLinks: true})
+  const Router = createRouter({routes: [{path: '*page', component: Publication}], base: base(), explicitLinks: true})
   return (
-    <LanguageProvider siteLang={site.lang} basePath={base}>
+    <LanguageProvider siteLang={site().lang} basePath={base()}>
       <Loading>
         <Router url={boot.initial.path} />
       </Loading>

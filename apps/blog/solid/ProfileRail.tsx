@@ -1,24 +1,28 @@
+import {createMemo, For, Show} from 'solid-js'
 import type {LicenseRecord, ProfileRecord, SocialAccountProvider} from '../src/build/types'
 import styles from '../src/components/ProfileRail.module.css'
 import {Icon} from './Icon'
 import {useLanguage} from './Language'
 
-export function LicenseFooter({license}: {license: LicenseRecord | null}) {
+export function LicenseFooter(props: {license: LicenseRecord | null}) {
   const ui = useLanguage()
-  if (!license) return null
   return (
-    <footer class={styles.license} data-license-footer="true">
-      <h2 class={styles.heading}>{ui.messages.profile.license}</h2>
-      <p class={styles.licenseText}>
-        {license.url ? (
-          <a class={styles.licenseLink} href={license.url} rel="noopener noreferrer" target="_blank">
-            {license.name}
-          </a>
-        ) : (
-          license.name
-        )}
-      </p>
-    </footer>
+    <Show keyed when={props.license}>
+      {license => (
+        <footer class={styles.license} data-license-footer="true">
+          <h2 class={styles.heading}>{ui.messages.profile.license}</h2>
+          <p class={styles.licenseText}>
+            {license.url ? (
+              <a class={styles.licenseLink} href={license.url} rel="noopener noreferrer" target="_blank">
+                {license.name}
+              </a>
+            ) : (
+              license.name
+            )}
+          </p>
+        </footer>
+      )}
+    </Show>
   )
 }
 
@@ -39,8 +43,7 @@ interface Contact {
   svg?: string
 }
 
-export function ProfileRail({profile, license}: ProfileRailProps) {
-  const ui = useLanguage()
+function profileContacts(profile: ProfileRailProps['profile']) {
   const contacts: Contact[] = []
   if (profile.login) contacts.push({icon: 'mark-github', label: '@' + profile.login, href: profile.url})
   if (profile.company) contacts.push({icon: 'organization', label: profile.company})
@@ -60,40 +63,48 @@ export function ProfileRail({profile, license}: ProfileRailProps) {
     })
   }
 
+  return contacts
+}
+
+export function ProfileRail(props: ProfileRailProps) {
+  const ui = useLanguage()
+  const contacts = createMemo(() => profileContacts(props.profile))
   return (
     <aside aria-label={ui.messages.profile.ariaLabel} class={styles.root} data-profile-sidebar="true">
-      {contacts.length > 0 && (
+      {contacts().length > 0 && (
         <section aria-label={ui.messages.profile.detailsAriaLabel} class={styles.section}>
           <h2 class={styles.heading}>{ui.messages.profile.heading}</h2>
           <ul class={styles.contactList}>
-            {contacts.map(item => (
-              <li class={styles.contactItem} data-social-provider={item.provider?.toLowerCase()}>
-                {item.svg ? (
-                  <span aria-hidden="true" class={styles.contactIcon} innerHTML={item.svg} />
-                ) : (
-                  <span aria-hidden="true" class={styles.contactIcon}>
-                    <Icon name={item.icon} size={16} />
-                  </span>
-                )}
-                {item.href ? (
-                  <a
-                    aria-label={item.ariaLabel}
-                    class={`${styles.contactLink} ${item.icon === 'mark-github' ? styles.loginLink : ''}`}
-                    href={item.href}
-                    rel={item.href.startsWith('http') ? 'noopener noreferrer' : undefined}
-                    target={item.href.startsWith('http') ? '_blank' : undefined}
-                  >
-                    {item.label}
-                  </a>
-                ) : (
-                  <span class={styles.contactText}>{item.label}</span>
-                )}
-              </li>
-            ))}
+            <For each={contacts()}>
+              {item => (
+                <li class={styles.contactItem} data-social-provider={item.provider?.toLowerCase()}>
+                  {item.svg ? (
+                    <Icon class={styles.contactIcon} svg={item.svg} />
+                  ) : (
+                    <span aria-hidden="true" class={styles.contactIcon}>
+                      <Icon name={item.icon} size={16} />
+                    </span>
+                  )}
+                  {item.href ? (
+                    <a
+                      aria-label={item.ariaLabel}
+                      class={[styles.contactLink, item.icon === 'mark-github' && styles.loginLink]}
+                      href={item.href}
+                      rel={item.href.startsWith('http') ? 'noopener noreferrer' : undefined}
+                      target={item.href.startsWith('http') ? '_blank' : undefined}
+                    >
+                      {item.label}
+                    </a>
+                  ) : (
+                    <span class={styles.contactText}>{item.label}</span>
+                  )}
+                </li>
+              )}
+            </For>
           </ul>
         </section>
       )}
-      <LicenseFooter license={license} />
+      <LicenseFooter license={props.license} />
     </aside>
   )
 }

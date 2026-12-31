@@ -133,28 +133,30 @@ export function DocumentSearch(props: DocumentSearchProps) {
             <For each={search.response?.hits}>
               {item => (
                 <div class={styles.page} role="group" aria-label={item.title}>
-                  {item.matches.map((match, index) => (
-                    <a class={styles.result} href={match.href} onKeyDown={moveFocus} onClick={props.onClose ?? clear}>
-                      {index === 0 && (
-                        <>
-                          <strong class={styles.title}>
-                            {item.title}
-                            {item.matches.length === 1 && match.heading && ' › ' + match.heading}
-                          </strong>
-                          <span class={styles.path}>{decodeURIComponent(item.path)}</span>
-                        </>
-                      )}
-                      {item.matches.length > 1 ? (
-                        <span class={styles.section}>
-                          <Icon name="hash" class={styles.icon} />
-                          <strong>{match.heading ?? ui.messages.search.introduction}</strong>
+                  <For each={item.matches}>
+                    {(match, index) => (
+                      <a class={styles.result} href={match.href} onKeyDown={moveFocus} onClick={props.onClose ?? clear}>
+                        {index() === 0 && (
+                          <>
+                            <strong class={styles.title}>
+                              {item.title}
+                              {item.matches.length === 1 && match.heading && ' › ' + match.heading}
+                            </strong>
+                            <span class={styles.path}>{decodeURIComponent(item.path)}</span>
+                          </>
+                        )}
+                        {item.matches.length > 1 ? (
+                          <span class={styles.section}>
+                            <Icon name="hash" class={styles.icon} />
+                            <strong>{match.heading ?? ui.messages.search.introduction}</strong>
+                            <SearchExcerpt excerpt={match.excerpt} />
+                          </span>
+                        ) : (
                           <SearchExcerpt excerpt={match.excerpt} />
-                        </span>
-                      ) : (
-                        <SearchExcerpt excerpt={match.excerpt} />
-                      )}
-                    </a>
-                  ))}
+                        )}
+                      </a>
+                    )}
+                  </For>
                 </div>
               )}
             </For>

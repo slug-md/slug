@@ -93,6 +93,7 @@ export function ThemeToggle(props: {compact: boolean}) {
             stroke-width="3"
             viewBox="0 0 106 60"
             width="106"
+            // oxlint-disable-next-line solid/no-innerhtml -- Static theme artwork generated from local SVG paths at build time.
             innerHTML={artwork}
           />
         )}

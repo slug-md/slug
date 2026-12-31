@@ -53,19 +53,13 @@ interface TooltipState {
   align: 'left' | 'center' | 'right'
 }
 
-export function OverviewArchive({
-  articles,
-  readActivity,
-  timezone,
-  initialTodayLocalDate,
-  summary,
-  pagination,
-}: OverviewArchiveProps) {
+export function OverviewArchive(props: OverviewArchiveProps) {
   const ui = useLanguage()
   const days = createMemo(() => getLocalizedWeekdaysShort(ui.lang))
-  const [today, setToday] = createSignal(initialTodayLocalDate)
+  const [today, setToday] = createSignal(() => props.initialTodayLocalDate)
   const [earlierCounts, setEarlierCounts] = createSignal<ReturnType<typeof activity>['countsByDate']>()
   onSettled(() => {
+    const {timezone, initialTodayLocalDate, summary, pagination} = props
     const local = getTodayInTimezone(timezone)
     // A publication without Git history can use a future post as its build date.
     // In that case restore the real rolling year from the annual files.
@@ -87,16 +81,24 @@ export function OverviewArchive({
       })
     return () => controller.abort()
   })
-  const saved = views.get(articles)
-  let unfiltered = saved?.unfiltered ?? articles
-  const [selection, select] = createSignal<Selection>(saved?.view.selection ?? {year: null, date: null})
+  const initialView = createMemo<ArchiveView>(
+    () =>
+      views.get(props.articles)?.view ?? {
+        selection: {year: null, date: null},
+        entries: props.articles,
+        limit: PAGE_SIZE,
+      },
+  )
+  const unfiltered = () => views.get(props.articles)?.unfiltered ?? props.articles
+  const [selection, select] = createSignal<Selection>(() => initialView().selection)
   const [failed, setFailed] = createSignal(false)
   const [more, setMore] = createSignal<'idle' | 'loading' | 'error'>('idle')
-  const [applied, setApplied] = createSignal<ArchiveView>(
-    saved?.view ?? {selection: selection(), entries: articles, limit: PAGE_SIZE},
-  )
+  const [applied, setApplied] = createSignal<ArchiveView>(() => initialView())
   function apply(view: ArchiveView) {
-    if (pagination) views.set(articles, {view, unfiltered})
+    if (props.pagination) {
+      const {year, date} = view.selection
+      views.set(props.articles, {view, unfiltered: year || date ? unfiltered() : view.entries})
+    }
     setApplied(view)
   }
   const selectedYear = () => applied().selection.year
@@ -107,12 +109,13 @@ export function OverviewArchive({
   // Keep the last complete timeline visible until all required years are ready.
   createEffect(selection, next => {
     if (next === applied().selection) return
+    const {summary, pagination} = props
     setFailed(false)
     setMore('idle')
     const commit = (entries: TimelineEntry[]) =>
       apply({selection: next, entries, limit: next.year || next.date ? PAGE_SIZE : entries.length})
     if (!pagination || !summary || (!next.year && !next.date)) {
-      commit(unfiltered)
+      commit(unfiltered())
       return
     }
     // Changing the day in a loaded year doesn't require another download.
@@ -136,7 +139,10 @@ export function OverviewArchive({
       })
     return () => controller.abort()
   })
-  const [dataRevealed, setDataRevealed] = createSignal(isFiltered())
+  const [dataRevealed, setDataRevealed] = createSignal(() => {
+    const {year, date} = initialView().selection
+    return year !== null || date !== null
+  })
   const [tooltip, setTooltip] = createSignal<TooltipState | null>(null)
 
   let timelineRef!: HTMLDivElement
@@ -148,15 +154,17 @@ export function OverviewArchive({
       calendarScrollRef.scrollLeft = calendarScrollRef.scrollWidth
     },
   )
-  const initial = summary
-    ? {
-        countsByDate: new Map(summary.days.map(([date, count, translations]) => [date, {count, translations}])),
-        totalTranslations: summary.translations,
-      }
-    : activity(articles)
-  const {totalTranslations} = initial
+  const initial = createMemo(() => {
+    const {summary, articles} = props
+    return summary
+      ? {
+          countsByDate: new Map(summary.days.map(([date, count, translations]) => [date, {count, translations}])),
+          totalTranslations: summary.translations,
+        }
+      : activity(articles)
+  })
   const counts = createMemo(() =>
-    selectedYear() === null ? (earlierCounts() ?? initial.countsByDate) : activity(applied().entries).countsByDate,
+    selectedYear() === null ? (earlierCounts() ?? initial().countsByDate) : activity(applied().entries).countsByDate,
   )
   const period = createMemo(() =>
     calendar(
@@ -166,8 +174,10 @@ export function OverviewArchive({
       getLocalizedShortMonths(ui.lang),
     ),
   )
-  const yearSamples = summary?.years.map(year => ({publishedLocalDate: year + '-01-01'})) ?? articles
-  const availableYears = createMemo(() => years(yearSamples, today()))
+  const availableYears = createMemo(() => {
+    const yearSamples = props.summary?.years.map(year => ({publishedLocalDate: year + '-01-01'})) ?? props.articles
+    return years(yearSamples, today())
+  })
   const results = createMemo(() => {
     const date = selectedDate()
     const start = rollingStart(today())
@@ -183,32 +193,35 @@ export function OverviewArchive({
   )
   const labels = () => paginationLabels(ui.locale)
   const total = () =>
-    isFiltered() || !pagination ? results().length : pagination.total - (pagination.current - 1) * PAGE_SIZE
+    isFiltered() || !props.pagination
+      ? results().length
+      : props.pagination.total - (props.pagination.current - 1) * PAGE_SIZE
   const hasMore = () => visible().length < total()
   const nextPath = () =>
-    pagination && !isFiltered() && hasMore()
-      ? pagination.directory + '/' + (pagination.current + visible().length / PAGE_SIZE)
+    props.pagination && !isFiltered() && hasMore()
+      ? props.pagination.directory + '/' + (props.pagination.current + visible().length / PAGE_SIZE)
       : undefined
 
   async function showMore(button: HTMLButtonElement, keyboard: boolean) {
     if (pending() || more() === 'loading' || !hasMore()) return
     const view = applied()
+    let entries = view.entries
     const start = visible().length
     const path = nextPath()
     // A calendar selection already has all of its events locally.
     if (path) {
       setMore('loading')
       try {
-        const batch = await readActivity(path, Math.min(PAGE_SIZE, total() - start))
+        const batch = await props.readActivity(path, Math.min(PAGE_SIZE, total() - start))
         if (!button.isConnected || selection() !== view.selection) return
-        unfiltered = view.entries.concat(batch)
+        entries = entries.concat(batch)
       } catch {
         if (button.isConnected && selection() === view.selection) setMore('error')
         return
       }
       setMore('idle')
     }
-    apply({...view, entries: path ? unfiltered : view.entries, limit: start + PAGE_SIZE})
+    apply({...view, entries, limit: start + PAGE_SIZE})
     if (keyboard) {
       requestAnimationFrame(() => {
         if (
@@ -268,9 +281,12 @@ export function OverviewArchive({
             ui.messages.archive.filteredToYear(selectedYear()!, period().periodTotalCount),
             period().periodTranslations,
           )
-        : pagination
+        : props.pagination
           ? labels().progress(visible().length, total())
-          : withTranslations(ui.messages.archive.showingAll(articles.length - totalTranslations), totalTranslations)
+          : withTranslations(
+              ui.messages.archive.showingAll(props.articles.length - initial().totalTranslations),
+              initial().totalTranslations,
+            )
 
   const tooltipAlignClass = () =>
     tooltip()?.align === 'left'
@@ -318,15 +334,17 @@ export function OverviewArchive({
           >
             <div class={styles.graphCanvas}>
               <div aria-hidden="true" class={styles.monthRow}>
-                {period().monthLabels.map(m => (
-                  <span
-                    class={styles.monthLabel}
+                <For each={period().monthLabels}>
+                  {m => (
+                    <span
+                      class={styles.monthLabel}
 
-                    style={{'grid-column-start': m.colIndex + 1}}
-                  >
-                    {m.label}
-                  </span>
-                ))}
+                      style={{'grid-column-start': m.colIndex + 1}}
+                    >
+                      {m.label}
+                    </span>
+                  )}
+                </For>
               </div>
 
               <div class={styles.gridRow}>
@@ -347,46 +365,55 @@ export function OverviewArchive({
                   class={styles.weeksGrid}
                   style={{'grid-template-columns': `repeat(${period().weeks.length}, 11px)`}}
                 >
-                  {period().weeks.map(week => (
-                    <div class={styles.weekColumn}>
-                      {week.map(cell => {
-                        if (!cell.date) {
-                          return <span aria-hidden="true" class={styles.emptyCell} />
-                        }
-                        const isSelected = () => selectedDate() === cell.date
-                        const date = formatLocalizedHumanDate(cell.date, ui.lang)
-                        const cellLabel = withTranslations(
-                          cell.translations && !cell.count ? date : ui.messages.archive.cellPostsOn(cell.count, date),
-                          cell.translations,
-                        )
+                  <For each={period().weeks}>
+                    {week => (
+                      <div class={styles.weekColumn}>
+                        <For each={week}>
+                          {cell => {
+                            const date = cell.date
+                            if (!date) {
+                              return <span aria-hidden="true" class={styles.emptyCell} />
+                            }
+                            const isSelected = () => selectedDate() === date
+                            const cellLabel = () => {
+                              const day = formatLocalizedHumanDate(date, ui.lang)
+                              return withTranslations(
+                                cell.translations && !cell.count
+                                  ? day
+                                  : ui.messages.archive.cellPostsOn(cell.count, day),
+                                cell.translations,
+                              )
+                            }
 
-                        return (
-                          <button
-                            aria-label={cellLabel}
-                            aria-pressed={isSelected() ? 'true' : 'false'}
-                            class={`${styles.dayCell} ${isSelected() ? styles.dayCellSelected : ''}`}
-                            data-calendar-count={cell.count}
-                            data-calendar-translations={cell.translations || undefined}
-                            data-calendar-date={cell.date}
-                            data-doodle={!dataRevealed() && cell.doodleLevel > 0 ? cell.doodleLevel : undefined}
-                            data-level={dataRevealed() ? cell.level : 0}
+                            return (
+                              <button
+                                aria-label={cellLabel()}
+                                aria-pressed={isSelected() ? 'true' : 'false'}
+                                class={[styles.dayCell, isSelected() && styles.dayCellSelected]}
+                                data-calendar-count={cell.count}
+                                data-calendar-translations={cell.translations || undefined}
+                                data-calendar-date={date}
+                                data-doodle={!dataRevealed() && cell.doodleLevel > 0 ? cell.doodleLevel : undefined}
+                                data-level={dataRevealed() ? cell.level : 0}
 
-                            onBlur={() => setTooltip(cur => (cur?.cell.date === cell.date ? null : cur))}
-                            onClick={() => handleSelectDate(cell.date!)}
-                            onFocus={e => {
-                              setDataRevealed(true)
-                              showCellTooltip(cell, cellLabel, e.currentTarget)
-                            }}
-                            onMouseEnter={e => {
-                              setDataRevealed(true)
-                              showCellTooltip(cell, cellLabel, e.currentTarget)
-                            }}
-                            type="button"
-                          />
-                        )
-                      })}
-                    </div>
-                  ))}
+                                onBlur={() => setTooltip(cur => (cur?.cell.date === date ? null : cur))}
+                                onClick={() => handleSelectDate(date)}
+                                onFocus={e => {
+                                  setDataRevealed(true)
+                                  showCellTooltip(cell, cellLabel(), e.currentTarget)
+                                }}
+                                onMouseEnter={e => {
+                                  setDataRevealed(true)
+                                  showCellTooltip(cell, cellLabel(), e.currentTarget)
+                                }}
+                                type="button"
+                              />
+                            )
+                          }}
+                        </For>
+                      </div>
+                    )}
+                  </For>
                 </section>
               </div>
 
@@ -404,7 +431,7 @@ export function OverviewArchive({
 
           {tooltip() && (
             <span
-              class={`${styles.tooltip} ${tooltipAlignClass()}`}
+              class={[styles.tooltip, tooltipAlignClass()]}
               data-calendar-tooltip="true"
               role="tooltip"
               style={{left: tooltip()!.left + 'px', top: tooltip()!.top + 'px'}}
@@ -449,7 +476,7 @@ export function OverviewArchive({
               </button>
             </div>
           )}
-          {articles.length === 0 ? (
+          {props.articles.length === 0 ? (
             <div class={styles.emptyState} data-archive-empty="true">
               {ui.messages.archive.emptyPosts}
             </div>
@@ -501,16 +528,16 @@ export function OverviewArchive({
               )}
             </>
           )}
-          {pagination && (hasMore() || (!isFiltered() && pagination.current > 1)) && (
+          {props.pagination && (hasMore() || (!isFiltered() && props.pagination.current > 1)) && (
             <nav class={home.controls} data-pagination="" aria-label={labels().label}>
-              {!isFiltered() && pagination.current > 1 && (
+              {!isFiltered() && props.pagination.current > 1 && (
                 <a
                   class={home.more}
                   rel="prev"
                   href={
-                    (pagination.current === 2
-                      ? pagination.first
-                      : pagination.directory + '/' + (pagination.current - 1)) + '#archive-heading'
+                    (props.pagination.current === 2
+                      ? props.pagination.first
+                      : props.pagination.directory + '/' + (props.pagination.current - 1)) + '#archive-heading'
                   }
                 >
                   {labels().prev}
@@ -545,22 +572,24 @@ export function OverviewArchive({
         {/* Desktop 165px Year Filter Rail */}
         <nav aria-label={ui.messages.archive.yearFilterAriaLabel} class={styles.yearRail}>
           <ul class={styles.yearList}>
-            {availableYears().map(year => {
-              const active = () => selectedYear() === year
-              return (
-                <li>
-                  <button
-                    aria-pressed={active() ? 'true' : 'false'}
-                    class={`${styles.yearButton} ${active() ? styles.yearButtonActive : ''}`}
-                    data-archive-year={year}
-                    onClick={() => handleSelectYear(year)}
-                    type="button"
-                  >
-                    {year}
-                  </button>
-                </li>
-              )
-            })}
+            <For each={availableYears()}>
+              {year => {
+                const active = () => selectedYear() === year
+                return (
+                  <li>
+                    <button
+                      aria-pressed={active() ? 'true' : 'false'}
+                      class={[styles.yearButton, active() && styles.yearButtonActive]}
+                      data-archive-year={year}
+                      onClick={() => handleSelectYear(year)}
+                      type="button"
+                    >
+                      {year}
+                    </button>
+                  </li>
+                )
+              }}
+            </For>
           </ul>
         </nav>
       </section>
@@ -568,51 +597,51 @@ export function OverviewArchive({
   )
 }
 
-function TimelineEvent({post}: {post: TimelineEntry}) {
+function TimelineEvent(props: {post: TimelineEntry}) {
   const ui = useLanguage()
   return (
     <div
       class={home.event}
-      data-archive-post={post.translationLabel ? undefined : post.stem}
-      data-archive-translation={post.translationLabel ? post.stem : undefined}
+      data-archive-post={props.post.translationLabel ? undefined : props.post.stem}
+      data-archive-translation={props.post.translationLabel ? props.post.stem : undefined}
     >
-      <span class={home.badge}>{post.translationLabel ? <Icon name="globe" /> : <Icon name="flame" />}</span>
+      <span class={home.badge}>{props.post.translationLabel ? <Icon name="globe" /> : <Icon name="flame" />}</span>
       <div class={styles.timelineBody}>
         <div class={styles.timelineEventRow}>
           <span class={styles.eventLabel}>
-            {post.translationLabel ? (
+            {props.post.translationLabel ? (
               <>
                 {ui.messages.archive.addedTranslation} ·{' '}
-                <bdi lang={post.lang ?? ui.siteLang}>{post.translationLabel}</bdi>
+                <bdi lang={props.post.lang ?? ui.siteLang}>{props.post.translationLabel}</bdi>
               </>
             ) : (
               ui.messages.archive.publishedAPost
             )}
           </span>
-          <time class={styles.eventDate} datetime={post.publishedAt}>
-            {formatLocalizedShortMonthDay(post.publishedLocalDate, ui.lang)}
+          <time class={styles.eventDate} datetime={props.post.publishedAt}>
+            {formatLocalizedShortMonthDay(props.post.publishedLocalDate, ui.lang)}
           </time>
         </div>
 
-        {post.translationLabel ? (
+        {props.post.translationLabel ? (
           <a
             class={styles.translationTitle}
-            lang={post.lang ?? ui.siteLang}
-            hreflang={post.lang ?? ui.siteLang}
-            href={post.encodedPath}
+            lang={props.post.lang ?? ui.siteLang}
+            hreflang={props.post.lang ?? ui.siteLang}
+            href={props.post.encodedPath}
           >
-            {post.title}
+            {props.post.title}
           </a>
         ) : (
           <div class={styles.postCard}>
             <span aria-hidden="true" class={styles.postFileIcon}>
               <Icon name="file" />
             </span>
-            <div class={styles.postCardContent} lang={post.lang ?? ui.siteLang}>
-              <a class={styles.postCardLink} href={post.encodedPath}>
-                {post.title}
+            <div class={styles.postCardContent} lang={props.post.lang ?? ui.siteLang}>
+              <a class={styles.postCardLink} href={props.post.encodedPath}>
+                {props.post.title}
               </a>
-              <p class={styles.postCardDesc}>{post.description}</p>
+              <p class={styles.postCardDesc}>{props.post.description}</p>
             </div>
           </div>
         )}

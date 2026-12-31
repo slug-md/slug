@@ -46,7 +46,7 @@ export function Tabs(props: {label: string; items: Tab[]; navClass?: string; onF
   const [limit, setLimit] = createSignal(Infinity)
   const [opened, setOpened] = createSignal(false)
   const overflow = () => limit() < props.items.length
-  const menuId = props.onFit ? 'primary-more' : 'article-languages-more'
+  const menuId = () => (props.onFit ? 'primary-more' : 'article-languages-more')
   let host!: HTMLElement
   let list!: HTMLUListElement
   let more!: HTMLButtonElement
@@ -91,7 +91,7 @@ export function Tabs(props: {label: string; items: Tab[]; navClass?: string; onF
         host = el
       }}
       aria-label={props.label}
-      class={tabs.bar + ' ' + (props.navClass ?? tabs.inset)}
+      class={[tabs.bar, props.navClass ?? tabs.inset]}
     >
       <div class={tabs.clip}>
         <ul
@@ -141,9 +141,9 @@ export function Tabs(props: {label: string; items: Tab[]; navClass?: string; onF
           data-component="overflow-menu-button"
           aria-label={ui.messages.search.more}
           aria-expanded={opened() ? 'true' : 'false'}
-          aria-controls={menuId}
+          aria-controls={menuId()}
           aria-haspopup="menu"
-          popovertarget={menuId}
+          popovertarget={menuId()}
           class={tabs.link + ' ' + tabs.more}
           onKeyDown={focusTab}
           data-current={props.items.slice(limit()).some(t => t.current) ? 'true' : undefined}
@@ -151,7 +151,7 @@ export function Tabs(props: {label: string; items: Tab[]; navClass?: string; onF
           More <Icon name="triangle-down" class={tabs.arrow} />
         </button>
         <div
-          id={menuId}
+          id={menuId()}
           class={tabs.menu}
           popover="auto"
           role={opened() ? 'menu' : undefined}
@@ -203,8 +203,7 @@ interface ShellProps {
 
 function Navigation(props: Omit<ShellProps, 'children'>) {
   const ui = useLanguage()
-  const author = props.site.profile.name || props.site.profile.login
-  const base = props.site.encodedBasePath
+  const author = () => props.site.profile.name || props.site.profile.login
   const route = createMemo(() => normalizeNavRoute(props.path, ''))
   const active = createMemo(
     () =>
@@ -212,26 +211,22 @@ function Navigation(props: Omit<ShellProps, 'children'>) {
         .filter(item => route() === item.path || route().startsWith(item.path + '/'))
         .sort((a, b) => b.path.length - a.path.length)[0],
   )
-  const items: Tab[] = props.nav.map(item => ({
-    name: item.path.slice(1) || 'home',
-    href: siteHref(base, item.path),
-    count: item.count,
-    get label() {
-      return item.labelKey ? ui.messages.nav[item.labelKey] : item.label
-    },
-    get current() {
-      return active() === item ? (route() === item.path ? ('page' as const) : ('location' as const)) : undefined
-    },
-    get icon() {
-      return item.iconSvg ? (
-        <span innerHTML={item.iconSvg} />
-      ) : item.path === '/' ? (
-        <Icon name="book" />
-      ) : (
-        <Icon name="log" />
-      )
-    },
-  }))
+  const items = createMemo<Tab[]>(() =>
+    props.nav.map(item => ({
+      name: item.path.slice(1) || 'home',
+      href: siteHref(props.site.encodedBasePath, item.path),
+      count: item.count,
+      get label() {
+        return item.labelKey ? ui.messages.nav[item.labelKey] : item.label
+      },
+      get current() {
+        return active() === item ? (route() === item.path ? ('page' as const) : ('location' as const)) : undefined
+      },
+      get icon() {
+        return <>{item.iconSvg ? <Icon svg={item.iconSvg} /> : <Icon name={item.path === '/' ? 'book' : 'log'} />}</>
+      },
+    })),
+  )
   const [mobile, setMobile] = createSignal(false)
   const [stuck, setStuck] = createSignal(false)
   const [away, setAway] = createSignal(false)
@@ -269,17 +264,17 @@ function Navigation(props: Omit<ShellProps, 'children'>) {
       data-theme-compact={compact() ? 'true' : 'false'}
     >
       {sticky() && away() && (
-        <a class={nav.compactIdentity} data-compact-identity="true" href={siteHref(base, '/')}>
+        <a class={nav.compactIdentity} data-compact-identity="true" href={siteHref(props.site.encodedBasePath, '/')}>
           {props.site.profile.avatarUrl ? (
             <img alt="" class={nav.compactAvatar} width={24} height={24} src={props.site.profile.avatarUrl} />
           ) : (
-            <span class={nav.compactAvatarFallback}>{initial(author)}</span>
+            <span class={nav.compactAvatarFallback}>{initial(author())}</span>
           )}
-          <span class={nav.compactName}>{author}</span>
+          <span class={nav.compactName}>{author()}</span>
         </a>
       )}
       <div class={nav.tabsHost}>
-        <Tabs label={ui.messages.controls.primary} items={items} navClass={nav.tabs} onFit={setNarrow} />
+        <Tabs label={ui.messages.controls.primary} items={items()} navClass={nav.tabs} onFit={setNarrow} />
       </div>
       {props.search}
       <Show when={ui.preference !== undefined}>
@@ -294,11 +289,13 @@ function Navigation(props: Omit<ShellProps, 'children'>) {
             <option value="">
               {ui.messages.controls.siteDefault} ({languageNames[resolveLocaleKey(ui.siteLang)]})
             </option>
-            {INTERFACE_LANGUAGES.map(key => (
-              <option value={key} lang={key}>
-                {languageNames[key]}
-              </option>
-            ))}
+            <For each={INTERFACE_LANGUAGES}>
+              {key => (
+                <option value={key} lang={key}>
+                  {languageNames[key]}
+                </option>
+              )}
+            </For>
           </select>
         </label>
       </Show>
@@ -316,26 +313,25 @@ function initial(name: string) {
 
 function Status(props: {status: ProfileStatusRecord; mobile?: boolean}) {
   const ui = useLanguage()
-  const status = props.status
-  const text = () => status.message ?? (status.busy ? ui.messages.profile.busy : null)
-  const suffix = status.busy && status.message && !/\bbusy\b/i.test(status.message)
+  const text = () => props.status.message ?? (props.status.busy ? ui.messages.profile.busy : null)
+  const suffix = () => props.status.busy && props.status.message && !/\bbusy\b/i.test(props.status.message)
   return (
     <div
       class={props.mobile ? shell.mobileStatus : shell.avatarStatus}
       data-profile-status={props.mobile ? 'mobile' : 'avatar'}
-      data-status-busy={status.busy ? 'true' : 'false'}
+      data-status-busy={props.status.busy ? 'true' : 'false'}
       data-status-expandable={text() ? 'true' : 'false'}
     >
       <span
-        aria-hidden={text() && !status.emoji ? 'true' : 'false'}
+        aria-hidden={text() && !props.status.emoji ? 'true' : 'false'}
         class={props.mobile ? shell.mobileStatusIcon : shell.avatarStatusIcon}
       >
-        {status.emoji === ':octocat:' ? <OctofaceIcon /> : status.emoji || <Icon name="smiley" />}
+        {props.status.emoji === ':octocat:' ? <OctofaceIcon /> : props.status.emoji || <Icon name="smiley" />}
       </span>
       {text() && (
         <span class={props.mobile ? shell.mobileStatusMessage : shell.avatarStatusMessage}>
           {text()}
-          {suffix && <span class="sr-only"> ({ui.messages.profile.busy})</span>}
+          {suffix() && <span class="sr-only"> ({ui.messages.profile.busy})</span>}
         </span>
       )}
     </div>
@@ -344,52 +340,52 @@ function Status(props: {status: ProfileStatusRecord; mobile?: boolean}) {
 
 export function Shell(props: ShellProps) {
   const ui = useLanguage()
-  const profile = props.site.profile
-  const author = profile.name || profile.login
-  const home = siteHref(props.site.encodedBasePath, '/')
+  const profile = () => props.site.profile
+  const author = () => profile().name || profile().login
+  const home = () => siteHref(props.site.encodedBasePath, '/')
   return (
     <div class={shell.root} data-shell-grid="true">
       <div class={shell.avatar} data-identity-rail="true">
-        <a class={shell.avatarLink} data-profile-avatar-sentinel="true" href={home}>
-          {profile.avatarUrl ? (
+        <a class={shell.avatarLink} data-profile-avatar-sentinel="true" href={home()}>
+          {profile().avatarUrl ? (
             <img
-              alt={ui.messages.profile.avatarAlt(author)}
+              alt={ui.messages.profile.avatarAlt(author())}
               class={shell.avatarImage}
               width={296}
               height={296}
-              src={profile.avatarUrl}
+              src={profile().avatarUrl}
             />
           ) : (
             <span
-              aria-label={ui.messages.profile.avatarAlt(author)}
+              aria-label={ui.messages.profile.avatarAlt(author())}
               class={shell.avatarFallback}
               data-avatar-fallback="true"
               role="img"
             >
-              {initial(author)}
+              {initial(author())}
             </span>
           )}
         </a>
-        {profile.status && <Status status={profile.status} />}
+        {props.site.profile.status && <Status status={props.site.profile.status} />}
       </div>
       <header class={shell.identity}>
         <div class={shell.nameRow}>
-          <a class={shell.identityLink} href={home}>
-            <span class={shell.displayName}>{author}</span>
+          <a class={shell.identityLink} href={home()}>
+            <span class={shell.displayName}>{author()}</span>
           </a>
-          {profile.pronouns && (
+          {profile().pronouns && (
             <span class={shell.pronouns} data-profile-pronouns="true">
               <span aria-hidden="true">·</span>
-              <span>{profile.pronouns}</span>
+              <span>{profile().pronouns}</span>
             </span>
           )}
         </div>
-        {profile.bio && (
+        {profile().bio && (
           <p class={shell.bio} lang={ui.siteLang}>
-            {profile.bio}
+            {profile().bio}
           </p>
         )}
-        {profile.status && <Status status={profile.status} mobile />}
+        {props.site.profile.status && <Status status={props.site.profile.status} mobile />}
       </header>
       <div aria-hidden="true" class={shell.navSentinel} data-nav-sentinel="true" />
       <div class={shell.nav}>

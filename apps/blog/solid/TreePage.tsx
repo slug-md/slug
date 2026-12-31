@@ -1,4 +1,4 @@
-import {onSettled} from 'solid-js'
+import {For, onSettled, Show} from 'solid-js'
 import type {PageRecord, SiteRecord} from '../src/build/types'
 import {siteHref} from '../src/lib/href'
 import type {MenuItem} from '../src/lib/tree-navigation'
@@ -11,32 +11,35 @@ import {MobilePostToc, PostToc} from './PostToc'
 import {LicenseFooter} from './ProfileRail'
 import {DocumentSearch} from './SiteSearch'
 
-function Branch({item, current, basePath}: {item: MenuItem; current: string; basePath: string}) {
+function Branch(props: {item: MenuItem; current: string; basePath: string}) {
   const link = (
     <a
       class={styles.branchLink}
-      href={siteHref(basePath, item.href)}
-      aria-current={item.href === current ? 'page' : undefined}
+      href={siteHref(props.basePath, props.item.href)}
+      aria-current={props.item.href === props.current ? 'page' : undefined}
     >
-      {item.title}
+      {props.item.title}
     </a>
   )
-  if (!item.children?.length) return link
   return (
-    <details open={current.startsWith(item.href)}>
-      <summary class={styles.summary}>{link}</summary>
-      <ul class={styles.branches}>
-        {item.children.map(child => (
-          <li>
-            <Branch item={child} current={current} basePath={basePath} />
-          </li>
-        ))}
-      </ul>
-    </details>
+    <Show when={props.item.children?.length} fallback={link}>
+      <details open={props.current.startsWith(props.item.href)}>
+        <summary class={styles.summary}>{link}</summary>
+        <ul class={styles.branches}>
+          <For each={props.item.children}>
+            {child => (
+              <li>
+                <Branch item={child} current={props.current} basePath={props.basePath} />
+              </li>
+            )}
+          </For>
+        </ul>
+      </details>
+    </Show>
   )
 }
 
-function TreeMenu({tree, basePath}: {tree: TreeData; basePath: string}) {
+function TreeMenu(props: {tree: TreeData; basePath: string}) {
   let container!: HTMLElement
   onSettled(() => {
     function reveal() {
@@ -53,82 +56,90 @@ function TreeMenu({tree, basePath}: {tree: TreeData; basePath: string}) {
     return () => observer.disconnect()
   })
   return (
-    <nav aria-label={tree.menu.title} class={styles.menu} ref={element => (container = element)}>
-      <Branch item={tree.menu} current={tree.current.href} basePath={basePath} />
+    <nav aria-label={props.tree.menu.title} class={styles.menu} ref={element => (container = element)}>
+      <Branch item={props.tree.menu} current={props.tree.current.href} basePath={props.basePath} />
     </nav>
   )
 }
 
-export function TreePage({page, site, tree}: {page: PageRecord; site: SiteRecord; tree: TreeData}) {
+export function TreePage(props: {page: PageRecord; site: SiteRecord; tree: TreeData}) {
   const ui = useLanguage()
-  const basePath = site.encodedBasePath
-  const lang = page.lang ?? site.lang
-  const entries = page.toc ?? []
-  const {previous, next} = tree
+  const basePath = () => props.site.encodedBasePath
+  const lang = () => props.page.lang ?? props.site.lang
+  const entries = () => props.page.toc ?? []
   return (
     <BlogShellBody
       rail={
         <>
-          <TreeMenu tree={tree} basePath={basePath} />
-          <PostToc entries={entries} contentLang={lang} />
-          <LicenseFooter license={site.license} />
+          <TreeMenu tree={props.tree} basePath={basePath()} />
+          <PostToc entries={entries()} contentLang={lang()} />
+          <LicenseFooter license={props.site.license} />
         </>
       }
     >
       <div class={styles.page} data-route="tree">
         <DocumentSearch
-          title={tree.menu.title}
-          folders={tree.folders}
-          pageCount={tree.pageCount}
-          basePath={basePath}
-          section={page.section}
+          title={props.tree.menu.title}
+          folders={props.tree.folders}
+          pageCount={props.tree.pageCount}
+          basePath={basePath()}
+          section={props.page.section}
         />
         <details class={styles.mobile}>
           <summary class={styles.summary}>{ui.messages.tree.contents}</summary>
-          <TreeMenu tree={tree} basePath={basePath} />
+          <TreeMenu tree={props.tree} basePath={basePath()} />
         </details>
-        <MobilePostToc entries={entries} contentLang={lang} />
-        {tree.ancestors.length > 0 && (
+        <MobilePostToc entries={entries()} contentLang={lang()} />
+        {props.tree.ancestors.length > 0 && (
           <nav class={styles.crumbs} aria-label={ui.messages.tree.breadcrumbs}>
-            {tree.ancestors.map(item => (
-              <span>
-                <a href={siteHref(basePath, item.href)}>{item.title}</a> <span aria-hidden="true">/</span>
-              </span>
-            ))}
-            <span aria-current="page">{tree.current.title}</span>
+            <For each={props.tree.ancestors}>
+              {item => (
+                <span>
+                  <a href={siteHref(basePath(), item.href)}>{item.title}</a> <span aria-hidden="true">/</span>
+                </span>
+              )}
+            </For>
+            <span aria-current="page">{props.tree.current.title}</span>
           </nav>
         )}
-        <ArticlePanel html={page.html} lang={lang} basePath={basePath} translations={page.translations} />
-        {tree.children.length > 0 && (
+        <ArticlePanel
+          html={props.page.html}
+          lang={lang()}
+          basePath={basePath()}
+          translations={props.page.translations}
+        />
+        {props.tree.children.length > 0 && (
           <ul class={styles.children}>
-            {tree.children.map(item => (
-              <li class={styles.child}>
-                <a class={styles.childLink} href={siteHref(basePath, item.href)}>
-                  <span class={styles.icon}>
-                    <Icon name={item.href.endsWith('/') ? 'file-directory' : 'file'} />
-                  </span>
-                  {item.title}
-                </a>
-              </li>
-            ))}
+            <For each={props.tree.children}>
+              {item => (
+                <li class={styles.child}>
+                  <a class={styles.childLink} href={siteHref(basePath(), item.href)}>
+                    <span class={styles.icon}>
+                      <Icon name={item.href.endsWith('/') ? 'file-directory' : 'file'} />
+                    </span>
+                    {item.title}
+                  </a>
+                </li>
+              )}
+            </For>
           </ul>
         )}
-        {(previous || next) && (
+        {(props.tree.previous || props.tree.next) && (
           <nav class={styles.pager} aria-label={ui.messages.tree.contents}>
-            {previous && (
-              <a class={styles.pagerLink} rel="prev" href={siteHref(basePath, previous.href)}>
+            {props.tree.previous && (
+              <a class={styles.pagerLink} rel="prev" href={siteHref(basePath(), props.tree.previous.href)}>
                 <span class={styles.direction}>
                   <Icon name="arrow-left" /> {ui.messages.tree.previous}
                 </span>
-                {previous.title}
+                {props.tree.previous.title}
               </a>
             )}
-            {next && (
-              <a class={styles.pagerLink} rel="next" href={siteHref(basePath, next.href)}>
+            {props.tree.next && (
+              <a class={styles.pagerLink} rel="next" href={siteHref(basePath(), props.tree.next.href)}>
                 <span class={styles.direction}>
                   <Icon name="arrow-right" /> {ui.messages.tree.next}
                 </span>
-                {next.title}
+                {props.tree.next.title}
               </a>
             )}
           </nav>

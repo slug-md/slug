@@ -48,6 +48,7 @@ test('projects combine search, type and language and reset to the original portf
   const original = ['Field report', 'Uses', 'Café tools', 'Reference']
   await expect(titles).toHaveText(original)
   await expect(input).toHaveAttribute('placeholder', 'Find a project…')
+  await expect(input).toHaveAttribute('spellcheck', 'false')
   await expectCounts(page, 'Type', {All: 4, Repositories: 2, Pages: 2, Forks: 1, 'Live demo': 1, 'External links': 1})
   await expectCounts(page, 'Language', {All: 4, TypeScript: 1, Rust: 1})
   await expectCounts(page, 'Tags', {All: 4, primer: 2, blog: 2})

@@ -180,7 +180,7 @@ export function SearchControls(props: ControlProps) {
             placeholder={props.placeholder ?? props.label}
             autocapitalize="none"
             autocorrect="off"
-            spellcheck={false}
+            spellcheck="false"
             value={props.query}
             onFocus={() => props.onInputFocus?.()}
             onKeyDown={event => props.onInputKeyDown?.(event)}
