@@ -4,3 +4,29 @@ packages:
 allowBuilds:
   esbuild: true
   workerd: true
+
+# Keep the Solid runtime, renderer and diagnostics on the same release.
+catalog:
+  '@cloudflare/workers-types': '^4'
+  '@octokit/graphql-schema': '^16.0.0'
+  '@primer/octicons': '^19.44.0'
+  '@primer/primitives': '^11.10.0'
+  '@solidjs/diagnostics': '2.0.6'
+  '@solidjs/router': '^2.0.1'
+  '@solidjs/vite-plugin': '^3.0.1'
+  '@solidjs/web': '2.0.6'
+  '@types/hast': '^3.0.5'
+  '@types/node': '^24'
+  github-markdown-css: '^5.9.0'
+  mermaid: '13.0.0-beta.6'
+  rehype-sanitize: '^6.0.0'
+  rehype-stringify: '^10.0.1'
+  remark-gfm: '^4.0.1'
+  remark-parse: '^11.0.0'
+  remark-rehype: '^11.1.2'
+  solid-js: '2.0.6'
+  tsx: '^4.23.15'
+  typescript: '7.0.2'
+  unified: '^11.0.5'
+  vite: '^8.4.1'
+  wrangler: '4.176.1'

@@ -1,38 +1,18 @@
 import {ARTICLE_ROUTE_SEGMENT, encodePathSegment, validateDecodedSegment} from '@slug/contract'
 import {isNavigationIcon, renderNavigationIcon} from './navigation-icons'
 import {countPosts} from './article-groups'
-import {getMessages, type SiteMessages} from '../lib/i18n'
-import type {BuildDiagnostic, PublicationModel} from './types'
+import {getMessages} from '../lib/i18n'
+import type {
+  BuildDiagnostic,
+  ContentSettings,
+  FieldLocation,
+  FieldLocator,
+  NavigationItem,
+  PublicationModel,
+  Section,
+} from './types'
 
-export interface Section {
-  kind: 'posts' | 'projects' | 'tree'
-  name: string
-  title: string
-  feed: boolean
-  explicitTitle?: boolean
-  titleKey?: keyof SiteMessages['nav']
-}
-export interface NavigationItem {
-  path: string
-  label: string
-  labelKey?: keyof SiteMessages['nav']
-  iconSvg?: string
-  count?: number
-}
-export type NavigationConfig = 'auto' | {path: string; label?: string; icon?: string}[]
-
-export interface ContentSettings {
-  sections?: Section[]
-  pages?: string[]
-  nav?: NavigationConfig
-}
-
-export interface FieldLocation {
-  line?: number
-  column?: number
-}
-
-export type FieldLocator = (field: string) => FieldLocation
+export type {ContentSettings, FieldLocator, Section} from './types'
 
 export interface NavigationDiagnosticHints {
   locate?: FieldLocator

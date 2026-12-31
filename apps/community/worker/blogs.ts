@@ -11,7 +11,6 @@ import {
   type CommunityManifest,
 } from '@slug/contract'
 import {HttpError, type Viewer} from '../src/model'
-import type {BlogSource} from '../src/api'
 import type {Env} from './index'
 import {diffArticles, indexStatements, pendingArticles} from './article-index'
 import {
@@ -23,6 +22,8 @@ import {
   publicationFile,
   stageArticles,
 } from './publication'
+
+export {listBlogs} from './sources'
 
 export interface ImportJob {
   repoId: number
@@ -59,20 +60,6 @@ interface Repository {
   owner: string
   repo: string
   baseUrl: string
-}
-
-export async function listBlogs(db: D1Database, viewer: Viewer) {
-  const {results} = await db
-    .prepare(
-      `
-    SELECT repo_id AS repoId, repo, base_url AS baseUrl, synced_at AS syncedAt,
-           (SELECT count(*) FROM blog_articles WHERE source_repo_id = repo_id) AS articles
-    FROM blog_sources WHERE author_id = ? ORDER BY repo COLLATE NOCASE
-  `,
-    )
-    .bind(viewer.id)
-    .all<BlogSource>()
-  return results
 }
 
 // Accept only delta-seconds or a canonical HTTP date. Cap an upstream mistake

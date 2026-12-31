@@ -244,7 +244,7 @@ async function checkDestination(a: Article): Promise<ArticleMetadata> {
     if (response.status === 404) throw denied
     if (response.status !== 200 || !response.body) throw unavailable
     const reader = response.body.getReader()
-    const decoder = new TextDecoder('utf-8', {fatal: true})
+    const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: false})
     let bytes = 0
     let json = ''
     for (;;) {

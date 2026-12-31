@@ -1,6 +1,4 @@
-import type {SiteSettings} from './site-config'
-import type {ProjectEntry} from './projects'
-import type {Section, NavigationItem} from './sections'
+import type {SiteMessages} from '../lib/i18n'
 import type {CommentInputPosition, CommentSortOrder} from '@slug/contract'
 
 export interface BuildDiagnostic {
@@ -108,6 +106,14 @@ export interface ProjectRecord {
   license: LicenseRecord | null
   topics: string[]
   updatedAt: string
+}
+
+export interface ProjectEntry {
+  title: string
+  description?: string
+  href: string
+  repository?: ProjectRecord
+  demo?: string
 }
 
 export interface ShowcaseRecord {
@@ -218,6 +224,23 @@ export type PageRecord = {
   | 'modifiedProvenance'
 >
 
+export interface Section {
+  kind: 'posts' | 'projects' | 'tree'
+  name: string
+  title: string
+  feed: boolean
+  explicitTitle?: boolean
+  titleKey?: keyof SiteMessages['nav']
+}
+
+export interface NavigationItem {
+  path: string
+  label: string
+  labelKey?: keyof SiteMessages['nav']
+  iconSvg?: string
+  count?: number
+}
+
 export interface PublicationModel {
   searchCacheTag?: string
   pages: PageRecord[]
@@ -229,6 +252,43 @@ export interface PublicationModel {
   articles: ArticleRecord[]
   profileReadme: ProfileReadmeRecord | null
   commitInstant: string
+}
+
+export type NavigationConfig = 'auto' | {path: string; label?: string; icon?: string}[]
+
+export interface ContentSettings {
+  sections?: Section[]
+  pages?: string[]
+  nav?: NavigationConfig
+}
+
+export interface FieldLocation {
+  line?: number
+  column?: number
+}
+
+export type FieldLocator = (field: string) => FieldLocation
+
+export interface RepoSiteConfig extends ContentSettings {
+  title?: string
+  lang?: string
+  timezone?: string
+  baseUrl?: string
+  license?: string
+  licenseUrl?: string
+  community?: boolean
+  comments?: boolean | 'auto'
+  commentsOrigin?: string
+  discussionCategory?: string
+  commentsInputPosition?: CommentInputPosition
+  commentsDefaultOrder?: CommentSortOrder
+}
+
+export interface SiteSettings {
+  config: RepoSiteConfig
+  diagnostics: BuildDiagnostic[]
+  file?: string
+  locate?: FieldLocator
 }
 
 export interface BuildConfig {

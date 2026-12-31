@@ -1,6 +1,5 @@
-import type {ArticleRecord, PageRecord, PublicationModel} from '../src/build/types'
-import type {Section} from '../src/build/sections'
-import type {treeData} from './tree-data'
+import type {ArticleRecord, PageRecord, PublicationModel, Section} from '../src/build/types'
+import type {TreeData} from '../src/lib/tree'
 import type {TimelineEntry} from '../src/lib/archive'
 
 export type Site = Pick<PublicationModel, 'site' | 'nav' | 'searchCacheTag'>
@@ -61,7 +60,7 @@ export type Content =
       facets?: Facets
     }
   | {kind: 'projects'; title: string; titleKey?: Section['titleKey']; intro?: PageRecord}
-  | {kind: 'tree'; page: PageRecord; tree: ReturnType<typeof treeData>}
+  | {kind: 'tree'; page: PageRecord; tree: TreeData}
   | {kind: 'article'; article: ArticleRecord | PageRecord}
   | {kind: 'missing'}
 export interface Page {

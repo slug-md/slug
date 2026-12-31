@@ -1,18 +1,4 @@
-import type {Viewer} from './model'
-
-export interface Session {
-  viewer: Viewer | null
-  moderator: boolean
-  demo: boolean
-}
-
-export interface BlogSource {
-  repoId: number
-  repo: string
-  baseUrl: string
-  articles: number
-  syncedAt: number
-}
+export type {BlogSource, Session} from './model'
 
 export async function request<T>(url: string, data?: object): Promise<T> {
   const response = await fetch(

@@ -4,7 +4,7 @@ import {BookmarkIcon, HashIcon, PeopleIcon, SearchIcon, SignOutIcon, TelescopeIc
 import styles from './Community.module.css'
 import slug from './slug.svg?url'
 import {request, type LoginTarget, type Session} from './api'
-import type {Filters} from './Feed'
+import type {Filters} from './model'
 import {Author, SignIn, useHydrated} from './shared'
 import {topicUrl} from './urls'
 

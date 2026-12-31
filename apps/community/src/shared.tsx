@@ -12,10 +12,9 @@ import {
 import {LinkButton} from './controls/Fields'
 import {createContext, createMemo, createSignal, For, getOwner, isDisposed, onSettled, Show, useContext} from 'solid-js'
 import {dynamic, type JSX} from '@solidjs/web'
-import type {Activity, Article, Viewer} from './model'
+import type {Activity, Article, Filters, Viewer} from './model'
 import {articleUrl, feedUrl, profileUrl} from './urls'
 import {loginUrl, type LoginTarget} from './api'
-import type {Filters} from './Feed'
 import styles from './Community.module.css'
 
 // Keep write controls disabled until their handlers are attached.

@@ -1,32 +1,11 @@
-import {
-  contentSettings,
-  createTextFieldLocator,
-  suggestClosestKey,
-  type ContentSettings,
-  type FieldLocation,
-  type FieldLocator,
-} from './sections'
-import type {CommentInputPosition, CommentSortOrder} from '@slug/contract'
+import {contentSettings, createTextFieldLocator, suggestClosestKey} from './sections'
 import fs from 'node:fs'
 import path from 'node:path'
 import {VFile} from 'vfile'
 import {matter} from 'vfile-matter'
-import type {BuildDiagnostic} from './types'
+import type {BuildDiagnostic, FieldLocation, RepoSiteConfig, SiteSettings} from './types'
 
-export interface RepoSiteConfig extends ContentSettings {
-  title?: string
-  lang?: string
-  timezone?: string
-  baseUrl?: string
-  license?: string
-  licenseUrl?: string
-  community?: boolean
-  comments?: boolean | 'auto'
-  commentsOrigin?: string
-  discussionCategory?: string
-  commentsInputPosition?: CommentInputPosition
-  commentsDefaultOrder?: CommentSortOrder
-}
+export type {RepoSiteConfig} from './types'
 
 const BCP47_ASCII_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/
 const CNAME_DOMAIN_RE = /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/
@@ -230,13 +209,6 @@ function parseConfigText(filename: string, rawText: string): unknown {
     throw new Error(`Multiple YAML documents or embedded "---" markers are not supported in ${filename}`)
   }
   return wrapped.data.matter ?? {}
-}
-
-export interface SiteSettings {
-  config: RepoSiteConfig
-  diagnostics: BuildDiagnostic[]
-  file?: string
-  locate?: FieldLocator
 }
 
 export function loadRepositorySiteConfig(contentDir: string, inline?: string): SiteSettings {

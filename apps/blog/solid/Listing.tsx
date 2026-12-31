@@ -1,6 +1,5 @@
 import {createEffect, createMemo, createSignal, For, onSettled, Show} from 'solid-js'
-import type {ProjectRecord} from '../src/build/types'
-import type {ProjectEntry} from '../src/build/projects'
+import type {ProjectEntry, ProjectRecord} from '../src/build/types'
 import {pageSlice} from '../src/lib/pagination'
 import type {Content, Post, PostGroup} from './data'
 import {archiveIndex} from './archive-index'

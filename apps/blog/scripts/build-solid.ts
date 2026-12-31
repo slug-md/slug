@@ -3,6 +3,7 @@ import {dirname, join, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import solid from '@solidjs/vite-plugin'
 import {build} from 'vite'
+import {clientBundleCheck} from '../src/build/client-bundle'
 import type {PublicationModel} from '../src/build/types'
 import {socialProviderIcon, socialProviderLabel} from '../src/build/social-icons'
 
@@ -21,7 +22,7 @@ export async function renderSolid(model: PublicationModel, output: string) {
     publicDir: false as const,
     // A blog without documentation trees never visits the tree renderer.
     define: {'import.meta.env.SLUG_HAS_TREE': JSON.stringify(model.pages.some(page => page.tree))},
-    plugins: [solid({ssr: true})],
+    plugins: [solid({ssr: true}), clientBundleCheck('blog')],
     logLevel: 'warn' as const,
   })
   const client = await build({

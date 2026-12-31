@@ -1,6 +1,5 @@
 import {getMessages} from './i18n'
-import type {ProjectEntry} from '../build/projects'
-import type {ArticleSummary} from '../build/types'
+import type {ArticleSummary, ProjectEntry} from '../build/types'
 import {normalizeSearch} from './search'
 
 type ProjectType = 'repositories' | 'forks' | 'pages' | 'external' | 'demo'

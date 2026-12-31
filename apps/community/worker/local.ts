@@ -1,5 +1,6 @@
 // Only loaded by the local Wrangler configuration. The production bundle has
 // no fixture account, session bypass or dependency on this file.
+import {Buffer} from 'node:buffer'
 import {handle, type Env} from './index'
 import {demoThread} from './local-thread'
 import {digestHex} from './publication'
@@ -65,9 +66,7 @@ const pages = {
       modifiedAt: '2024-01-10T08:00:00.000Z',
       html: `<h1>${bridgeTitle}</h1><p>The first bridge on this walk is a low stone arch. Stand under it in summer and you can still see the high-water marks from the last flood.</p>`,
     })
-    const [bodyHash, bridgeHash] = await Promise.all(
-      [main, bridges].map(value => digestHex(new TextEncoder().encode(value))),
-    )
+    const [bodyHash, bridgeHash] = await Promise.all([main, bridges].map(value => digestHex(Buffer.from(value))))
     if (request.url === baseUrl + '/' + communityArticlePath(bodyHash)) return new Response(main)
     if (request.url === baseUrl + '/' + communityArticlePath(bridgeHash)) return new Response(bridges)
     if (request.url !== baseUrl + '/' + COMMUNITY_MANIFEST) return new Response(null, {status: 404})

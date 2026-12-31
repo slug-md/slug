@@ -2,7 +2,8 @@ import {generateHydrationScript, renderToString} from '@solidjs/web'
 import manifest from 'virtual:solid-manifest'
 import {App, type Boot} from '../src/App'
 import {pageType} from '../src/router'
-import {loadPage, type PageContext} from './render'
+import {loadPage} from './render'
+import type {renderPage as RenderPage} from './server.worker'
 
 // Client filenames come from this build, including the CSS shared by the
 // entry's static imports. Keep on-demand comment renderers off the critical path.
@@ -48,7 +49,7 @@ ${head}${styles}${generateHydrationScript({nonce})}<script type="module" src="${
 <body><div id="app">${html}</div><script id="community" type="application/json">${data}</script></body></html>`
 }
 
-export async function renderPage(ctx: PageContext, nonce: string, request: Request) {
+export const renderPage: typeof RenderPage = async (ctx, nonce, request) => {
   const page = await loadPage(ctx)
   if ('redirect' in page) return Response.redirect(new URL(page.redirect, ctx.url), 308)
   const status = page.view === 'error' ? page.status : 200

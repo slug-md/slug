@@ -45,7 +45,7 @@ export async function publicationFile(
 }
 
 export function parseJson(bytes: Uint8Array): unknown {
-  return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes))
+  return JSON.parse(new TextDecoder('utf-8', {fatal: true, ignoreBOM: false}).decode(bytes))
 }
 
 export async function digestHex(bytes: Uint8Array<ArrayBuffer>) {

@@ -12,7 +12,7 @@ import {LinkButton} from './controls/Fields'
 import {createMemo, createStore, For} from 'solid-js'
 import {feedUrl, postUrl} from './urls'
 import {loginUrl, type Session} from './api'
-import type {Discussion, Feed, FollowingList, TopicInfo, TopicList, TopicSummary} from './model'
+import type {Discussion, Feed, Filters, FollowingList, TopicInfo, TopicList, TopicSummary} from './model'
 import {FollowedAuthor} from './Following'
 import {FollowTopic} from './FollowButton'
 import {SuggestedTopics, TopicStats} from './Topics'
@@ -52,13 +52,6 @@ function DiscussionRow(props: {initial: Discussion; session: Session; filters: F
       </div>
     </article>
   )
-}
-
-export interface Filters {
-  scope: 'following' | null
-  kind: string | null
-  topic: string | null
-  q: string | null
 }
 
 function EmptyFeed(props: {filters: Filters}) {

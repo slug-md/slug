@@ -14,6 +14,27 @@ export interface Viewer {
   login: string
 }
 
+export interface Session {
+  viewer: Viewer | null
+  moderator: boolean
+  demo: boolean
+}
+
+export interface BlogSource {
+  repoId: number
+  repo: string
+  baseUrl: string
+  articles: number
+  syncedAt: number
+}
+
+export interface Filters {
+  scope: 'following' | null
+  kind: string | null
+  topic: string | null
+  q: string | null
+}
+
 export interface FollowStatus {
   following: boolean
   followerCount: number
