@@ -49,6 +49,13 @@ export function startPagesLikeServer(params: {
 
   const clients = new Set<http.ServerResponse>()
   const server = http.createServer((req, res) => {
+    if (
+      (!params.host || params.host === '127.0.0.1' || params.host === 'localhost') &&
+      !/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(req.headers.host ?? '')
+    ) {
+      res.writeHead(403).end()
+      return
+    }
     const rawUrl = req.url ?? '/'
     const qIdx = rawUrl.indexOf('?')
     const rawPath = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx)
@@ -62,6 +69,10 @@ export function startPagesLikeServer(params: {
     }
 
     function sendFile(file: string) {
+      if (!fs.realpathSync(file).startsWith(rootReal + path.sep)) {
+        res.writeHead(404).end()
+        return
+      }
       if (params.liveReload && file.endsWith('.html')) {
         const script = `<script>new EventSource('/__slug_dev').onmessage=()=>location.reload()</script>`
         res.end(fs.readFileSync(file, 'utf8').replace('</head>', script + '</head>'))

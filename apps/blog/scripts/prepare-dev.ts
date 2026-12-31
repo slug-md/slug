@@ -1,6 +1,8 @@
+import {execFile} from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import {parseArgs} from 'node:util'
+import {parseArgs, promisify} from 'node:util'
+import {createServer} from 'vite'
 import {fileURLToPath} from 'node:url'
 import {resolveBuildConfig} from './build-config'
 import {buildStaticSite} from './build-site'
@@ -14,13 +16,14 @@ const root = path.resolve(import.meta.dirname, '..')
 export async function prepareDevPublication(
   env: Record<string, string | undefined> = process.env,
   outputDir = path.join(root, '.slug-build', 'dev-pages'),
+  runtimeBasePath = env.SLUG_CLI ? undefined : normalizeBasePath(env.SLUG_BASE_PATH),
 ) {
   const config = resolveBuildConfig(env, 'dev')
   const result = await buildStaticSite(
     {...config, outputDir},
     {
       allowLoopbackComments: true,
-      runtimeBasePath: env.SLUG_CLI ? undefined : normalizeBasePath(env.SLUG_BASE_PATH),
+      runtimeBasePath,
     },
   )
   return {contentDir: config.contentDir, rootDir: result.summary.outputDir, basePath: result.model.site.encodedBasePath}
@@ -30,11 +33,12 @@ export async function serveDev(port: number, host = '127.0.0.1') {
   const state = path.join(root, '.slug-build')
   fs.mkdirSync(state, {recursive: true})
   const temp = fs.mkdtempSync(path.join(state, 'dev-'))
-  const build = () => prepareDevPublication(process.env, path.join(temp, 'pages'))
+  const outputDir = path.join(temp, 'pages')
   const cleanup = () => fs.rmSync(temp, {recursive: true, force: true})
   process.once('exit', cleanup)
-  const site = await build()
+  const site = await prepareDevPublication(process.env, outputDir)
   const server = await startPagesLikeServer({...site, port, host, liveReload: true})
+  const controller = new AbortController()
   let timer: NodeJS.Timeout | undefined
   let building = false
   let pending = false
@@ -45,39 +49,54 @@ export async function serveDev(port: number, host = '127.0.0.1') {
     }
     building = true
     try {
-      const next = await build()
-      if (site.basePath !== next.basePath) {
-        console.warn('[slug] The base path changed. Restart the dev server to use ' + next.basePath + '/')
-      }
+      // Each SSR bundle has a fresh module URL. Release it with the child
+      // process, keeping the original mount point even when slug.yml changes.
+      const {stderr} = await promisify(execFile)(
+        process.execPath,
+        ['--import', 'tsx', fileURLToPath(import.meta.url), '--rebuild', outputDir, '--mount', site.basePath],
+        {cwd: root, signal: controller.signal},
+      )
+      if (stderr.trim()) console.warn(stderr.trim())
       server.reload()
     } catch (error) {
-      console.error('[slug] Keeping the previous build.', error)
+      if (!controller.signal.aborted) console.error('[slug] Keeping the previous build.', error)
     } finally {
       building = false
-      if (pending) {
+      if (pending && !controller.signal.aborted) {
         pending = false
         void rebuild()
       }
     }
   }
 
+  // Use Vite's watcher for directory changes and ignore generated trees
+  // before traversal. Serve only verified files, never source or credentials.
+  const vite = await createServer({
+    root,
+    configFile: false,
+    publicDir: false,
+    optimizeDeps: {noDiscovery: true},
+    server: {
+      middlewareMode: true,
+      hmr: false,
+      watch: {ignored: ['**/.slug-build/**', '**/dist/**', '**/dist-drafts/**'], followSymlinks: false},
+    },
+  }).catch(async error => {
+    await server.close()
+    throw error
+  })
   const directories = [site.contentDir, path.join(root, 'solid'), path.join(root, 'src')]
-  const watchers = directories.map(dir =>
-    fs.watch(dir, {recursive: true}, (_, name) => {
-      if (
-        !name ||
-        name.split(path.sep).some(part => ['.git', 'node_modules', '.slug-build', 'dist', 'dist-drafts'].includes(part))
-      )
-        return
-      clearTimeout(timer)
-      timer = setTimeout(rebuild, 120)
-    }),
-  )
+  vite.watcher.add(site.contentDir)
+  vite.watcher.on('all', (_, file) => {
+    if (!directories.some(dir => file.startsWith(dir + path.sep))) return
+    clearTimeout(timer)
+    timer = setTimeout(rebuild, 120)
+  })
   console.log('Serving at http://' + host + ':' + port + site.basePath + '/')
   return async () => {
     clearTimeout(timer)
-    for (const watcher of watchers) watcher.close()
-    await server.close()
+    controller.abort()
+    await Promise.all([vite.close(), server.close()])
   }
 }
 
@@ -88,13 +107,19 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
       host: {type: 'string', default: '127.0.0.1'},
       strictPort: {type: 'boolean'},
       drafts: {type: 'boolean'},
+      rebuild: {type: 'string'},
+      mount: {type: 'string'},
     },
   })
   if (values.drafts) process.env.SLUG_DRAFTS = 'true'
-  const close = await serveDev(Number(values.port), values.host)
-  for (const signal of ['SIGINT', 'SIGTERM'])
-    process.once(signal, async () => {
-      await close()
-      process.exit()
-    })
+  if (values.rebuild) {
+    await prepareDevPublication(process.env, values.rebuild, values.mount)
+  } else {
+    const close = await serveDev(Number(values.port), values.host)
+    for (const signal of ['SIGINT', 'SIGTERM'])
+      process.once(signal, async () => {
+        await close()
+        process.exit()
+      })
+  }
 }
