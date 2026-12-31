@@ -160,6 +160,10 @@ Run these commands at the root of each checkout.
 
 Run builds and browser suites one at a time in each checkout. The Blog build and browser fixtures share a Vite output lock.
 
+Shared package versions live in the [pnpm catalog](pnpm-workspace.yaml). Update `solid-js`, `@solidjs/web` and `@solidjs/diagnostics` together. The CLI packer reads installed versions so the published package works outside this workspace.
+
+`pnpm typecheck` checks each app and its browser code separately. Comments and Community also check Worker code with Cloudflare types and Node compatibility, without browser globals. Community checks the Solid server renderer against its Worker entry signature in the app project. See [startup JavaScript budgets](BENCHMARKS.md#startup-javascript-budgets) for the production bundle checks.
+
 The [Browsers workflow](.github/workflows/browsers.yml) runs the Playwright tests tagged `@smoke` on pull requests. Nightly and manual runs cover the full suites in Chromium, Firefox and WebKit. The [packaged CLI workflow](.github/workflows/cli.yml) runs on pull requests that change the renderer, CLI, shared contract or workspace dependencies.
 
 Linked worktrees derive their ports from the checkout path. If a port is busy, set `SLUG_PORT_BASE` to the start of nine free consecutive ports in each shell for that worktree, for example `export SLUG_PORT_BASE=24000`. The main checkout keeps its usual defaults.

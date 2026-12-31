@@ -22,9 +22,12 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm test:workers
+        env:
+          SLUG_CHECK_BUNDLES: '1'
       - name: Build and verify the sample publication
         uses: ./
         env:
+          SLUG_CHECK_BUNDLES: '1'
           SLUG_PROFILE_FIXTURE: ${{ github.workspace }}/apps/blog/fixtures/sample-profile.json
         with:
           content-dir: apps/blog/fixtures/sample-content

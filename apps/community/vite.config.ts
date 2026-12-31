@@ -2,6 +2,7 @@ import {cloudflare} from '@cloudflare/vite-plugin'
 import solid from '@solidjs/vite-plugin'
 import {mathFonts} from '../comments/mathFonts.ts'
 import {defineConfig} from 'vite'
+import {clientBundleCheck} from '../blog/src/build/client-bundle'
 
 export default defineConfig(({mode}) => {
   const demo = mode === 'demo' || mode === 'e2e'
@@ -22,6 +23,11 @@ export default defineConfig(({mode}) => {
       },
       ssr: {build: {outDir: out + '/server'}},
     },
-    plugins: [solid({ssr: true}), mathFonts(), cloudflare({configPath, viteEnvironment: {name: 'ssr'}})],
+    plugins: [
+      solid({ssr: true}),
+      mathFonts(),
+      clientBundleCheck('community'),
+      cloudflare({configPath, viteEnvironment: {name: 'ssr'}}),
+    ],
   }
 })

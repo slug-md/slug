@@ -1,13 +1,14 @@
 import {resolve} from 'node:path'
 import solid from '@solidjs/vite-plugin'
 import {defineConfig} from 'vite'
+import {clientBundleCheck} from '../blog/src/build/client-bundle'
 import {mathFonts} from './mathFonts.ts'
 
 const root = resolve(import.meta.dirname, 'app')
 
 export default defineConfig({
   root,
-  plugins: [solid(), mathFonts()],
+  plugins: [solid(), mathFonts(), clientBundleCheck('comments')],
   build: {
     outDir: '../dist/client',
     emptyOutDir: true,

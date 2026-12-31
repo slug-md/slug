@@ -63,6 +63,28 @@ The [shared harness](scripts/bench-browser.ts) uses Chromium 159.0.8154.6 at 128
 
 These are local fixture measurements. They do not estimate CDN cache hit rates, remote Worker latency or Cloudflare scheduling performance.
 
+## Startup JavaScript budgets
+
+CI checks the production client builds during the sample publication and Worker integration steps. The [Vite plugin](apps/blog/src/build/client-bundle.ts) sums the gzip level 6 sizes of a browser entry and its static imports. Each chunk counts once per entry. Lazy imports, inline HTML scripts and other assets are outside this measurement. Use the browser benchmark above to measure what a particular route actually requests.
+
+| Client          | Initial measurement (gzip bytes) | Limit (KiB) |
+| --------------- | -------------------------------: | ----------: |
+| Blog sample     |                           86,399 |          92 |
+| Comments thread |                           62,527 |          67 |
+| Community feed  |                          147,578 |         158 |
+
+The limits leave roughly 10% headroom. When a build exceeds its budget, inspect the reported chunks for dependencies that can load on demand. For intentional growth, measure the affected route and explain the change alongside any limit increase.
+
+The plugin also checks module IDs in every chunk, including lazy imports. It rejects Worker and Blog compiler code, test tooling, Solid diagnostics, Octokit, the Pagefind build package and the full Octicons catalog. Individual SVGs are allowed. The Blog client also leaves Markdown and diagram rendering to the compiler. Comments and Community need those features for reader input.
+
+To run the same checks locally from the workspace root, use the sample data and run the builds in sequence.
+
+```sh
+SLUG_CHECK_BUNDLES=1 SLUG_CONTENT_DIR="$PWD/apps/blog/fixtures/sample-content" \
+  SLUG_PROFILE_FIXTURE="$PWD/apps/blog/fixtures/sample-profile.json" pnpm --filter blog build:pages
+SLUG_CHECK_BUNDLES=1 pnpm test:workers
+```
+
 ## Reproduce the comparison
 
 Use separate checkouts at the baseline and current commits. Run `pnpm install --frozen-lockfile` in each. Install the configured Playwright Chromium binary if needed. Run the builds and measurements one at a time with no other builds, test runs or active development work. Use the following environment in each checkout, with no local credential files.
