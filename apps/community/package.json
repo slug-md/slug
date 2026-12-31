@@ -5,7 +5,7 @@
   "scripts": {
     "build": "vite build",
     "dev": "node scripts/local.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.browser.json && tsc -p tsconfig.worker.json",
     "deploy": "pnpm build && wrangler deploy -c dist/server/wrangler.json"
   },
   "dependencies": {

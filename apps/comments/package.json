@@ -14,7 +14,7 @@
   "scripts": {
     "build": "vite build",
     "dev": "pnpm build && wrangler dev -c worker/wrangler.jsonc",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.browser.json && tsc -p tsconfig.worker.json",
     "deploy": "pnpm build && wrangler deploy -c worker/wrangler.jsonc"
   },
   "dependencies": {

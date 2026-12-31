@@ -68,8 +68,9 @@ export async function hostedDemoId(env: Env, article: Article, create: boolean) 
   if (response.status === 422) throw new HttpError(422, 'Check the demo repository and discussion category.')
   if (response.status === 429) throw new HttpError(429, 'GitHub rate limit reached. Try again later.')
   if (response.status !== 200) throw unavailable
-  const result: {article?: unknown; discussion?: unknown} | null = await response.json().catch(() => null)
-  if (result?.article !== article.identity.canonicalUrl) throw unavailable
+  const result: unknown = await response.json().catch(() => null)
+  if (!result || typeof result !== 'object' || !('article' in result) || !('discussion' in result)) throw unavailable
+  if (result.article !== article.identity.canonicalUrl) throw unavailable
   const id = result.discussion
   if (id === null && !create) return null
   if (typeof id !== 'string' || !/^[A-Za-z0-9_=-]{1,256}$/.test(id)) throw unavailable

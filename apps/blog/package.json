@@ -67,6 +67,6 @@
     "check": "node --env-file-if-exists=../../.env.local --import tsx scripts/check.ts",
     "start": "tsx scripts/preview.ts",
     "preview": "tsx scripts/preview.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.browser.json"
   }
 }

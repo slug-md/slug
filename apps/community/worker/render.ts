@@ -1,7 +1,5 @@
 import type {D1Database, R2Bucket} from '@cloudflare/workers-types'
-import type {Session} from '../src/api'
-import type {Filters} from '../src/Feed'
-import {HttpError, type GitHubProfile} from '../src/model'
+import {HttpError, type Filters, type GitHubProfile, type Session} from '../src/model'
 import {matchPage} from '../src/router'
 import {articleUrl, feedUrl, postUrl, profileUrl} from '../src/urls'
 import {feed, thread, uuid} from './forum'
@@ -10,7 +8,7 @@ import {followingList, followStatus, isFollowing} from './follows'
 import {topicInfo, topics} from './topics'
 import {profile} from './profiles'
 import {readArticle} from './reader'
-import {listBlogs} from './blogs'
+import {listBlogs} from './sources'
 
 // Keep bindings and private identity data in the request. Only a loader's
 // explicit return value is ever available to the browser.

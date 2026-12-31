@@ -1,7 +1,7 @@
 import path from 'node:path'
 import {lookupPublicRepositories, type OctokitLike} from './github-profile'
 import {suggestClosestKey, type FieldLocator} from './sections'
-import type {BuildDiagnostic, PageRecord, ProjectRecord, PublicationModel} from './types'
+import type {BuildDiagnostic, PageRecord, ProjectEntry, ProjectRecord, PublicationModel} from './types'
 
 export interface ProjectInput {
   repo?: string
@@ -17,13 +17,6 @@ export interface ProjectFields {
   demo?: string
   order?: number
   locate?: FieldLocator
-}
-export interface ProjectEntry {
-  title: string
-  description?: string
-  href: string
-  repository?: ProjectRecord
-  demo?: string
 }
 
 const PROJECT_ALLOWED_KEYS = ['repo', 'page', 'url', 'demo', 'title', 'description'] as const

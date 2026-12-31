@@ -1,16 +1,8 @@
 import type {PageRecord, PublicationModel} from '../build/types'
+import type {MenuItem, TreeLink} from './tree'
 
-// Only these fields cross the client boundary. Keep parent and pager references on the server.
-export interface MenuItem {
-  title: string
-  href: string
-  children?: MenuItem[]
-}
-
-export interface TreeItem {
+export interface TreeItem extends TreeLink {
   menu: MenuItem
-  title: string
-  href: string
   pageCount: number
   parent?: TreeItem
   children: TreeItem[]

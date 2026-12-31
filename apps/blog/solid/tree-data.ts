@@ -1,4 +1,5 @@
 import type {PageRecord, PublicationModel} from '../src/build/types'
+import type {TreeData} from '../src/lib/tree'
 import {treeNavigation, type TreeItem} from '../src/lib/tree-navigation'
 
 function link({title, href}: TreeItem) {
@@ -7,7 +8,7 @@ function link({title, href}: TreeItem) {
 
 // Keep the build-time navigation graph and ordering out of the browser bundle.
 // Parent pointers and sibling references are cyclic, so only send link data.
-export function treeData(model: PublicationModel, page: PageRecord) {
+export function treeData(model: PublicationModel, page: PageRecord): TreeData {
   const {current, trail} = treeNavigation(model, page)
   const root = trail[0]!
   return {
@@ -23,5 +24,3 @@ export function treeData(model: PublicationModel, page: PageRecord) {
     next: current.next && link(current.next),
   }
 }
-
-export type TreeData = ReturnType<typeof treeData>
