@@ -129,7 +129,7 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
       demoCookie ?? (url.protocol === 'https:' ? '__Host-slug' : 'slug'),
     ).catch(error => {
       // An unavailable login provider should not hide a public article.
-      if (path.startsWith('/articles/')) return null
+      if (/^\/articles\//i.test(path)) return null
       throw error
     })
     const viewer = account?.viewer ?? null

@@ -22,7 +22,12 @@ export const Router = createRouter({
 export function matchPage(url: URL) {
   if (url.pathname.startsWith('//')) return
   const [match] = Router.match(url.href)
-  if (match) return {view: match.info!.view as keyof typeof routes, params: match.params}
+  if (!match) return
+  // Solid Router matches static segments case-insensitively. Use the declared
+  // prefix for dispatch while preserving the original IDs and encoded slugs.
+  const prefix = match.pattern.split(/\/[:*]/, 1)[0]
+  const pathname = (prefix + url.pathname.slice(prefix.length)).replace(/\/$/, '') || '/'
+  return {view: match.info!.view as keyof typeof routes, params: match.params, pathname}
 }
 
 export const pageType = 'application/vnd.slug.community+json'

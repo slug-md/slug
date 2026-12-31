@@ -171,10 +171,13 @@ it('keeps Community asset requests separate from Comments and skips account look
   expect(comments.mock.calls[0][0].url).toBe(origin + path)
 })
 
-it('still renders public articles when the Comments identity service is unavailable', async () => {
-  comments.mockResolvedValueOnce(new Response(null, {status: 503}))
-  const page = await request('/articles/' + crypto.randomUUID() + '/maps', {headers: {cookie}})
-  expect(page.status).toBe(200)
-  expect(await page.text()).toBe('Community')
-  expect(comments).toHaveBeenCalledOnce()
-})
+it.each(['/articles/', '/Articles/'])(
+  'allows public %s routes when the identity service is unavailable',
+  async prefix => {
+    comments.mockResolvedValueOnce(new Response(null, {status: 503}))
+    const page = await request(prefix + crypto.randomUUID() + '/maps', {headers: {cookie}})
+    expect(page.status).toBe(200)
+    expect(await page.text()).toBe('Community')
+    expect(comments).toHaveBeenCalledOnce()
+  },
+)

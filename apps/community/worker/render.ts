@@ -36,7 +36,7 @@ export async function loadPage(ctx: PageContext) {
   const match = matchPage(url)
   try {
     if (!match) throw new HttpError(404, 'Page not found.')
-    if (url.pathname !== '/' && url.pathname.endsWith('/')) return redirect(url.pathname.slice(0, -1) + url.search)
+    if (url.pathname !== match.pathname) return redirect(match.pathname + url.search)
     const {id = '', topic} = match.params
     const query = url.searchParams
     const cursor = query.get('cursor')

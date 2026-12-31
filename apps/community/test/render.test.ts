@@ -29,6 +29,15 @@ it('returns public props without request bindings or a private GitHub snapshot',
   expect(await load('/blogs')).toMatchObject({view: 'error', status: 401})
 })
 
+it('redirects mixed-case routes before selecting a feed, preserving slugs and queries', async () => {
+  expect(await load('/ArTiCles?q=Hello%20World')).toEqual({redirect: '/articles?q=Hello%20World'})
+  expect(await load('/FOLLOWING')).toEqual({redirect: '/following'})
+  expect(await load('/Following/ToPics/?cursor=AbC')).toEqual({redirect: '/following/topics?cursor=AbC'})
+  expect(await load('/Users/42/GitHub')).toEqual({redirect: '/users/42/GitHub'})
+  expect(await load('/Articles/Id/Mixed%2FCase')).toEqual({redirect: '/articles/Id/Mixed%2FCase'})
+  expect(await load('/following')).toEqual({view: 'timeline', props: {session, signIn: true}})
+})
+
 it('normalizes project links without accepting extra segments or encoded separators', async () => {
   expect(await load('/articles/?q=maps')).toEqual({redirect: '/articles?q=maps'})
   expect(await load('/?topic=MAPS&kind=article')).toEqual({redirect: '/topics/maps?kind=article'})
