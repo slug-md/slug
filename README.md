@@ -2,7 +2,7 @@
 
 Publish a Markdown blog on GitHub Pages. Slug builds your posts, profile, project pages and Atom feed into a static site. Your writing stays in your repository.
 
-**Development snapshot.** The examples below pin the publishing Action to [v0.2.0](https://github.com/slug-md/slug/tree/v0.2.0). The language picker, documentation trees, search, navigation icons and the standalone CLI are available from this checkout. The workflow created by `slug init --pages` still uses v0.2.0, so test those features locally with `slug build` and `slug preview` before choosing a release that supports them.
+**Development snapshot.** The examples below pin the publishing Action to [v0.2.0](https://github.com/slug-md/slug/tree/v0.2.0). This checkout uses [Solid 2 for the blog](apps/blog/README.md) and includes the language picker, documentation trees, search, navigation icons and standalone CLI. The workflow created by `slug init --pages` still uses v0.2.0, so test those features locally with `slug build` and `slug preview` before choosing a release that supports them.
 
 ## Publish your first post
 
@@ -101,9 +101,11 @@ Publishing through GitHub Actions requires no local setup. To work locally, inst
 | `slug build` | Assemble and verify the entire site in `dist/`. No upload. |
 | `slug preview --port 4173` | Serve the last successful build at its Pages prefix, including a draft build if it was last. |
 
-Use `--port` with either server. Use `--drafts` with dev, check or build. A draft build goes into `dist-drafts/` or `<out-dir>-drafts/`. Keep both output directories and `.slug-build/` out of Git. Use a dedicated `--out-dir` because successful builds replace that directory. The CLI keeps only preview metadata in `.slug-build/` and runs the renderer in a private temporary directory.
+Both CLI servers listen on `127.0.0.1` at port 3000 by default. Set `PORT` or pass `--port` to choose a different port. Development rebuilds and reloads the site at its initial Pages prefix. Restart `slug dev` to change that prefix.
 
-For dev, check and build, `--base-url` overrides `SLUG_BASE_URL`, the site configuration, CNAME and inferred Pages URL. Slug recognizes GitHub HTTPS and SSH origin URLs. Set `GITHUB_REPOSITORY=owner/repo` to override detection. Without a GitHub repository or an explicit URL, local links default to `http://localhost:4173`. Set the final URL before publishing to another host, for example `slug build --base-url https://example.com/blog --out-dir public`. A local build without a GitHub token uses a neutral profile. Git history supplies missing dates. For a new uncommitted post, supply both `published` and `modified`.
+Use `--drafts` with dev, check or build. A draft build goes into `dist-drafts/` or `<out-dir>-drafts/`. Keep both output directories and `.slug-build/` out of Git. Use a dedicated `--out-dir` because successful builds replace that directory. The CLI keeps only preview metadata in `.slug-build/` and runs the renderer in a private temporary directory.
+
+For dev, check and build, `--base-url` overrides `SLUG_BASE_URL`, the site configuration, CNAME and inferred Pages URL. Slug recognizes GitHub HTTPS and SSH origin URLs. Set `GITHUB_REPOSITORY=owner/repo` to override detection. Without a GitHub repository or an explicit URL, the canonical site URL defaults to `http://localhost:4173`. Set the final URL before publishing to another host, for example `slug build --base-url https://example.com/blog --out-dir public`. A local build without a GitHub token uses a neutral profile. Git history supplies missing dates. For a new uncommitted post, supply both `published` and `modified`.
 
 ### Package the CLI from source
 
@@ -118,15 +120,20 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open the URL printed by Vite. On a fresh checkout, local development uses the [starter site](apps/blog/fixtures/sample-content) and a [profile fixture](apps/blog/fixtures/sample-profile.json) when no GitHub token is set. Pointing `SLUG_CONTENT_DIR` at your own local folder without `GITHUB_TOKEN` or `SLUG_PROFILE_FIXTURE` uses a neutral offline profile by default instead of the sample profile. To generate the sample as a deployable site, run the following command from the same directory.
+Open the URL printed by the development server. On a fresh checkout with no GitHub token, Slug uses the [starter site](apps/blog/fixtures/sample-content) and a [profile fixture](apps/blog/fixtures/sample-profile.json). To try your own content, point `SLUG_CONTENT_DIR` at its absolute path. Slug uses a neutral profile for custom content when neither `GITHUB_TOKEN` nor `SLUG_PROFILE_FIXTURE` is set.
+
+Edit Markdown, front matter, `slug.yml` or assets to trigger a rebuild. The browser reloads after the new site passes verification. A failed build leaves the previous version available. Run `pnpm check` for fast validation or `pnpm check -- --routes` to inspect the published URLs without exporting the site.
+
+Stop the development server, then build and preview the complete GitHub Pages site locally.
 
 ```sh
-pnpm --filter blog build:pages
+pnpm build
+pnpm preview
 ```
 
-To preview the assembled site locally, run `pnpm preview` after `build:pages` or its alias `build:site`. The preview serves the last successful CLI build at its configured Pages prefix. Use `pnpm preview --port 4173` to choose a port. Both the HTML files and the adjacent `.txt` navigation payloads belong in the deployment. During `pnpm dev`, Vite watches the content directory and automatically reloads edits to Markdown, front matter, `slug.yml`, and referenced `assets/`. Run `pnpm check` (or `pnpm check -- --drafts`) for fast validation without a full static export.
+`pnpm build`, `pnpm --filter blog build:pages` and `pnpm --filter blog build:site` all compile, render and verify the same static site. The default output is `apps/blog/dist/pages/`. It includes the homepage, archives, articles, configured pages, full-content Atom feed at `/feed.xml`, sitemap at `/sitemap.xml`, search index and assets. Publish the whole directory. Solid Router uses the `.txt` files alongside the HTML for client navigation.
 
-The default artifact directory is `apps/blog/dist/pages/`. It contains the homepage, section archives, articles, configured pages, full-content Atom feed at `/feed.xml`, `/sitemap.xml`, and assets. The root `pnpm build` runs the Vite build step alone. The Pages command also compiles the publication, assembles the output and verifies it.
+`pnpm preview` serves the last successful workspace build at its configured Pages prefix. Use `pnpm preview --port 4173` to choose a port. The [Blog guide](apps/blog/README.md) covers base paths, navigation and browser checks.
 
 Use a dedicated artifact directory if you set `SLUG_OUTPUT_DIR`. Each successful Pages build replaces that directory in full. The generator rejects symlink destinations, the content and app roots, and their ancestors. Inside either root, choose a new directory, an empty directory, or a previous Pages build. The verifier checks the HTML and the adjacent navigation payloads before replacing the previous site.
 
@@ -142,10 +149,12 @@ Run these commands at the root of each checkout.
 | `pnpm dev` | Start the standalone blog. |
 | `pnpm dev:comments` | Start the optional [local comments Worker](apps/comments/README.md). |
 | `pnpm dev:community` | Start the [community forum](apps/community/README.md) with local D1, sample discussions and a demo login. |
-| `pnpm --filter blog build:pages && pnpm preview` | Build, verify and serve the Pages artifact. |
+| `pnpm build && pnpm preview` | Build, verify and serve the Pages artifact. |
 | `pnpm verify` | Run typechecking, lint and Vitest. |
 | `pnpm test:workers` | Build Community and Comments, then check their service binding locally without credentials. |
 | `pnpm test:e2e` | Install missing browsers in the shared Playwright cache, then test the blog, comments and community. |
+
+Run builds and browser suites one at a time in each checkout. The Blog build and browser fixtures share a Vite output lock.
 
 Linked worktrees derive their ports from the checkout path. If a port is busy, set `SLUG_PORT_BASE` to the start of nine free consecutive ports in each shell for that worktree, for example `export SLUG_PORT_BASE=24000`. The main checkout keeps its usual defaults.
 
@@ -222,7 +231,7 @@ When moving an existing listing to the folder, update relative links (root-relat
 
 ## Local blog settings
 
-`pnpm dev`, `pnpm check`, and `pnpm --filter blog build:pages` all read `.env.local` in the workspace root. Shell environment variables take precedence. Restart `pnpm dev` after editing `.env.local`. For a local comments Worker, use the following settings.
+`pnpm dev`, `pnpm check` and `pnpm build` all read `.env.local` in the workspace root. Shell environment variables take precedence. Restart `pnpm dev` after editing `.env.local`. For a local comments Worker, use the following settings.
 
 ```dotenv
 SLUG_COMMENTS_ORIGIN=http://localhost:8787
@@ -295,6 +304,10 @@ The index owns the section URL, such as `/posts/`. Link to it with `[Essays](pos
 
 Indexes need no dates and stay out of counts, feeds, homepage activity and comments. Omit `index.md` to keep the automatic list. Avoid a slug override or a draft index with published children.
 
+### Browse and search
+
+Home starts with up to 25 events, including translations. Choose **Show more activity** to append older events. Posts and notes group translations under one entry and offer **Previous**, **Next** and numbered links when space permits. Readers without JavaScript can follow the archive links to reach every published entry.
+
 Use **Search this site** in the navigation bar or press **⌘K** on Mac or **Ctrl+K** on Windows and Linux. The dialog searches articles, notes, docs, standalone pages and projects by relevance. Use the arrow keys to move between results, Enter to open one and Escape to close the dialog. Links to external projects lead to the entry on the local project list.
 
 Slug builds one [Pagefind](https://pagefind.app/) index alongside the static site. It requires no hosted search service or configuration. Keep the generated `__slug_search/` directory in the Pages artifact. Slug uses a content hash in the URL for `pagefind-entry.json` so browsers can reuse the cached file across pages and tabs. The host's cache headers determine how long the file stays fresh.
@@ -316,7 +329,7 @@ Choose a tag from **Tags** or click one on an entry. The list highlights the sel
 
 Each filter menu shows how many results you would get by choosing an option. The count keeps the current query and selections in other menus. **All** counts each matching entry once, including entries beyond the first page of results. Options with no matches stay visible but are disabled unless already selected. You can always choose **All** to clear that filter.
 
-**Clear filters** resets the entire search and restores the original order. Opening global search loads the Pagefind engine. Focusing the search box in posts, notes or docs also preloads the filter indexes for menu counts. Results and excerpts load only after a query or docs folder selection. Project search and browsing article lists by tag, year or sort order work locally. Without JavaScript, readers still see the complete list.
+**Clear filters** resets the entire search and restores the original order. Opening global search loads the Pagefind engine. Focusing the search box in posts, notes or docs also preloads the filter indexes for menu counts. Results and excerpts load only after a query or docs folder selection. Project search and browsing article lists by tag, year or sort order work locally.
 
 ### Publish a documentation tree
 
@@ -480,11 +493,14 @@ jobs:
 
 When `upload` is enabled (the default), the action resolves the site's base URL from `actions/configure-pages`—covering `<owner>.github.io`, project paths, and custom domains automatically—and stages the verified output via `actions/upload-pages-artifact`. Pass `upload: false` (and optionally `drafts: true`, or `comments-origin: false` to suppress comments configured in `slug.yml`) in pull request workflows to validate content and artifact invariants without deploying. Creative Commons and OSI licenses are detected automatically from GitHub or a root `LICENSE` file, and custom domains in a root `CNAME` file are picked up during local and dry-run builds. For a local build, see the [optional CLI](#optional-local-cli). The [shared settings resolver](apps/blog/scripts/build-config.ts) and [Action inputs](action.yml) describe environment overrides.
 
-## Roadmap
+## How Slug fits together
 
-1. **Static generator — nearly complete.** Finish and validate the publishing flow from a user's Markdown repository through GitHub Actions to Pages.
-2. **Optional comments — implemented.** Enable the hosted widget to read GitHub Discussions, post Markdown comments and replies, or react from an article. Readers can use the same server-side login on the hosted thread if their browser blocks the iframe session. See the [blog setup, Worker deployment and smoke test](apps/comments/README.md).
-3. **Community forum — first version.** [Slug Community](apps/community/README.md) uses Vinext to render the feed, topics and discussions on Cloudflare Workers from D1. Readers can browse without JavaScript, sign in with GitHub, edit their profiles, write Markdown posts and replies, upvote discussions and top-level comments, and react with emoji. A blog is optional.
-4. **Blog publishing — first version.** [Connect a blog](apps/community/README.md#connect-a-blog) to share full articles on the Community feed and your profile. Push Markdown to GitHub to publish edits. Community refreshes articles and uses the original GitHub Discussions for comments, votes and reactions. Readers can browse topics and follow authors and topics to build a private, chronological feed. They can also [bookmark posts and organize them in private reading lists](apps/community/README.md#bookmarks-and-reading-lists).
+All three apps use Solid 2 and Vite. Blog and Community use Solid Router. The [shared contract](packages/contract) defines article identity and how the comment widget communicates with its host.
 
-The implementation includes [the generator](apps/blog), [the comments service](apps/comments), [the community](apps/community) and [the shared article and embed contract](packages/contract). See [AGENTS.md](AGENTS.md) for contributor guidance and checks.
+- **[Blog](apps/blog/README.md)** generates a standalone site for GitHub Pages. Readers can follow links and read complete articles with JavaScript disabled. You can publish without running either Worker.
+- **[Comments](apps/comments/README.md)** is an optional Cloudflare Worker and widget for GitHub Discussions. Readers can post Markdown comments and replies or react from an article. If a browser blocks the iframe session, the same login works on the hosted thread.
+- **[Community](apps/community/README.md)** renders the feed, topics and discussions on a Cloudflare Worker. Readers can browse without JavaScript, sign in with GitHub, edit their profiles, write Markdown posts and replies, upvote discussions and top-level comments, and react with emoji. A blog is optional.
+
+[Connect a blog](apps/community/README.md#connect-a-blog) to share full articles on the Community feed and your profile. Community imports changes from GitHub using D1, R2 and Queues. Articles use the original GitHub Discussions for comments, votes and reactions. Readers can follow authors and topics to build a private chronological feed and [organize bookmarks in private reading lists](apps/community/README.md#bookmarks-and-reading-lists).
+
+See [AGENTS.md](AGENTS.md) for contributor guidance and checks.
