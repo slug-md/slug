@@ -1,35 +1,40 @@
 # Working on Slug
 
-Finish the standalone generator and optional comments service first. Aggregation and the forum are later milestones. A blog must remain publishable and readable when its author uses none of the hosted features.
+Slug has three Solid 2 applications built with Vite. A blog must remain publishable and readable without either hosted service. Use semantic HTML, keyboard-accessible controls, Primer tokens and CSS modules. Keep direct links and readable server-rendered content working without JavaScript.
 
-## Where to make changes
+## Blog
 
-- **Content and build logic** live in `apps/blog/src/build/`. Start with `compile-publication.ts` for discovery, front matter, Git history, Markdown, profile data and the feed. Preserve one Markdown parse per admitted document and reuse the resulting publication model across routes. Use fixtures for repeatable GitHub data in tests.
-- **Routes and presentation** live in `apps/blog/app/` and `apps/blog/src/components/`. Keep blog routes statically exportable with Vinext. Use the existing Primer React components, CSS modules, theme handling and base-path-aware link helpers. Keep Octokit profile reads in the build.
-- **Pages packaging** starts in `apps/blog/scripts/build-site.ts`. Keep assembly and artifact verification in that path so a failed build cannot publish a partially assembled site. Treat `.slug-build/` and `dist/` as generated output.
-- **Article identity and embed messages** belong to `packages/contract/`. Use its helpers for canonical URLs, opt-in paths and versioned frame messages on both sides of the embed. Keep decoded NFC filenames distinct from URL-encoded paths. A literal percent sign in a filename must survive a round trip. Exercise these rules using `packages/contract/fixtures/conformance-v1.json` when changing these rules.
+- Start with `apps/blog/src/build/compile-publication.ts` for discovery, front matter, Git history, Markdown, profile data and the feed. Parse each admitted Markdown document once and reuse the publication model across routes. Keep Octokit and the full icon catalog in the build. Use fixtures for repeatable GitHub data.
+- `apps/blog/solid/` contains the static renderer and its hydrated Solid Router client. Shared presentation styles and diagram controls live in `apps/blog/src/components/`. Use the base-path helpers and `src/lib/publication.ts` for runtime links. Preserve the initial theme, page metadata, keyboard focus, scroll restoration and ordinary links when route data is missing or stale.
+- Keep the homepage’s Load more control backed by static archive links. Other listings use numbered pages. Keep prefetch bounded across filtering, translation and scrolling. See [the Blog guide](apps/blog/README.md) for the navigation policy and benchmarks.
+- `apps/blog/scripts/build-site.ts` compiles the publication and Pagefind index. `build-solid.ts` builds private Vite client and server bundles. `assemble-pages.ts` stages and verifies the public files before replacing the last good export. Keep the Action, CLI and development server on this path. Treat `.slug-build/` and `dist/` as generated output.
+- `pnpm dev` watches content and serves the verified development export. `pnpm preview` serves the last build. When changing renderer files or dependencies, check the standalone package assembled by `packages/cli/pack.mjs` with `pnpm pack:cli`.
 
-## Comments service
+## Identity and hosted services
 
-The Solid 2 + Vite UI in `apps/comments/app/` and `apps/comments/src/` serves both the iframe and the first-party thread. Build comments controls with Primer tokens and CSS modules. The Worker verifies the repository's Pages URL and per-article opt-in before reading or writing GitHub Discussions. Use installation credentials for setup and thread creation, and the reader's session for authored actions. GitHub owns discussion content. D1 owns session and mapping state. Keep credentials out of Pages artifacts, frame messages and client storage.
-
-The legacy projects are references for product ideas. Their interfaces and behavior can change freely during the rewrite. Use the local D1 tests for sessions and concurrent writes, and run `pnpm exec playwright test -c apps/comments/playwright.config.ts` for the comments browser flows.
+- Use `packages/contract/` for canonical article URLs, opt-in paths and versioned frame messages on both sides of the embed. Keep decoded NFC filenames distinct from encoded paths. A literal percent sign must survive a round trip. Exercise changes against `packages/contract/fixtures/conformance-v1.json`.
+- The Comments iframe and first-party thread share `apps/comments/app/` and `apps/comments/src/`. The Worker verifies Pages ownership and per-article opt-in. Use installation credentials for setup and thread creation, and the reader’s session for authored actions. GitHub owns discussion content. D1 stores sessions and mappings. Keep credentials out of Pages artifacts, frame messages and client storage.
+- Community shares Solid buttons and reactions with Comments. Its page components live in `apps/community/pages/` and `src/`. Keep `src/router.ts` in sync with `worker/render.ts` and `worker/server.tsx`. The initial document and private navigation response use the same page loader. Preserve authentication, no-store responses and full-page fallback for redirects or version changes.
+- `apps/community/worker/index.ts` owns HTTP dispatch, the Comments binding, queues and scheduled recovery. Keep D1 state, R2 article bodies, incremental imports, OIDC notifications and GitHub rate-limit protection separate from presentation. Use the local demo and simulated GitHub calls for tests. See [Community](apps/community/README.md) for the storage and deployment model.
 
 ## Working in parallel
 
-For concurrent tasks, prefer separate worktrees. The Slug local environment in Codex runs `pnpm install --frozen-lockfile` for new worktrees. Run it in a fresh manual checkout too. Leave `.env.local`, `.dev.vars`, `.wrangler/` and generated files in their own checkout. The sample blog and browser tests work without credentials.
+Use Node 24 and the pinned pnpm version. Prefer separate worktrees for concurrent changes. Run `pnpm install --frozen-lockfile` in a fresh checkout. Leave `.env.local`, `.dev.vars`, `.wrangler/` and generated files in their own checkout.
 
-Use the root commands `pnpm dev`, `pnpm dev:comments` and `pnpm preview` so linked worktrees get separate ports. Check `pnpm ports` for the assignments. If another process already uses one, set the same `SLUG_PORT_BASE` in all terminals for this checkout. Stop servers you started for testing before finishing.
+Use the root commands `pnpm dev`, `pnpm dev:comments`, `pnpm dev:community` and `pnpm preview` so linked worktrees get separate ports. Check `pnpm ports` for assignments. If there is a conflict, set the same `SLUG_PORT_BASE` in all terminals for this checkout. Stop servers you started for testing before finishing.
 
 ## Checking changes
 
-Run commands from the workspace root. Choose checks that exercise the changed path. `pnpm verify` runs typechecking, lint and Vitest. `pnpm test:e2e` installs missing browser binaries and runs both Playwright suites in sequence.
+Run commands from the workspace root. Run builds and browser suites sequentially. The Blog export and browser fixtures share a Vite output lock. The sample and local browser tests need no credentials.
 
-| Change                                               | Check                                                                             |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------- |
-| TypeScript, JSX or CSS                               | `pnpm typecheck` and `pnpm lint`                                                  |
-| Compiler, Markdown, GitHub normalization or contract | `pnpm test` (Vitest suites under `apps/blog/test/` and `packages/contract/test/`) |
-| Routes, base paths, feed or exported files           | `pnpm --filter blog build:pages` to assemble and verify the sample Pages artifact |
-| Browser behavior or navigation on Pages              | `pnpm exec playwright test` against the Pages-like fixture server                 |
+| Change                                  | Check                                                                                                                |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| TypeScript, JSX or styles               | `pnpm typecheck` and `pnpm lint`                                                                                     |
+| Compiler, contract, UI or Worker logic  | `pnpm test` or `pnpm exec vitest run --maxWorkers=2 --testTimeout=60000 --hookTimeout=60000` on constrained machines |
+| Pages, base paths or generated files    | `pnpm --filter blog build:pages`                                                                                     |
+| Blog navigation or layout               | `pnpm exec playwright test`                                                                                          |
+| Comments iframe or thread               | `pnpm exec playwright test -c apps/comments/playwright.config.ts`                                                    |
+| Aggregation, forum or reader            | `pnpm exec playwright test -c apps/community/playwright.config.ts`                                                   |
+| Worker integration and service bindings | `pnpm test:workers`                                                                                                  |
 
-Playwright covers Chromium, Firefox and WebKit. Install the configured browsers with `pnpm exec playwright install` when needed. Mermaid v13 renders diagrams natively in Node without launching a browser during the build.
+`pnpm verify` runs typechecking, lint and Vitest. `pnpm test:e2e` installs missing browsers and runs all three Playwright suites in sequence across Chromium, Firefox and WebKit. Mermaid v13 renders diagrams in Node without launching a browser during the build.
