@@ -53,6 +53,8 @@ test('follows a profile, filters its server-rendered posts and unfollows from th
   await cleanup()
   try {
     await page.reload()
+    expect(await page.pageErrors()).toEqual([])
+    await expect(follow).toBeEnabled()
     await page.route('**/api/following', route => route.fulfill({status: 503, json: {error: 'Try again later.'}}), {
       times: 1,
     })

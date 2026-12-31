@@ -73,6 +73,7 @@ test('follows a topic, finds its posts in Following and unfollows privately', as
     await follow.click()
     await expect(unfollow).toBeEnabled()
     await page.goto('/topics?q=' + topic)
+    expect(await page.pageErrors()).toEqual([])
     await expect(unfollow).toBeEnabled()
     await page.goto('/following?topic=' + topic)
     await expect(post).toBeVisible()

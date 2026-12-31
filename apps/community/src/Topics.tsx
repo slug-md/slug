@@ -1,6 +1,6 @@
-import {useState} from 'react'
-import {ArrowLeftIcon, SearchIcon} from '@primer/octicons-react'
-import {Button, LinkButton, TextInput} from '@primer/react'
+import {createSignal} from 'solid-js'
+import {ArrowLeftIcon, SearchIcon} from './controls/Icons'
+import {Button, LinkButton, TextInput} from './controls/Fields'
 import type {Session} from './api'
 import {FollowTopic} from './FollowButton'
 import {Header} from './Header'
@@ -11,65 +11,58 @@ import {topicUrl} from './urls'
 import styles from './Community.module.css'
 import local from './Topics.module.css'
 
-export function TopicStats({item}: {item: TopicSummary}) {
-  if (!item.count) return <p className={local.stats}>No posts available</p>
-  return (
-    <p className={local.stats}>
-      {item.count} {item.count === 1 ? 'post' : 'posts'}
-      {item.latest !== null && (
+export function TopicStats(props: {item: TopicSummary}) {
+  return !props.item.count ? (
+    <p class={local.stats}>No posts available</p>
+  ) : (
+    <p class={local.stats}>
+      {props.item.count} {props.item.count === 1 ? 'post' : 'posts'}
+      {props.item.latest !== null && (
         <>
           {' '}
-          · Latest <Timestamp time={item.latest} />
+          · Latest <Timestamp time={props.item.latest} />
         </>
       )}
     </p>
   )
 }
 
-function TopicRows({
-  items,
-  signedIn,
-  onChange,
-}: {
-  items: TopicSummary[]
-  signedIn: boolean
-  onChange?: (following: boolean) => void
-}) {
+function TopicRows(props: {items: TopicSummary[]; signedIn: boolean; onChange?: (following: boolean) => void}) {
   return (
-    <ul className={local.list}>
-      {items.map(item => (
-        <li key={item.topic}>
+    <ul class={local.list}>
+      {props.items.map(item => (
+        <li>
           <div>
             {item.count ? (
-              <a className={local.name} href={topicUrl(item.topic)}>
+              <a class={local.name} href={topicUrl(item.topic)}>
                 #{item.topic}
               </a>
             ) : (
-              <strong className={local.name}>#{item.topic}</strong>
+              <strong class={local.name}>#{item.topic}</strong>
             )}
             <TopicStats item={item} />
           </div>
-          {signedIn && <FollowTopic item={item} onChange={onChange} />}
+          {props.signedIn && <FollowTopic item={item} onChange={props.onChange} />}
         </li>
       ))}
     </ul>
   )
 }
 
-export function SuggestedTopics({items}: {items: TopicSummary[]}) {
-  const [selected, setSelected] = useState(0)
+export function SuggestedTopics(props: {items: TopicSummary[]}) {
+  const [selected, setSelected] = createSignal(0)
   return (
-    <section aria-labelledby="suggestions" className={local.suggestions}>
+    <section aria-labelledby="suggestions" class={local.suggestions}>
       <h2 id="suggestions">Find posts for your feed</h2>
       <p>Follow a topic to see new articles and discussions about it, or follow an author from their profile.</p>
-      {items.length > 0 && (
+      {props.items.length > 0 && (
         <>
           <h3>Popular topics</h3>
-          <TopicRows items={items} signedIn onChange={active => setSelected(n => n + (active ? 1 : -1))} />
+          <TopicRows items={props.items} signedIn onChange={active => setSelected(n => n + (active ? 1 : -1))} />
         </>
       )}
-      <div className={styles.actions}>
-        {selected > 0 && (
+      <div class={styles.actions}>
+        {selected() > 0 && (
           <LinkButton variant="primary" href="/following">
             View your feed
           </LinkButton>
@@ -91,44 +84,44 @@ interface Props {
   now: number
 }
 
-export function TopicsPage({session, list, q, following, archive, canonical, now}: Props) {
-  const path = following ? '/following/topics' : '/topics'
-  const heading = following ? 'Topics you follow' : 'Topics'
-  const params = new URLSearchParams()
-  if (q) params.set('q', q)
-  const first = path + (q ? '?' + params : '')
-  if (list.next) params.set('cursor', list.next)
+export function TopicsPage(props: Props) {
+  const path = props.following ? '/following/topics' : '/topics'
+  const noindex = props.following || props.archive || !!props.q
+  const canonical = noindex ? undefined : props.canonical
+  const description = props.following ? undefined : 'Explore articles and discussions by topic on Slug Community.'
+  const heading = props.following ? 'Topics you follow' : 'Topics'
+  function href(cursor?: string) {
+    const params = new URLSearchParams()
+    if (props.q) params.set('q', props.q)
+    if (cursor) params.set('cursor', cursor)
+    return path + (params.size ? '?' + params : '')
+  }
   return (
-    <RenderTime value={now}>
-      <Metadata
-        title={heading}
-        canonical={following || archive || q ? undefined : canonical}
-        noindex={following || archive || !!q}
-        description={following ? undefined : 'Explore articles and discussions by topic on Slug Community.'}
-      />
-      <Header session={session} topics following={following} />
-      <main className={styles.page}>
-        {following && (
-          <a className={styles.back} href="/following">
+    <RenderTime value={props.now}>
+      <Metadata title={heading} canonical={canonical} noindex={noindex} description={description} />
+      <Header session={props.session} topics following={props.following} />
+      <main class={styles.page}>
+        {props.following && (
+          <a class={styles.back} href="/following">
             <ArrowLeftIcon /> Back to Following
           </a>
         )}
-        <div className={styles.row}>
+        <div class={styles.row}>
           <h1>{heading}</h1>
-          {following ? (
+          {props.following ? (
             <LinkButton href="/topics">Browse topics</LinkButton>
           ) : (
-            session.viewer && <LinkButton href="/following/topics">Manage topics</LinkButton>
+            props.session.viewer && <LinkButton href="/following/topics">Manage topics</LinkButton>
           )}
         </div>
-        <p className={local.intro}>
-          {following
+        <p class={local.intro}>
+          {props.following
             ? 'Only you can see this list. Posts from these topics appear in Following.'
             : 'Explore articles and discussions by subject. Follow topics to add their posts to your feed.'}
         </p>
         <search>
-          <form method="get" action={path} className={local.search}>
-            <label className={styles.visuallyHidden} htmlFor="topic-search">
+          <form method="get" action={path} class={local.search}>
+            <label class={styles.visuallyHidden} for="topic-search">
               Search topics
             </label>
             <TextInput
@@ -137,34 +130,40 @@ export function TopicsPage({session, list, q, following, archive, canonical, now
               block
               name="q"
               placeholder="Search topics"
-              defaultValue={q}
-              maxLength={100}
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
+              defaultValue={props.q}
+              maxlength={100}
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
               leadingVisual={SearchIcon}
             />
             <Button type="submit">Search</Button>
           </form>
         </search>
-        <div className={local.summary}>
+        <div class={local.summary}>
           <span>
-            {list.total} {list.total === 1 ? 'topic' : 'topics'}
+            {props.list.total} {props.list.total === 1 ? 'topic' : 'topics'}
           </span>
-          {q && <a href={path}>Clear search</a>}
-          {archive && <a href={first}>First page</a>}
+          {props.q && <a href={path}>Clear search</a>}
+          {props.archive && <a href={href()}>First page</a>}
         </div>
-        {list.items.length ? (
-          <TopicRows items={list.items} signedIn={!!session.viewer} />
+        {props.list.items.length ? (
+          <TopicRows items={props.list.items} signedIn={!!props.session.viewer} />
         ) : (
-          <div className={styles.empty}>
-            <h2>{q ? 'No matching topics' : following ? 'You haven’t followed any topics yet' : 'No topics yet'}</h2>
-            {following && !q && <a href="/topics">Find a topic to follow</a>}
+          <div class={styles.empty}>
+            <h2>
+              {props.q
+                ? 'No matching topics'
+                : props.following
+                  ? 'You haven’t followed any topics yet'
+                  : 'No topics yet'}
+            </h2>
+            {props.following && !props.q && <a href="/topics">Find a topic to follow</a>}
           </div>
         )}
-        {list.next && (
-          <div className={styles.more}>
-            <LinkButton href={path + '?' + params}>More topics</LinkButton>
+        {props.list.next && (
+          <div class={styles.more}>
+            <LinkButton href={href(props.list.next)}>More topics</LinkButton>
           </div>
         )}
       </main>

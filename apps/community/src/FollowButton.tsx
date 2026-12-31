@@ -1,21 +1,16 @@
-import {useState} from 'react'
-import {Button} from '@primer/react'
+import {createSignal} from 'solid-js'
+import {Button} from './controls/Fields'
 import {loginUrl, request} from './api'
 import type {FollowingList, FollowStatus, TopicSummary, Viewer} from './model'
 import {useHydrated} from './shared'
 import styles from './Community.module.css'
 
-export function BylineFollow({
-  author,
-  following,
-  viewer,
-}: {
-  author: Viewer
-  following: boolean | null
-  viewer: Viewer | null
-}) {
-  if (!viewer) return <a href={loginUrl({profile: author.id})}>Sign in to follow</a>
-  return following === null ? null : <FollowButton author={author} initial={following} />
+export function BylineFollow(props: {author: Viewer; following: boolean | null; viewer: Viewer | null}) {
+  return !props.viewer ? (
+    <a href={loginUrl({profile: props.author.id})}>Sign in to follow</a>
+  ) : (
+    props.following !== null && <FollowButton author={props.author} initial={props.following} />
+  )
 }
 
 interface Props {
@@ -25,23 +20,38 @@ interface Props {
   size?: 'small' | 'medium'
 }
 
-export function FollowButton({author, initial, onChange, size = 'small'}: Props) {
-  const name = author.login ? '@' + author.login : 'unavailable author #' + author.id
+export function FollowButton(props: Props) {
+  const name = () => (props.author.login ? '@' + props.author.login : 'unavailable author #' + props.author.id)
   async function save(following: boolean) {
-    const status = await request<FollowStatus>('/api/following', {authorId: author.id, following})
-    onChange?.(status)
+    const status = await request<FollowStatus>('/api/following', {authorId: props.author.id, following})
+    props.onChange?.(status)
     return status.following
   }
-  return <FollowControl name={name} initial={initial} save={save} size={size} unavailable={!author.login} />
+  return (
+    <FollowControl
+      name={name()}
+      initial={props.initial}
+      save={save}
+      size={props.size}
+      unavailable={!props.author.login}
+    />
+  )
 }
 
-export function FollowTopic({item, onChange}: {item: TopicSummary; onChange?: (following: boolean) => void}) {
+export function FollowTopic(props: {item: TopicSummary; onChange?: (following: boolean) => void}) {
   async function save(following: boolean) {
-    const status = await request<{following: boolean}>('/api/following/topics', {topic: item.topic, following})
-    onChange?.(status.following)
+    const status = await request<{following: boolean}>('/api/following/topics', {topic: props.item.topic, following})
+    props.onChange?.(status.following)
     return status.following
   }
-  return <FollowControl name={'#' + item.topic} initial={item.following} save={save} unavailable={!item.count} />
+  return (
+    <FollowControl
+      name={'#' + props.item.topic}
+      initial={props.item.following}
+      save={save}
+      unavailable={!props.item.count}
+    />
+  )
 }
 
 interface ControlProps {
@@ -52,24 +62,26 @@ interface ControlProps {
   save: (following: boolean) => Promise<boolean>
 }
 
-function FollowControl({name, initial, unavailable, save, size = 'small'}: ControlProps) {
+function FollowControl(props: ControlProps) {
   const ready = useHydrated()
-  const [following, setFollowing] = useState(initial)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
-  const action = following ? 'Unfollow' : 'Follow'
-  const removed = unavailable && !following
+  const [following, setFollowing] = createSignal(() => props.initial)
+  const [busy, setBusy] = createSignal(false)
+  const [error, setError] = createSignal('')
+  const [message, setMessage] = createSignal('')
+  const action = () => (following() ? 'Unfollow' : 'Follow')
+  const removed = () => props.unavailable && !following()
+  const label = () => (removed() ? undefined : action() + ' ' + props.name)
+  const caption = () => (removed() ? 'Removed' : busy() ? 'Saving…' : action())
 
   async function change() {
-    if (busy || removed) return
+    if (busy() || removed()) return
     setBusy(true)
     setError('')
     setMessage('')
     try {
-      const next = await save(!following)
+      const next = await props.save(!following())
       setFollowing(next)
-      setMessage((next ? 'You now follow ' : 'You unfollowed ') + name + '.')
+      setMessage((next ? 'You now follow ' : 'You unfollowed ') + props.name + '.')
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -78,22 +90,22 @@ function FollowControl({name, initial, unavailable, save, size = 'small'}: Contr
   }
 
   return (
-    <div className={styles.followButton}>
+    <div class={styles.followButton}>
       <Button
         type="button"
-        size={size}
-        block={size === 'medium'}
-        disabled={!ready || removed}
-        aria-disabled={busy || undefined}
-        aria-label={removed ? undefined : action + ' ' + name}
+        size={props.size ?? 'small'}
+        block={props.size === 'medium'}
+        disabled={!ready() || removed()}
+        aria-disabled={busy() ? 'true' : undefined}
+        aria-label={label()}
         onClick={change}
       >
-        {removed ? 'Removed' : busy ? 'Saving…' : action}
+        {caption()}
       </Button>
-      <span className={styles.visuallyHidden} role="status">
-        {message}
+      <span class={styles.visuallyHidden} role="status">
+        {message()}
       </span>
-      {error && <p role="alert">{error}</p>}
+      {error() && <p role="alert">{error()}</p>}
     </div>
   )
 }
