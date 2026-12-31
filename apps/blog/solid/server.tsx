@@ -43,6 +43,7 @@ function metadata(model: PublicationModel, content: Content, route?: Route): Pag
   const title = route && 'home' in route ? label : label + ' · ' + name
   const desc = page?.description ?? section?.title ?? (site.profile.bio || name)
   const head = ['<meta data-page name="description" content="' + escape(desc) + '">']
+  if (content.kind === 'missing') head.push('<meta data-page name="robots" content="noindex">')
   if (canonical) {
     head.push('<link data-page rel="canonical" href="' + escape(canonical) + '">')
     for (const v of continuation ? [] : (page?.translations ?? []))

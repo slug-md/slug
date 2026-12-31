@@ -193,7 +193,8 @@ describe('B1-build, B3, B4, B6 · End-to-end Solid static export & Pages artifac
       for (const ext of ['html', 'txt']) expect(fs.existsSync(path.join(outDir, name + '.' + ext))).toBe(false)
       expect(fs.readFileSync(path.join(outDir, 'sitemap.xml'), 'utf8')).not.toContain('/' + name + '</loc>')
     }
-    expect(fs.existsSync(path.join(outDir, '404.html'))).toBe(true)
+    expect(fs.readFileSync(path.join(outDir, '404.html'), 'utf8')).toContain('name="robots" content="noindex"')
+    expect(fs.readFileSync(path.join(outDir, 'index.html'), 'utf8')).not.toContain('content="noindex"')
     expect(fs.existsSync(path.join(outDir, 'feed.xml'))).toBe(true)
     expect(fs.existsSync(path.join(outDir, '.nojekyll'))).toBe(true)
     expect(fs.existsSync(path.join(outDir, 'assets', 'dot.png'))).toBe(true)
