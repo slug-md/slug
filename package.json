@@ -19,6 +19,7 @@
     "format:check": "prettier --check .",
     "typecheck": "pnpm --filter @slug/contract typecheck && pnpm --filter blog typecheck && pnpm --filter comments typecheck && pnpm --filter community typecheck",
     "test": "vitest run",
+    "test:dom": "vitest run --project dom",
     "test:e2e": "playwright install --no-remove && playwright test && playwright test -c apps/comments/playwright.config.ts && playwright test -c apps/community/playwright.config.ts",
     "test:workers": "pnpm --filter comments build && pnpm --filter community build && pnpm --filter community exec node scripts/test-workers.mjs",
     "verify": "pnpm typecheck && pnpm lint && pnpm test",
@@ -38,11 +39,19 @@
     "@github/prettier-config": "^0.0.6",
     "@playwright/test": "^1.65.2",
     "@primer/stylelint-config": "^13.6.0",
+    "@solidjs/diagnostics": "2.0.6",
+    "@solidjs/testing-library": "1.0.0-rc.2",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@solidjs/web": "^2.0.6",
+    "@testing-library/jest-dom": "^7.0.1",
     "eslint-plugin-solid": "~0.20.1",
+    "jsdom": "^31.3.0",
     "oxlint": "^1.96.0",
     "prettier": "^3.10.1",
+    "solid-js": "^2.0.6",
     "stylelint": "^16.26.1",
     "tsx": "^4.23.15",
+    "vite": "^8.4.1",
     "vitest": "^5.1.2"
   }
 }

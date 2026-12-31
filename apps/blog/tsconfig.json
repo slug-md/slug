@@ -15,5 +15,5 @@
     "incremental": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["scripts", "src", "solid", "test", "e2e"]
+  "include": ["scripts", "src", "solid", "test", "e2e", "../../scripts/solid-test.ts"]
 }
