@@ -90,6 +90,35 @@ test('edits a post and a comment, preserving the original post link', async ({pa
   await expect(comment.getByText('edited', {exact: true})).toBeVisible()
 })
 
+test('a late post edit leaves the next page’s URL and focus intact', async ({page, discussion}) => {
+  const endpoint = '/api/posts/' + discussion.id
+  const release = Promise.withResolvers<void>()
+  await page.route(endpoint, async route => {
+    await release.promise
+    await route.fulfill({json: {editedAt: Date.now()}})
+  })
+  await page.getByRole('button', {name: 'Edit post'}).click()
+  await page.getByLabel('Title *').fill('Revised title')
+  const saving = page.waitForRequest(endpoint)
+  await page.getByRole('button', {name: 'Save changes'}).click()
+  const request = await saving
+  try {
+    await page.getByRole('main').getByRole('link', {name: 'All posts'}).click()
+    await expect(page.getByRole('heading', {name: 'Latest posts'})).toBeVisible()
+    await expect(page.getByRole('main')).toBeFocused()
+  } finally {
+    release.resolve()
+  }
+  const response = await request.response()
+  expect(await response?.finished()).toBeNull()
+  // Let the response handler and its scheduled focus callback finish.
+  await page.evaluate(
+    () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  )
+  await expect(page).toHaveURL('/')
+  await expect(page.getByRole('main')).toBeFocused()
+})
+
 test('retains an unsaved edit when another tab saves first', async ({page, discussion, baseURL}) => {
   await page.getByRole('button', {name: 'Edit comment'}).click()
   const body = page.getByRole('textbox', {name: 'Edit comment'})

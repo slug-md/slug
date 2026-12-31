@@ -6,7 +6,7 @@ import {BookmarkButton, ListForm} from './BookmarkButton'
 import {Header} from './Header'
 import {Metadata} from './Metadata'
 import type {ListOverview, SavedEntry, SavedFeed} from './model'
-import {Author, PostTabs, RenderTime, SignIn, Timestamp, Topic, useHydrated} from './shared'
+import {Author, PostTabs, RenderTime, SignIn, Timestamp, Topic, useHydrated, usePageActive} from './shared'
 import {articleUrl, bookmarksUrl, postUrl} from './urls'
 import community from './Community.module.css'
 import styles from './Bookmarks.module.css'
@@ -47,6 +47,7 @@ export function BookmarksPage(props: BookmarksProps) {
 }
 
 function Lists(props: ListOverview & {active: string | null}) {
+  const pageActive = usePageActive()
   const ready = useHydrated()
   const [editing, setEditing] = createSignal<'create' | 'rename' | null>(null)
   const [busy, setBusy] = createSignal(false)
@@ -67,6 +68,7 @@ function Lists(props: ListOverview & {active: string | null}) {
         name,
         listId: action === 'create' ? undefined : props.active,
       })
+      if (!pageActive()) return
       if (action === 'rename') location.reload()
       else location.assign(bookmarksUrl({list: result.listId ?? null}))
       return true
@@ -178,12 +180,14 @@ function SavedRow(props: {item: SavedEntry; refresh: () => void}) {
 }
 
 function Collection(props: SignedIn) {
+  const pageActive = usePageActive()
   const [data, setData] = createSignal(() => props.library)
   const [error, setError] = createSignal('')
   let version = 0
   const selected = () => data().lists.find(item => item.id === props.filters.list)
 
   async function refresh() {
+    if (!pageActive()) return
     const current = ++version
     setError('')
     try {

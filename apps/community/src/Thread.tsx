@@ -6,7 +6,7 @@ import card from './controls/CommentCard.module.css'
 import {endpoint, request, type Session} from './api'
 import {commentUrl, postUrl} from './urls'
 import type {Reply, Thread} from './model'
-import {Author, Back, SignIn, Topic, useHydrated} from './shared'
+import {Author, Back, SignIn, Topic, useHydrated, usePageActive} from './shared'
 import {ForumReactions} from './ForumReactions'
 import {BylineFollow} from './FollowButton'
 import {BookmarkButton} from './BookmarkButton'
@@ -16,9 +16,10 @@ import {Metadata} from './Metadata'
 import styles from './Community.module.css'
 
 export function NewPost({session, topic}: {session: Session; topic: string}) {
+  const pageActive = usePageActive()
   async function publish(draft: Draft) {
     const {id} = await request<{id: string}>('/api/posts', draft)
-    location.replace(postUrl(id, draft.title))
+    if (pageActive()) location.replace(postUrl(id, draft.title))
   }
   return (
     <main class={styles.page}>
@@ -65,6 +66,7 @@ interface Props {
 }
 
 export function DiscussionPage({initial, session, following, archive, canonical}: Props) {
+  const pageActive = usePageActive()
   const ready = useHydrated()
   const [thread, setThread] = createStore(initial)
   const [error, setError] = createSignal('')
@@ -93,8 +95,11 @@ export function DiscussionPage({initial, session, following, archive, canonical}
   }
 
   function close() {
+    const button = opener
     setEditor(null)
-    requestAnimationFrame(() => opener?.focus())
+    requestAnimationFrame(() => {
+      if (pageActive() && !editor()) button?.focus()
+    })
   }
 
   async function perform(action: () => Promise<void>) {
@@ -130,6 +135,7 @@ export function DiscussionPage({initial, session, following, archive, canonical}
       return
     void perform(async () => {
       await request(url, {action: 'delete', commentId})
+      if (!pageActive()) return
       if (!commentId) return location.replace('/')
       if (new URLSearchParams(location.search).get('comment') === commentId)
         return location.replace(permalink() + '#comments')
@@ -149,6 +155,7 @@ export function DiscussionPage({initial, session, following, archive, canonical}
 
   async function editPost(draft: Draft) {
     const {editedAt} = await request<{editedAt: number}>(url, {action: 'edit', editedAt: post.editedAt, ...draft})
+    if (!pageActive()) return
     setThread(current => {
       Object.assign(current.post, draft, {topic: draft.topic || null, excerpt: draft.body.slice(0, 240), editedAt})
     })
@@ -164,12 +171,14 @@ export function DiscussionPage({initial, session, following, archive, canonical}
       body,
       editedAt: comment.editedAt,
     })
+    if (!pageActive()) return
     updateComment(comment.id, {body, editedAt})
     close()
   }
 
   async function addComment(body: string, parentId?: string) {
     const comment = await request<Reply>(url, {action: 'comment', body, parentId})
+    if (!pageActive()) return
     setThread(current => {
       current.post.commentCount++
       current.comments.push(comment)
@@ -180,7 +189,9 @@ export function DiscussionPage({initial, session, following, archive, canonical}
       // Refreshing should return to the reply the author just published.
       if (archive) history.replaceState(history.state, '', commentUrl(permalink(), comment.id))
     }
-    requestAnimationFrame(() => document.getElementById('comment-' + comment.id)?.focus())
+    requestAnimationFrame(() => {
+      if (pageActive()) document.getElementById('comment-' + comment.id)?.focus()
+    })
   }
 
   function updateComment(id: string, changes: Partial<Reply>) {

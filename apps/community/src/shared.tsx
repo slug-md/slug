@@ -10,7 +10,7 @@ import {
   RssIcon,
 } from './controls/Icons'
 import {LinkButton} from './controls/Fields'
-import {createContext, createSignal, onSettled, Show, useContext} from 'solid-js'
+import {createContext, createSignal, getOwner, isDisposed, onSettled, Show, useContext} from 'solid-js'
 import {dynamic, type JSX} from '@solidjs/web'
 import type {Activity, Article, Viewer} from './model'
 import {articleUrl, feedUrl, profileUrl} from './urls'
@@ -25,6 +25,13 @@ export function useHydrated() {
     setReady(true)
   })
   return ready
+}
+
+// A write can finish after the router has replaced the page that started it.
+// Only the current page should redirect, update history or move focus.
+export function usePageActive() {
+  const owner = getOwner()
+  return () => owner !== null && !isDisposed(owner)
 }
 
 export function Back() {

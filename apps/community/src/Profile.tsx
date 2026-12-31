@@ -5,13 +5,14 @@ import {loginUrl, request} from './api'
 import type {Activity, FollowStatus, Profile, Viewer} from './model'
 import {FollowButton} from './FollowButton'
 import {commentUrl, postUrl, profileUrl} from './urls'
-import {ArticlePreview, Avatar, Back, Timestamp, useHydrated} from './shared'
+import {ArticlePreview, Avatar, Back, Timestamp, useHydrated, usePageActive} from './shared'
 import {Metadata} from './Metadata'
 import styles from './Community.module.css'
 
 type Details = Pick<Profile, 'bio' | 'website' | 'useGitHub'>
 
 function ProfileForm(props: {details: Details; onClose: (saved?: Details) => void}) {
+  const pageActive = usePageActive()
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal('')
   let bio!: HTMLTextAreaElement
@@ -29,7 +30,7 @@ function ProfileForm(props: {details: Details; onClose: (saved?: Details) => voi
     setError('')
     try {
       const result = await request<Details>('/api/profile', data)
-      props.onClose(result)
+      if (pageActive()) props.onClose(result)
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
