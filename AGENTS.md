@@ -13,7 +13,7 @@ Slug has three Solid 2 applications built with Vite. A blog must remain publisha
 - `apps/blog/solid/` contains the static renderer and its hydrated Solid Router client. Shared presentation styles and diagram controls live in `apps/blog/src/components/`. Use the base-path helpers and `src/lib/publication.ts` for runtime links. Preserve the initial theme, page metadata, keyboard focus, scroll restoration and ordinary links when route data is missing or stale.
 - Keep the homepage’s Load more control backed by static archive links. Other listings use numbered pages. Keep prefetch bounded across filtering, translation and scrolling. See [the Blog guide](apps/blog/README.md) for the navigation policy and benchmarks.
 - `apps/blog/scripts/build-site.ts` compiles the publication and Pagefind index. `build-solid.ts` builds private Vite client and server bundles. `assemble-pages.ts` stages and verifies the public files before replacing the last good export. Keep the Action, CLI and development server on this path. Treat `.slug-build/` and `dist/` as generated output.
-- `pnpm dev` watches content and serves the verified development export. `pnpm preview` serves the last build. When changing renderer files or dependencies, check the standalone package assembled by `packages/cli/pack.mjs` with `pnpm pack:cli`.
+- `pnpm dev` watches content and serves the verified development export. `pnpm preview` serves the last build. When changing renderer files or dependencies, use `pnpm test:cli` to run `pnpm pack:cli`, install the resulting tarball and test all five commands.
 
 ## Identity and hosted services
 

@@ -109,7 +109,7 @@ For dev, check and build, `--base-url` overrides `SLUG_BASE_URL`, the site confi
 
 ### Package the CLI from source
 
-Run `pnpm install --frozen-lockfile` and `pnpm pack:cli` in the Slug workspace. The generated npm tarball is in `dist/`. To test the actual package, install the tarball in an empty directory and run `node packages/cli/smoke.mjs /absolute/path/to/node_modules/.bin/slug` from the workspace. The test creates a temporary blog and exercises all five commands.
+Run `pnpm install --frozen-lockfile` and `pnpm pack:cli` in the Slug workspace. The generated npm tarball is in `dist/`. Run `pnpm test:cli` to pack, install in a temporary directory and exercise all five commands against a separate temporary blog. To check an existing installation, run `node packages/cli/smoke.mjs /absolute/path/to/node_modules/.bin/slug`.
 
 ## Try the generator
 
@@ -154,9 +154,13 @@ Run these commands at the root of each checkout.
 | `pnpm verify` | Run typechecking, lint and Vitest. |
 | `pnpm test:dom` | Run the Solid component tests in jsdom with reactivity diagnostics. |
 | `pnpm test:workers` | Build Community and Comments, then check their service binding locally without credentials. |
+| `pnpm test:cli` | Pack and smoke test the standalone CLI in a clean npm installation. |
+| `pnpm test:e2e:smoke` | Run the pull request smoke tests in Chromium across all three apps. |
 | `pnpm test:e2e` | Install missing browsers in the shared Playwright cache, then test the blog, comments and community. |
 
 Run builds and browser suites one at a time in each checkout. The Blog build and browser fixtures share a Vite output lock.
+
+The [Browsers workflow](.github/workflows/browsers.yml) runs the Playwright tests tagged `@smoke` on pull requests. Nightly and manual runs cover the full suites in Chromium, Firefox and WebKit. The [packaged CLI workflow](.github/workflows/cli.yml) runs on pull requests that change the renderer, CLI, shared contract or workspace dependencies.
 
 Linked worktrees derive their ports from the checkout path. If a port is busy, set `SLUG_PORT_BASE` to the start of nine free consecutive ports in each shell for that worktree, for example `export SLUG_PORT_BASE=24000`. The main checkout keeps its usual defaults.
 

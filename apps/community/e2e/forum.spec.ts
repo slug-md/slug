@@ -1,11 +1,19 @@
 import {expect, test} from '@playwright/test'
+import {expectHydration} from '../../../scripts/expect-hydration'
 
 const demoPost = 'ac120f3e-43ca-446d-964c-000000000001'
 const demoTitle = 'What’s the smallest tool you’ve built for your blog?'
 
-test('navigates with fresh private data, restores metadata on Back and falls back to HTML on version skew', async ({
-  page,
-}) => {
+test('hydrates the original preview button and renders a draft', {tag: '@smoke'}, async ({page}) => {
+  await page.request.get('/auth/login?community=1', {failOnStatusCode: true})
+  const preview = page.getByRole('button', {name: 'Preview'})
+  await expectHydration(page, '/new', preview)
+  await page.getByRole('textbox', {name: 'Post *', exact: true}).fill('**Draft**')
+  await preview.click()
+  await expect(page.locator('.markdown-body strong')).toHaveText('Draft')
+})
+
+test('restores metadata on Back and falls back to HTML on version skew', {tag: '@smoke'}, async ({page}) => {
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('data-solid-ready', 'true')
   const documents: string[] = []
