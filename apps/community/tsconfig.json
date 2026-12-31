@@ -14,5 +14,5 @@
     "jsxImportSource": "@solidjs/web"
   },
   "exclude": ["dist", "node_modules", ".wrangler", "out"],
-  "include": ["**/*.ts", "**/*.tsx"]
+  "include": ["**/*.ts", "**/*.tsx", "../../scripts/solid-test.ts"]
 }

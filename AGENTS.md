@@ -2,6 +2,11 @@
 
 Slug has three Solid 2 applications built with Vite. A blog must remain publishable and readable without either hosted service. Use semantic HTML, keyboard-accessible controls, Primer tokens and CSS modules. Keep direct links and readable server-rendered content working without JavaScript.
 
+## Solid 2
+
+- Check the installed [Solid 2 cheatsheet](node_modules/solid-js/CHEATSHEET.md) for reactive props, effects and cleanup. Look up reported codes in [Solid diagnostics](node_modules/solid-js/diagnostics.json) and the [capture guide](node_modules/@solidjs/diagnostics/README.md).
+- Put component and browser hook tests in each app’s `test/*.test.tsx`. Run `pnpm test:dom` for jsdom and Solid diagnostics, including disposal. Call `flush()` after synchronous signal writes before asserting on the DOM. Keep layout and hydration tests in Playwright.
+
 ## Blog
 
 - Start with `apps/blog/src/build/compile-publication.ts` for discovery, front matter, Git history, Markdown, profile data and the feed. Parse each admitted Markdown document once and reuse the publication model across routes. Keep Octokit and the full icon catalog in the build. Use fixtures for repeatable GitHub data.
