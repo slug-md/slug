@@ -1,6 +1,5 @@
 import {expect, test} from '@playwright/test'
 
-test.skip(process.env.SLUG_TEST_RENDERER !== 'solid', 'Solid navigation payloads')
 const listing = '/journal/posts/'
 const article = listing + '2023-retro'
 const link = '[data-post-row="2023-retro"] h2 a'

@@ -1,14 +1,11 @@
 import {mkdirSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {createElement} from 'react'
-import {renderToStaticMarkup} from 'react-dom/server'
 import solid from '@solidjs/vite-plugin'
 import {build} from 'vite'
 import type {PublicationModel} from '../src/build/types'
-import {SocialProviderIcon, socialProviderLabel} from '../src/components/SocialProviderIcon'
+import {socialProviderIcon, socialProviderLabel} from '../src/build/social-icons'
 import {PAGE_SIZE} from '../src/lib/pagination'
-import {buildStaticSite, resolveCliBuildConfig} from './build-site'
 
 const root = resolve(import.meta.dirname, '..')
 const input = (name: string) => join(root, 'solid', name)
@@ -44,11 +41,11 @@ export async function renderSolid(model: PublicationModel, output: string) {
   })
   const {renderSite} = await import(pathToFileURL(join(serverDir, 'render.mjs')).href)
 
-  // These SVGs come from the same trusted catalog as the Vinext version.
   const socialIcons: Record<string, string> = {}
   const socialLabels: Record<string, string | null> = {}
   for (const {provider} of model.site.profile.socialAccounts) {
-    socialIcons[provider] = renderToStaticMarkup(createElement(SocialProviderIcon, {provider}))
+    const svg = socialProviderIcon(provider)
+    if (svg) socialIcons[provider] = svg
     socialLabels[provider] = socialProviderLabel(provider)
   }
   const site = {...model.site, profile: {...model.site.profile, socialIcons, socialLabels}}
@@ -62,10 +59,4 @@ export async function renderSolid(model: PublicationModel, output: string) {
     },
   )
   return {pageSize: PAGE_SIZE}
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const config = resolveCliBuildConfig({...process.env, SLUG_OUTPUT_DIR: join(root, 'dist/solid')})
-  const {summary} = await buildStaticSite(config, {renderPages: renderSolid})
-  console.log(summary)
 }

@@ -1,5 +1,5 @@
 import {resolveBuildConfig} from './build-config'
-import {execFileSync} from 'node:child_process'
+import {renderSolid} from './build-solid'
 import fs from 'node:fs'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -12,10 +12,8 @@ import {emitGitHubActionsDiagnostics, emitGitHubActionsWarnings} from './github-
 const APP_ROOT = path.resolve(import.meta.dirname, '..')
 
 export interface BuildStaticSiteOptions extends CompilePublicationOptions {
-  /** Persist a successful public build to `.slug-build/publication.json`. Draft previews always stay private. */
-  persistDefaultModel?: boolean
-  /** Opt-in renderers share the same private build, verification and atomic publication. */
-  renderPages?: (model: PublicationModel, output: string) => Promise<{pageSize: number} | void>
+  /** Exercise failures during staging without mutating the previous artifact. */
+  renderPages?: typeof renderSolid
 }
 
 export interface BuildStaticSiteResult {
@@ -107,77 +105,33 @@ export async function buildStaticSite(
   const search = await buildSearchIndex(compiled.model)
   compiled.model.searchCacheTag = search.cacheTag
 
-  // A dev server may refresh its own draft model while Pages is rendering.
-  // Always render from a private snapshot of this build's admitted documents.
+  // The client and SSR modules are private until the entire export verifies.
   const buildPrivateDir = path.join(APP_ROOT, '.slug-build')
-  const modelDir = path.join(buildPrivateDir, 'models')
-  fs.mkdirSync(modelDir, {recursive: true})
-  const modelPath = path.join(modelDir, `publication-${process.pid}-${crypto.randomUUID()}.json`)
-  fs.writeFileSync(modelPath, JSON.stringify(compiled.model), 'utf-8')
-
-  const lockFile = path.join(buildPrivateDir, 'vite-dist.lock')
-  try {
-    return await withViteDistLock(lockFile, async () => {
-      // Vinext empties its output before rendering. Keep it away from dist/pages
-      // so a failed export or verification cannot remove the last working site.
-      const viteOutputDir = fs.mkdtempSync(path.join(buildPrivateDir, 'export-'))
-      const prevModelEnv = process.env.SLUG_BUILD_MODEL
-      const prevExportEnv = process.env.SLUG_STATIC_EXPORT
-      try {
-        let pageSize: number | undefined
-        if (options.renderPages) {
-          const pagination = await options.renderPages(compiled.model, viteOutputDir)
-          pageSize = pagination?.pageSize
-        } else {
-          // 3. Run Vinext static export (`vite build`) cleanly with dynamic basePath
-          const viteBin = fileURLToPath(new URL('./bin/vite.js', import.meta.resolve('vite/package.json')))
-          execFileSync(process.execPath, [viteBin, 'build', '--outDir', viteOutputDir], {
-            cwd: APP_ROOT,
-            env: {
-              ...process.env,
-              SLUG_BASE_PATH: compiled.model.site.encodedBasePath,
-              SLUG_BUILD_MODEL: modelPath,
-              SLUG_STATIC_EXPORT: '1',
-            },
-            stdio: 'pipe',
-          })
-        }
-
-        // 4. Assemble, verify, and atomically swap the final Pages output directory
-        process.env.SLUG_BUILD_MODEL = modelPath
-        process.env.SLUG_STATIC_EXPORT = '1'
-        const summary = await assemblePagesArtifact({
-          ...destination,
-          pageSize,
-          viteOutputDir,
-          searchFiles: search.files,
-          model: compiled.model,
-          atomXml: compiled.atomXml,
-          sitemapXml: compiled.sitemapXml,
-        })
-
-        if (options.persistDefaultModel && !draftPreview) {
-          fs.renameSync(modelPath, path.join(buildPrivateDir, 'publication.json'))
-        }
-        return {
-          model: compiled.model,
-          atomXml: compiled.atomXml,
-          sitemapXml: compiled.sitemapXml,
-          summary,
-          mermaidLaunchCount: compiled.mermaidLaunchCount,
-          mermaidRenderCount: compiled.mermaidRenderCount,
-        }
-      } finally {
-        if (prevModelEnv === undefined) delete process.env.SLUG_BUILD_MODEL
-        else process.env.SLUG_BUILD_MODEL = prevModelEnv
-        if (prevExportEnv === undefined) delete process.env.SLUG_STATIC_EXPORT
-        else process.env.SLUG_STATIC_EXPORT = prevExportEnv
-        fs.rmSync(viteOutputDir, {recursive: true, force: true})
+  return withViteDistLock(path.join(buildPrivateDir, 'vite-dist.lock'), async () => {
+    const viteOutputDir = fs.mkdtempSync(path.join(buildPrivateDir, 'export-'))
+    try {
+      const {pageSize} = await (options.renderPages ?? renderSolid)(compiled.model, viteOutputDir)
+      const summary = await assemblePagesArtifact({
+        ...destination,
+        pageSize,
+        viteOutputDir,
+        searchFiles: search.files,
+        model: compiled.model,
+        atomXml: compiled.atomXml,
+        sitemapXml: compiled.sitemapXml,
+      })
+      return {
+        model: compiled.model,
+        atomXml: compiled.atomXml,
+        sitemapXml: compiled.sitemapXml,
+        summary,
+        mermaidLaunchCount: compiled.mermaidLaunchCount,
+        mermaidRenderCount: compiled.mermaidRenderCount,
       }
-    })
-  } finally {
-    fs.rmSync(modelPath, {force: true})
-  }
+    } finally {
+      fs.rmSync(viteOutputDir, {recursive: true, force: true})
+    }
+  })
 }
 
 export function resolveCliBuildConfig(
@@ -189,7 +143,7 @@ export function resolveCliBuildConfig(
 
 export async function runCli(stateDir = path.join(APP_ROOT, '.slug-build')): Promise<void> {
   const config = resolveCliBuildConfig()
-  const result = await buildStaticSite(config, {persistDefaultModel: true})
+  const result = await buildStaticSite(config)
 
   // Keep preview metadata outside the public artifact and independent of dev builds.
   const receipt = path.join(stateDir, 'preview-' + crypto.randomUUID() + '.json')

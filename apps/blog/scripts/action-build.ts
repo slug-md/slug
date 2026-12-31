@@ -86,7 +86,7 @@ function isDirectExecution(metaUrl: string): boolean {
 }
 
 if (isDirectExecution(import.meta.url)) {
-  runActionBuild(process.env, {persistDefaultModel: true})
+  runActionBuild(process.env)
     .then(({build}) => {
       console.log(
         JSON.stringify(

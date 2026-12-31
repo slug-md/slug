@@ -1,6 +1,5 @@
 import {expect, test, type Page} from '@playwright/test'
 
-test.skip(process.env.SLUG_TEST_RENDERER !== 'solid', 'Solid navigation payloads')
 test.use({hasTouch: true, viewport: {width: 390, height: 844}})
 
 const listing = '/journal/posts/'

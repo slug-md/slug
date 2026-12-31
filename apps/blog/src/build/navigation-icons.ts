@@ -1,22 +1,14 @@
-import {createElement} from 'react'
-import {renderToStaticMarkup} from 'react-dom/server'
-import * as icons from '@primer/octicons-react'
+import {createRequire} from 'node:module'
 
-// Keep the full catalog on the build/server side. ArrowRightIcon becomes arrow-right.
-const navigationIcons = new Map(
-  Object.entries(icons).map(([key, Icon]) => [
-    key.replace(/Icon$/, '').replace(/(?!^)[A-Z]/g, '-$&').toLowerCase(),
-    Icon,
-  ]),
-)
+// Keep the catalog in Node. Only selected, trusted SVGs enter the publication.
+const icons: Record<string, {toSVG(options: {height: number; fill: string}): string}> =
+  createRequire(import.meta.url)('@primer/octicons')
 
 export function isNavigationIcon(name: string) {
-  return navigationIcons.has(name)
+  return Object.hasOwn(icons, name)
 }
 
-// Only trusted Octicon markup enters the publication model, never user-provided SVG.
 export function renderNavigationIcon(name: string) {
-  const Icon = navigationIcons.get(name)
-  if (!Icon) throw new Error(`Unknown Octicon: ${name}`)
-  return renderToStaticMarkup(createElement(Icon, {size: 16}))
+  if (!isNavigationIcon(name)) throw new Error(`Unknown Octicon: ${name}`)
+  return icons[name].toSVG({height: 16, fill: 'currentColor'})
 }

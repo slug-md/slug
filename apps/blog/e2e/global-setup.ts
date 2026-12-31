@@ -42,7 +42,7 @@ function buildFixtureProfile(): RawGitHubProfilePayload {
       name: 'Octo Blogger',
       pronouns: 'they/them',
       avatarUrl: '/journal/assets/avatar.png',
-      bio: 'Building static Primer blogs with Vinext and GitHub Discussions.',
+      bio: 'Building static Primer blogs with Solid and GitHub Discussions.',
       url: 'https://github.com/octo',
       company: '@slug-org',
       location: 'Shanghai',
@@ -286,7 +286,6 @@ A walk through the meadow${i === 53 ? ' near the limestone cliffs' : ''}.
 }
 
 export default async function globalSetup() {
-  const renderPages = process.env.SLUG_TEST_RENDERER === 'solid' ? (await import('../scripts/build-solid')).renderSolid : undefined
   seedFixtureContent()
   await buildStaticSite(
     {
@@ -300,7 +299,7 @@ export default async function globalSetup() {
       timezone: 'Asia/Shanghai',
       comments: false,
     },
-    {rawProfileFixture: buildFixtureProfile(), renderPages},
+    {rawProfileFixture: buildFixtureProfile()},
   )
 
   // Copy avatar asset so profile image loads locally with 200 OK
@@ -373,12 +372,16 @@ tags: [${i % 2 ? 'Walking' : 'Hiking'}]
 First steps in the mountains.
 
 I picked two short pieces and saved the longest article for later.
-${i === 4 ? `
+${
+  i === 4
+    ? `
 ### Reading queue
 
 > [!NOTE]
 > On Saturday I start with the longest piece left in the queue.
-` : ''}
+`
+    : ''
+}
 `,
     )
   }
@@ -386,7 +389,9 @@ ${i === 4 ? `
   fs.writeFileSync(path.join(mixed, 'docs/index.md'), '# Manual')
   fs.writeFileSync(path.join(mixed, 'docs/guides/index.md'), '# Guides\n\nChoose a topic.')
   fs.writeFileSync(path.join(mixed, 'docs/guides/tools/start.md'), '# Setup\n\n## Install\n\nFirst steps.')
-  fs.writeFileSync(path.join(mixed, 'docs/guides/tools/test.md'), `# Testing
+  fs.writeFileSync(
+    path.join(mixed, 'docs/guides/tools/test.md'),
+    `# Testing
 
 Review the cache first.
 
@@ -397,9 +402,13 @@ Review the cache first.
 ## Maintenance
 
 Archive the cache after each release.
-`)
+`,
+  )
   fs.mkdirSync(path.join(mixed, 'docs/参考 100%'))
-  fs.writeFileSync(path.join(mixed, 'docs/参考 100%/%41.md'), '# 发布之前检查文档目录和永久链接的完整操作指南\n\n查找示例。')
+  fs.writeFileSync(
+    path.join(mixed, 'docs/参考 100%/%41.md'),
+    '# 发布之前检查文档目录和永久链接的完整操作指南\n\n查找示例。',
+  )
   fs.writeFileSync(path.join(mixed, 'docs/参考 100%/A.md'), '# Letter A')
   fs.mkdirSync(path.join(mixed, 'projects'))
   fs.writeFileSync(
@@ -434,17 +443,23 @@ Selected work.`,
       comments: true,
       commentsOrigin: 'https://comments.example.org',
     },
-    {rawProfileFixture: buildFixtureProfile(), renderPages},
+    {rawProfileFixture: buildFixtureProfile()},
   )
   const docsOutput = path.join(mixed, 'docs-site')
-  await buildStaticSite({
-    contentDir: path.join(APP_ROOT, 'fixtures/docs-content'),
-    outputDir: docsOutput,
-    baseUrl: 'https://octo.github.io',
-    lang: 'zh-CN',
-    owner: 'octo', repo: 'octo.github.io', sha: 'HEAD', timezone: 'UTC',
-  }, {rawProfileFixture: buildFixtureProfile(), renderPages})
-  if (renderPages) {
+  await buildStaticSite(
+    {
+      contentDir: path.join(APP_ROOT, 'fixtures/docs-content'),
+      outputDir: docsOutput,
+      baseUrl: 'https://octo.github.io',
+      lang: 'zh-CN',
+      owner: 'octo',
+      repo: 'octo.github.io',
+      sha: 'HEAD',
+      timezone: 'UTC',
+    },
+    {rawProfileFixture: buildFixtureProfile()},
+  )
+  {
     // Mount the separate paginated publication under the root site's server.
     const contentDir = path.join(mixed, 'paginated')
     seedPaginationContent(contentDir)
@@ -459,7 +474,7 @@ Selected work.`,
         timezone: 'UTC',
         comments: false,
       },
-      {rawProfileFixture: {user: {login: 'octo', avatarUrl: ''}, repositories: []}, renderPages},
+      {rawProfileFixture: {user: {login: 'octo', avatarUrl: ''}, repositories: []}},
     )
   }
   const docs = await startPagesLikeServer({rootDir: docsOutput, basePath: '', port: ports.docsTest})

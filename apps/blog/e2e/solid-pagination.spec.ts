@@ -1,7 +1,6 @@
 import {expect, test, type Page} from '@playwright/test'
 import {ports} from '../../../scripts/worktree-ports'
 
-test.skip(process.env.SLUG_TEST_RENDERER !== 'solid', 'Solid archive pagination')
 const root = `http://127.0.0.1:${ports.docsTest}/journal/`
 const next = '[data-pagination] a[rel="next"]'
 const more = 'button[data-load-more]'

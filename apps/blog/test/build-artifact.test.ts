@@ -88,7 +88,7 @@ afterEach(() => {
   }
 })
 
-describe('B1-build, B3, B4, B6 · End-to-end Vinext static export & Pages artifact verification', () => {
+describe('B1-build, B3, B4, B6 · End-to-end Solid static export & Pages artifact verification', () => {
   it('refuses to replace the content directory, its parent, symlink aliases, or populated source folders', async () => {
     const root = makeTempDir('slug-output-guard-')
     const contentDir = path.join(root, 'content')
