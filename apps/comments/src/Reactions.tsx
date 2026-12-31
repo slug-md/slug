@@ -36,10 +36,10 @@ export interface ReactionsProps {
   upvoteCount?: number
   viewerHasUpvoted?: boolean
   canUpvote?: boolean
-  onToggleUpvote?: (nextUpvoted: boolean) => Promise<void>
+  onToggleUpvote?: (nextUpvoted: boolean) => Promise<unknown>
   reactionGroups?: Reaction[]
   canReact: boolean
-  onToggleReaction: (content: ReactionContent, nextReacted: boolean) => Promise<void>
+  onToggleReaction: (content: ReactionContent, nextReacted: boolean) => Promise<unknown>
   position?: 'top' | 'bottom'
 }
 
@@ -51,14 +51,19 @@ type Pending = {groups: Reaction[]} | {count: number; upvoted: boolean}
 // The comments iframe has its own login flow and shows disabled buttons.
 function Action(props: ComponentProps<'button'> & {signInUrl?: string; signInLabel: string}) {
   const rest = omit(props, 'signInUrl', 'signInLabel', 'children')
-  return props.signInUrl ? (
-    <a href={props.signInUrl} class={props.class} aria-label={props.signInLabel}>
-      {props.children}
-    </a>
-  ) : (
-    <button type="button" {...rest}>
-      {props.children}
-    </button>
+  return (
+    <Show
+      when={props.signInUrl}
+      fallback={
+        <button type="button" {...rest}>
+          {props.children}
+        </button>
+      }
+    >
+      <a href={props.signInUrl} class={props.class} aria-label={props.signInLabel}>
+        {props.children}
+      </a>
+    </Show>
   )
 }
 
@@ -203,12 +208,15 @@ export function Reactions(props: ReactionsProps) {
         </Action>
       </Show>
 
-      <div ref={element => (menuContainer = element)} class={styles.menuContainer}>
+      <div
+        ref={element => (menuContainer = element)}
+        class={styles.menuContainer}
+        style={{'--reaction-anchor': anchor}}
+      >
         <Action
           signInUrl={props.signInUrl}
           signInLabel="Sign in to react"
           ref={element => (trigger = element)}
-          style={{'anchor-name': anchor}}
           class={styles.reactionToggle}
           aria-label={messages().addReaction}
           aria-haspopup="menu"
@@ -237,26 +245,27 @@ export function Reactions(props: ReactionsProps) {
         <Show when={open()}>
           <div
             ref={element => (menu = element)}
-            style={{'position-anchor': anchor}}
             role="menu"
             aria-label={messages().pickReaction}
             class={clsx(styles.dropdownMenu, props.position === 'bottom' && styles.dropdownMenuBottom)}
           >
-            {REACTION_ITEMS.map((item, index) => (
-              <button
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={groups().find(g => g.content === item.content)?.viewerHasReacted ? 'true' : 'false'}
-                aria-label={reactionLabel(item.content)}
-                tabindex={-1}
-                disabled={!props.canReact || !!pending()}
-                class={styles.dropdownItem}
-                onClick={event => void selectReaction(item.content, event.detail === 0)}
-                onKeyDown={event => onItemKeyDown(event, index)}
-              >
-                <span aria-hidden="true">{item.emoji}</span>
-              </button>
-            ))}
+            <For each={REACTION_ITEMS}>
+              {(item, index) => (
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={groups().find(g => g.content === item.content)?.viewerHasReacted ? 'true' : 'false'}
+                  aria-label={reactionLabel(item.content)}
+                  tabindex={-1}
+                  disabled={!props.canReact || !!pending()}
+                  class={styles.dropdownItem}
+                  onClick={event => void selectReaction(item.content, event.detail === 0)}
+                  onKeyDown={event => onItemKeyDown(event, index())}
+                >
+                  <span aria-hidden="true">{item.emoji}</span>
+                </button>
+              )}
+            </For>
           </div>
         </Show>
       </div>

@@ -1,4 +1,4 @@
-import {createEffect, createMemo, createSignal, For, onCleanup, Show} from 'solid-js'
+import {createEffect, createMemo, createSignal, For, onSettled, Show} from 'solid-js'
 import {dynamic} from '@solidjs/web'
 import {Button} from './Button'
 import {Composer} from './Composer'
@@ -53,23 +53,25 @@ export function Discussion() {
   })
   return (
     <CommentLanguage value={frame.language}>
-      <Thread frame={frame} params={url.searchParams} loading={loading} />
+      <Thread staticFrame={frame} initialQuery={url.search} loading={loading} />
     </CommentLanguage>
   )
 }
 
 interface ThreadProps {
-  params: URLSearchParams
-  frame?: ReturnType<typeof useEmbed>
+  initialQuery: string
+  staticFrame?: ReturnType<typeof useEmbed>
   loading?: HTMLElement
   loginUrl?: string
 }
 
-export function Thread({frame, params, loading, loginUrl}: ThreadProps) {
-  const {embed, metadata, postMetadata, postError} = frame ?? {}
+export function Thread(props: ThreadProps) {
+  // Each mount owns one thread. Language and article metadata remain live through the frame's accessors.
+  const {embed, metadata, postMetadata, postError} = props.staticFrame ?? {}
+  const params = new URLSearchParams(props.initialQuery)
   const language = useCommentLanguage()
   const messages = () => commentMessages[language()]
-  const inline = !frame
+  const inline = !props.staticFrame
   const Title = dynamic(() => (inline ? 'h2' : 'h1'))
   const ComposerTitle = dynamic(() => (inline ? 'h3' : 'h2'))
   const composerFirst = params.get('inputPosition') === 'top'
@@ -121,10 +123,6 @@ export function Thread({frame, params, loading, loginUrl}: ThreadProps) {
     await load()
   }
 
-  reload()
-    .catch(e => setLoadError((e as Error).message))
-    .finally(() => loading?.remove())
-
   // Returning to an embedded thread can fire focus, visibility and online
   // events together. Explicit reloads after signing in or out must still run.
   let revalidating = false
@@ -143,14 +141,19 @@ export function Thread({frame, params, loading, loginUrl}: ThreadProps) {
   function onFocus() {
     if (embed && !view()?.login) revalidate()
   }
-  window.addEventListener('focus', onFocus)
-  document.addEventListener('visibilitychange', revalidate)
-  window.addEventListener('online', revalidate)
-  onCleanup(() => {
-    revision++
-    window.removeEventListener('focus', onFocus)
-    document.removeEventListener('visibilitychange', revalidate)
-    window.removeEventListener('online', revalidate)
+  onSettled(() => {
+    reload()
+      .catch(e => setLoadError((e as Error).message))
+      .finally(() => props.loading?.remove())
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', revalidate)
+    window.addEventListener('online', revalidate)
+    return () => {
+      revision++
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', revalidate)
+      window.removeEventListener('online', revalidate)
+    }
   })
 
   createEffect(
@@ -179,11 +182,11 @@ export function Thread({frame, params, loading, loginUrl}: ThreadProps) {
     },
   )
 
-  async function runAction(fn: () => Promise<void>) {
+  async function runAction<T>(fn: () => Promise<T>) {
     setBusy(true)
     setActionError('')
     try {
-      await fn()
+      return await fn()
     } catch (e) {
       setActionError((e as Error).message)
     } finally {
@@ -191,22 +194,37 @@ export function Thread({frame, params, loading, loginUrl}: ThreadProps) {
     }
   }
 
-  async function mutate(data: Payload) {
-    let returned: SubjectUpdate | undefined
-    await runAction(async () => {
+  function mutate(data: Payload) {
+    async function updateSubject() {
       const {subject} = await request<{subject?: SubjectUpdate}>(query, data)
       if (!subject || !thread()) {
         await reload()
         return
       }
-      returned = subject
       if (thread()?.id === subject.id) {
         setView(current => (current?.thread ? {...current, thread: {...current.thread, ...subject}} : current))
       } else {
         setComments(current => ({...current, nodes: current.nodes.map(c => updateCommentSubject(c, subject))}))
       }
-    })
-    return returned
+      return subject
+    }
+    return runAction(updateSubject)
+  }
+
+  async function logout() {
+    await request(query, {}, '/auth/logout')
+    await reload()
+  }
+
+  async function signIn() {
+    const exchanged = await signInInTab(localizedQuery(query, language()), messages().allowTabs)
+    const result = await load(true)
+    if (exchanged && !result.login) throw new Error(messages().blocked)
+  }
+
+  async function useSession() {
+    if (document.requestStorageAccess) await document.requestStorageAccess()
+    await reload()
   }
 
   function handleReplyAdded(parentId: string, reply: Entry) {
@@ -263,31 +281,12 @@ export function Thread({frame, params, loading, loginUrl}: ThreadProps) {
           locked={Boolean(thread()?.locked)}
           embed={embed}
           threadUrl={threadUrl()}
-          loginUrl={loginUrl}
+          loginUrl={props.loginUrl}
           authBusy={busy()}
           authError={actionError()}
-          onLogout={
-            inline
-              ? undefined
-              : () =>
-                  void runAction(async () => {
-                    await request(query, {}, '/auth/logout')
-                    await reload()
-                  })
-          }
-          onSignIn={() =>
-            void runAction(async () => {
-              const exchanged = await signInInTab(localizedQuery(query, language()), messages().allowTabs)
-              const result = await load(true)
-              if (exchanged && !result.login) throw new Error(messages().blocked)
-            })
-          }
-          onUseSession={() =>
-            void runAction(async () => {
-              if (document.requestStorageAccess) await document.requestStorageAccess()
-              await reload()
-            })
-          }
+          onLogout={inline ? undefined : () => void runAction(logout)}
+          onSignIn={() => void runAction(signIn)}
+          onUseSession={() => void runAction(useSession)}
           onError={postError}
           onPosted={handleTopLevelPosted}
         />
@@ -325,14 +324,10 @@ export function Thread({frame, params, loading, loginUrl}: ThreadProps) {
             upvoteCount={thread()?.upvoteCount ?? 0}
             viewerHasUpvoted={thread()?.viewerHasUpvoted ?? false}
             canUpvote={canWrite() && (thread()?.viewerCanUpvote ?? true)}
-            onToggleUpvote={async add => {
-              await mutate({action: 'upvote', add, ...threadTarget()})
-            }}
+            onToggleUpvote={add => mutate({action: 'upvote', add, ...threadTarget()})}
             reactionGroups={thread()?.reactionGroups}
             canReact={canWrite()}
-            onToggleReaction={async (content, add) => {
-              await mutate({action: 'reaction', content, add, ...threadTarget()})
-            }}
+            onToggleReaction={(content, add) => mutate({action: 'reaction', content, add, ...threadTarget()})}
             position="bottom"
           />
         </div>

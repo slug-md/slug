@@ -9,13 +9,8 @@ interface ButtonStyleProps {
   leadingVisual?: Component
 }
 
-function buttonClass(props: ButtonStyleProps) {
-  return [
-    styles.button,
-    styles[props.variant ?? 'default'],
-    props.size === 'small' && styles.small,
-    props.block && styles.block,
-  ]
+function buttonClass({variant = 'default', size, block}: ButtonStyleProps) {
+  return [styles.button, styles[variant], size === 'small' && styles.small, block && styles.block]
 }
 
 export function Button(props: ButtonStyleProps & ComponentProps<'button'>) {

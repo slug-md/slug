@@ -34,7 +34,7 @@ function resolveAuthor(entry: Entry) {
 type Author = ReturnType<typeof resolveAuthor>
 
 function Avatar(props: {author: Author; reply?: boolean}) {
-  const size = props.reply ? 30 : 32
+  const size = () => (props.reply ? 30 : 32)
   return (
     <a
       class={props.reply ? styles.replyAvatar : styles.avatarLink}
@@ -44,7 +44,7 @@ function Avatar(props: {author: Author; reply?: boolean}) {
       tabindex={-1}
       aria-hidden="true"
     >
-      <img class={styles.avatar} src={props.author.avatarUrl} alt="" width={size} height={size} />
+      <img class={styles.avatar} src={props.author.avatarUrl} alt="" width={size()} height={size()} />
     </a>
   )
 }
@@ -71,7 +71,13 @@ function EntryMeta(props: {author: Author; entry: Entry}) {
           </span>
         }
       >
-        <a class={styles.timeLink} href={props.entry.url} target="_blank" rel="noreferrer">
+        <a
+          class={styles.timeLink}
+          href={props.entry.url}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={new Date(props.entry.createdAt).toLocaleString(language())}
+        >
           <relative-time lang={language()} datetime={props.entry.createdAt} />
         </a>
       </Show>
@@ -120,9 +126,9 @@ function Reply(props: Pick<CommentCardProps, 'inline' | 'canWrite' | 'viewerLogi
             <Reactions
               reactionGroups={props.entry.reactionGroups}
               canReact={props.canWrite}
-              onToggleReaction={async (content, add) => {
-                await props.onMutate({action: 'reaction', target: props.entry.id, content, add})
-              }}
+              onToggleReaction={(content, add) =>
+                props.onMutate({action: 'reaction', target: props.entry.id, content, add})
+              }
             />
           </footer>
         </Show>
@@ -243,14 +249,12 @@ export function CommentCard(props: CommentCardProps) {
               upvoteCount={props.comment.upvoteCount ?? 0}
               viewerHasUpvoted={props.comment.viewerHasUpvoted ?? false}
               canUpvote={props.canWrite && (props.comment.viewerCanUpvote ?? true)}
-              onToggleUpvote={async add => {
-                await props.onMutate({action: 'upvote', target: props.comment.id, add})
-              }}
+              onToggleUpvote={add => props.onMutate({action: 'upvote', target: props.comment.id, add})}
               reactionGroups={props.comment.reactionGroups}
               canReact={props.canWrite}
-              onToggleReaction={async (content, add) => {
-                await props.onMutate({action: 'reaction', target: props.comment.id, content, add})
-              }}
+              onToggleReaction={(content, add) =>
+                props.onMutate({action: 'reaction', target: props.comment.id, content, add})
+              }
             />
             <Show when={replyCount() > 0}>
               <span class={styles.replyCount}>{messages().replies(replyCount())}</span>
