@@ -501,7 +501,11 @@ importers:
         specifier: 4.176.1
         version: 4.176.1(@types/node@26.6.12)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.1(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)))
 
-  packages/contract: {}
+  packages/contract:
+    devDependencies:
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
 
 packages:
 
