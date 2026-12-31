@@ -8,7 +8,7 @@ export function PageError({error}: {error: string}) {
     <>
       <Metadata title={error} noindex />
       <Header />
-      <main className={styles.page}>
+      <main class={styles.page}>
         <Back />
         <p role="alert">{error}</p>
       </main>

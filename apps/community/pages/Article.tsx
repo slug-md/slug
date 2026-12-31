@@ -1,35 +1,28 @@
-import type {GetServerSidePropsContext} from 'next'
-import {ArrowLeftIcon, ArrowUpRightIcon, CommentIcon, ListUnorderedIcon} from '@primer/octicons-react'
+import {ArrowLeftIcon, ArrowUpRightIcon, CommentIcon, ListUnorderedIcon} from '../src/controls/Icons'
 import type {CommunityBody} from '@slug/contract'
-import type {Session} from '../../../src/api'
-import {ArticleThread} from '../../../src/ArticleThread'
-import {BylineFollow} from '../../../src/FollowButton'
-import {BookmarkButton} from '../../../src/BookmarkButton'
-import {Header} from '../../../src/Header'
-import {Metadata} from '../../../src/Metadata'
-import {PageError} from '../../../src/PageError'
-import {feedUrl} from '../../../src/urls'
-import {Author, RenderTime, Topic} from '../../../src/shared'
-import type {Reading} from '../../../worker/reader'
-import {reading} from '../../../worker/render'
-import styles from '../../../src/Reader.module.css'
-import community from '../../../src/Community.module.css'
+import type {Session} from '../src/api'
+import {ArticleThread} from '../src/ArticleThread'
+import {BylineFollow} from '../src/FollowButton'
+import {BookmarkButton} from '../src/BookmarkButton'
+import {Header} from '../src/Header'
+import {Metadata} from '../src/Metadata'
+import {feedUrl} from '../src/urls'
+import {Author, RenderTime, Topic} from '../src/shared'
+import type {Reading} from '../worker/reader'
+import styles from '../src/Reader.module.css'
+import community from '../src/Community.module.css'
 
-export async function getServerSideProps(context: GetServerSidePropsContext) {
-  return reading(context)
-}
-
-type Props = {session: Session; data: Reading; following: boolean | null; now: number; path: string} | {error: string}
+type Props = {session: Session; data: Reading; following: boolean | null; now: number; path: string}
 
 function Contents({toc}: {toc: CommunityBody['toc']}) {
   return (
-    <nav aria-label="Table of contents" className={styles.contents}>
+    <nav aria-label="Table of contents" class={styles.contents}>
       <span>
         <ListUnorderedIcon /> On this page
       </span>
       <ol>
-        {toc.map(({id, text, depth}, index) => (
-          <li key={index} data-depth={depth}>
+        {toc.map(({id, text, depth}) => (
+          <li data-depth={depth}>
             <a href={'#article-' + encodeURIComponent(id)}>{text}</a>
           </li>
         ))}
@@ -39,7 +32,6 @@ function Contents({toc}: {toc: CommunityBody['toc']}) {
 }
 
 export default function Article(props: Props) {
-  if ('error' in props) return <PageError error={props.error} />
   const {
     data: {article, body, inline},
     path,
@@ -59,9 +51,9 @@ export default function Article(props: Props) {
         article={{published: createdAt, modified: body.modifiedAt, author}}
       />
       <Header session={session} reader={path} />
-      <main className={styles.reader}>
-        <div className={styles.links}>
-          <a className={community.back} href={feedUrl({kind: 'article'})}>
+      <main class={styles.reader}>
+        <div class={styles.links}>
+          <a class={community.back} href={feedUrl({kind: 'article'})}>
             <ArrowLeftIcon /> Articles
           </a>
           {threadUrl && (
@@ -71,31 +63,27 @@ export default function Article(props: Props) {
           )}
           {session.viewer && <BookmarkButton entry={article} />}
         </div>
-        <div className={styles.layout}>
+        <div class={styles.layout}>
           <article>
-            <header className={styles.byline}>
+            <header class={styles.byline}>
               <Author author={author} createdAt={createdAt} />
               <BylineFollow author={author} following={following} viewer={session.viewer} />
               <span>{body.readingTime} min read</span>
             </header>
             {body.toc.length > 0 && (
-              <details className={styles.mobile}>
+              <details class={styles.mobile}>
                 <summary>On this page</summary>
                 <Contents toc={body.toc} />
               </details>
             )}
             {/* Only the server-sanitized, immutable copy from the private bucket reaches this sink. */}
             {!/<h1[ >]/.test(body.html) && <h1>{title}</h1>}
-            <div
-              className={'markdown-body ' + styles.prose}
-              lang={body.lang}
-              dangerouslySetInnerHTML={{__html: body.html}}
-            />
-            <footer className={styles.footer}>
+            <div class={'markdown-body ' + styles.prose} lang={body.lang} innerHTML={body.html} />
+            <footer class={styles.footer}>
               {body.tags.length > 0 && (
-                <div aria-label="Tags" className={styles.tags} role="list">
-                  {body.tags.map((tag, index) => (
-                    <span key={index} role="listitem">
+                <div aria-label="Tags" class={styles.tags} role="list">
+                  {body.tags.map(tag => (
+                    <span role="listitem">
                       {topics.has(tag.toLowerCase()) ? <Topic name={tag.toLowerCase()} /> : '#' + tag}
                     </span>
                   ))}
@@ -105,10 +93,10 @@ export default function Article(props: Props) {
                 Originally published on {new URL(canonicalUrl).hostname} <ArrowUpRightIcon />
               </a>
               {!!translations?.length && (
-                <nav aria-label="Other languages" className={styles.languages}>
+                <nav aria-label="Other languages" class={styles.languages}>
                   Also available in
-                  {translations.map(({lang, label, canonicalUrl}, index) => (
-                    <a key={index} href={canonicalUrl} lang={lang} hrefLang={lang} rel="ugc noreferrer">
+                  {translations.map(({lang, label, canonicalUrl}) => (
+                    <a href={canonicalUrl} lang={lang} hreflang={lang} rel="ugc noreferrer">
                       {label}
                     </a>
                   ))}
@@ -117,12 +105,12 @@ export default function Article(props: Props) {
             </footer>
           </article>
           {body.toc.length > 0 && (
-            <aside className={styles.rail}>
+            <aside class={styles.rail}>
               <Contents toc={body.toc} />
             </aside>
           )}
           {threadUrl && (
-            <section id="comments" aria-label="Article discussion" className={styles.comments}>
+            <section id="comments" aria-label="Article discussion" class={styles.comments}>
               {inline ? (
                 <ArticleThread threadUrl={threadUrl} returnPath={path} />
               ) : (

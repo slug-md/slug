@@ -1,17 +1,15 @@
-import {useEffect, useRef, useState} from 'react'
+import {createSignal, onSettled} from 'solid-js'
 import {loginUrl} from './api'
 
-// Keep Solid and its optional renderers out of the server bundle.
+// Keep the optional comment renderers out of the Worker and initial browser bundle.
 const loadThread = import.meta.env.SSR ? undefined : () => import('comments/inline')
 
-// Only hydrate the discussion for articles served by the bound Comments service.
+// Only mount a discussion for articles served by the bound Comments service.
 // The original thread stays reachable without JS or if the module fails to load.
 export function ArticleThread({threadUrl, returnPath}: {threadUrl: string; returnPath: string}) {
-  const host = useRef<HTMLDivElement>(null)
-  const [mounted, setMounted] = useState<string>()
-
-  useEffect(() => {
-    const element = host.current!
+  let host!: HTMLDivElement
+  const [mounted, setMounted] = createSignal(false)
+  onSettled(() => {
     let active = true
     let dispose: (() => void) | undefined
     loadThread?.()
@@ -23,12 +21,12 @@ export function ArticleThread({threadUrl, returnPath}: {threadUrl: string; retur
           const value = source.get(name)
           if (value) params.set(name, value)
         }
-        dispose = mountDiscussion(element, {
+        dispose = mountDiscussion(host, {
           query: params.toString(),
           loginUrl: loginUrl({reader: returnPath}),
           language: 'en',
         })
-        setMounted(threadUrl)
+        setMounted(true)
       })
       .catch(() => {
         // The server-rendered link remains available.
@@ -37,16 +35,16 @@ export function ArticleThread({threadUrl, returnPath}: {threadUrl: string; retur
       active = false
       dispose?.()
     }
-  }, [threadUrl, returnPath])
+  })
 
   return (
     <>
-      {mounted !== threadUrl && (
+      {!mounted() && (
         <a href={threadUrl} rel="ugc noreferrer">
           Open the comment thread
         </a>
       )}
-      <div ref={host} />
+      <div ref={el => (host = el)} />
     </>
   )
 }

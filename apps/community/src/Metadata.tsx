@@ -1,4 +1,5 @@
-import Head from 'next/head'
+import {createMemo} from 'solid-js'
+import {useHead, type HeadTag} from '@solidjs/web'
 import type {Thread, Viewer} from './model'
 import {profileUrl, commentUrl, postUrl} from './urls'
 
@@ -11,48 +12,55 @@ interface Props {
   article?: {published: number; modified: string; author: Viewer}
 }
 
-export function Metadata({title, description, canonical, noindex, thread, article}: Props) {
-  const name = title + ' · Slug Community'
-  return (
-    <>
-      <Head>
-        <title>{name}</title>
-        <link rel="alternate" type="application/atom+xml" title="Slug Community" href="/feed.xml" />
-        {noindex && <meta name="robots" content="noindex" />}
-        {canonical && <link rel="canonical" href={canonical} />}
-        {description && <meta name="description" content={description} />}
-        {description && <meta property="og:description" content={description} />}
-        {canonical && <meta property="og:url" content={canonical} />}
-        <meta property="og:title" content={name} />
-        <meta property="og:type" content={thread || article ? 'article' : 'website'} />
-      </Head>
-      {article && (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
-              '@context': 'https://schema.org',
-              '@type': 'BlogPosting',
-              headline: title,
-              url: canonical,
-              mainEntityOfPage: canonical,
-              description,
-              datePublished: new Date(article.published).toISOString(),
-              dateModified: article.modified,
-              author: {
-                '@type': 'Person',
-                name: article.author.login,
-                url: 'https://github.com/' + encodeURIComponent(article.author.login),
-              },
-            }).replaceAll('<', '\\u003c'),
-          }}
-        />
-      )}
-      {thread && (
-        <script type="application/ld+json" dangerouslySetInnerHTML={{__html: structuredData(thread, canonical)}} />
-      )}
-    </>
-  )
+export function Metadata(props: Props) {
+  // useHead evaluates its getter at flush time. Read JSX props under a
+  // component-owned memo so their dependencies cannot shift hydration IDs.
+  const head = createMemo(() => {
+    const {title, description, canonical, noindex, thread, article} = props
+    const name = title + ' · Slug Community'
+    const tags: HeadTag[] = [
+      {tag: 'title', props: {children: name}},
+      {tag: 'meta', props: {property: 'og:title', content: name}},
+      {tag: 'meta', props: {property: 'og:type', content: thread || article ? 'article' : 'website'}},
+    ]
+    if (noindex) tags.push({tag: 'meta', props: {name: 'robots', content: 'noindex'}})
+    if (canonical)
+      tags.push(
+        {tag: 'link', props: {rel: 'canonical', href: canonical}},
+        {tag: 'meta', props: {property: 'og:url', content: canonical}},
+      )
+    if (description)
+      tags.push(
+        {tag: 'meta', props: {name: 'description', content: description}},
+        {tag: 'meta', props: {property: 'og:description', content: description}},
+      )
+    const data = thread
+      ? structuredData(thread, canonical)
+      : article && {
+          '@context': 'https://schema.org',
+          '@type': 'BlogPosting',
+          headline: title,
+          url: canonical,
+          mainEntityOfPage: canonical,
+          description,
+          datePublished: new Date(article.published).toISOString(),
+          dateModified: article.modified,
+          author: {
+            '@type': 'Person',
+            name: article.author.login,
+            url: 'https://github.com/' + encodeURIComponent(article.author.login),
+          },
+        }
+    if (data)
+      tags.push({
+        tag: 'script',
+        key: 'structured-data',
+        props: {type: 'application/ld+json', children: JSON.stringify(data).replaceAll('<', '\\u003c')},
+      })
+    return tags
+  })
+  useHead(head)
+  return null
 }
 
 function structuredData({post, comments}: Thread, url?: string) {
@@ -66,7 +74,7 @@ function structuredData({post, comments}: Thread, url?: string) {
       text: item.body,
     }
   }
-  const data = {
+  return {
     '@context': 'https://schema.org',
     '@type': 'DiscussionForumPosting',
     url,
@@ -80,6 +88,4 @@ function structuredData({post, comments}: Thread, url?: string) {
       ...content(reply),
     })),
   }
-  // Never let a user-supplied closing tag terminate the JSON script.
-  return JSON.stringify(data).replaceAll('<', '\\u003c')
 }

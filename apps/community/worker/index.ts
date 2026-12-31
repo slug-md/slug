@@ -1,11 +1,10 @@
 import type {D1Database, MessageBatch, Queue, R2Bucket} from '@cloudflare/workers-types'
 import {HttpError, type GitHubProfile, type Viewer} from '../src/model'
-import vinext from 'vinext/server/pages-router-entry'
 import {forum} from './forum'
 import {followingList, setFollowing} from './follows'
 import {setTopicFollowing, topicInfo, topics} from './topics'
 import {articleImage} from './article-image'
-import {rendering} from './render'
+import {renderPage} from './server'
 import {bookmarkDetails, changeBookmarks, getLibrary} from './bookmarks'
 import {githubAvatarUrl, saveProfile, syncGithubProfile} from './profiles'
 import {syndication} from './syndication'
@@ -194,13 +193,12 @@ export async function handle(request: Request, env: Env, demoCookie?: string): P
       return json(write ? result : {...result, ...session})
     }
 
-    // Vinext extracts the nonce from the request policy for hydration scripts.
     const nonce = btoa(crypto.randomUUID())
     const policy = `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`
-    const page = new Request(url, {headers: {'Content-Security-Policy': policy}})
-    const html = await rendering.run(
+    const html = await renderPage(
       {db: env.DB, articles: env.ARTICLES, commentsOrigin: env.COMMENTS_ORIGIN, url, session, github},
-      () => vinext.fetch(page, {ASSETS: env.ASSETS}),
+      nonce,
+      request,
     )
     const response = new Response(head ? null : html.body, html)
     response.headers.set('Cache-Control', 'private, no-store')

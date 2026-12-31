@@ -5,7 +5,7 @@ import {manageBlogs, refreshDue} from '../worker/blogs'
 import {migrate} from './database'
 import {deploymentIssuer} from './deployment-issuer'
 
-vi.mock('vinext/server/pages-router-entry', () => ({default: {fetch: vi.fn()}}))
+vi.mock('../worker/server', () => ({renderPage: vi.fn()}))
 
 const origin = 'https://community.example'
 const endpoint = origin + '/api/deployments'

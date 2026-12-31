@@ -2,7 +2,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import worker, {type Env} from '../worker'
 import {forum} from '../worker/forum'
 
-vi.mock('vinext/server/pages-router-entry', () => ({default: {fetch: async () => new Response('Community')}}))
+vi.mock('../worker/server', () => ({renderPage: async () => new Response('Community')}))
 vi.mock('../worker/forum', () => ({forum: vi.fn()}))
 
 const origin = 'https://community.example'
@@ -161,7 +161,7 @@ it('preserves the iframe policy for hosted threads and keeps the identity endpoi
 })
 
 it('keeps Community asset requests separate from Comments and skips account lookups for both', async () => {
-  const script = await request('/community-assets/_next/static/chunks/app.js', {headers: {cookie}})
+  const script = await request('/community-assets/client-AbCd1234.js', {headers: {cookie}})
   expect(await script.text()).toBe('Asset')
   expect(comments).not.toHaveBeenCalled()
   const path = '/assets/index-HdSJ3t1h.js'

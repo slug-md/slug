@@ -11,7 +11,7 @@ import sustained from '../staging/sustained'
 import type {Env} from '../worker'
 import {migrate} from './database'
 
-vi.mock('vinext/server/pages-router-entry', () => ({default: {}}))
+vi.mock('../worker/server', () => ({renderPage: vi.fn()}))
 
 const origin = 'https://staging.example'
 it.each(['direct', 'oldest'] as const)(

@@ -8,7 +8,7 @@ import mixed from '../staging/mixed'
 import type {Env} from '../worker'
 import {migrate} from './database'
 
-vi.mock('vinext/server/pages-router-entry', () => ({default: {}}))
+vi.mock('../worker/server', () => ({renderPage: vi.fn()}))
 
 it.each([
   [1, 'primary', 403, 429],

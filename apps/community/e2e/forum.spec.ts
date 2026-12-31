@@ -3,13 +3,49 @@ import {expect, test} from '@playwright/test'
 const demoPost = 'ac120f3e-43ca-446d-964c-000000000001'
 const demoTitle = 'What’s the smallest tool you’ve built for your blog?'
 
+test('navigates with fresh private data, restores metadata on Back and falls back to HTML on version skew', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-solid-ready', 'true')
+  const documents: string[] = []
+  page.on('request', request => {
+    if (request.resourceType() === 'document') documents.push(request.url())
+  })
+  const link = page.getByRole('link', {name: demoTitle})
+  await link.click()
+  await expect(page.getByRole('heading', {name: demoTitle})).toBeVisible()
+  await expect(page.locator('main')).toBeFocused()
+  await expect(page.locator('head link[rel=canonical]')).toHaveAttribute('href', page.url())
+  await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(1)
+  await page.goBack()
+  await expect(page.getByRole('heading', {name: 'Latest posts'})).toBeVisible()
+  await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(0)
+  expect(documents).toEqual([])
+  await page.route('**/articles', route => {
+    if (route.request().resourceType() === 'document') return route.continue()
+    return route.fulfill({json: {version: 'other', page: {}}})
+  })
+  const fallback = page.waitForRequest(
+    r => r.resourceType() === 'document' && new URL(r.url()).pathname === '/articles',
+  )
+  await page.getByRole('link', {name: 'Articles', exact: true}).click()
+  await fallback
+  await expect(page).toHaveURL(/\/articles$/)
+  await expect(page.getByRole('link', {name: 'A post on my blog', exact: true})).toBeVisible()
+  await expect(link).toHaveCount(0)
+  expect(documents).toEqual([page.url()])
+})
+
 test('browses signed out and combines filters with a shareable search', async ({page}) => {
   await page.goto('/')
   await page.getByRole('link', {name: 'Articles', exact: true}).click()
   await expect(page.getByRole('link', {name: 'A post on my blog', exact: true})).toBeVisible()
   await expect(page.getByRole('link', {name: demoTitle})).toHaveCount(0)
   await page.getByRole('link', {name: 'Discussions', exact: true}).click()
+  await expect(page).toHaveURL(url => url.searchParams.get('kind') === 'discussion')
   await page.getByRole('navigation', {name: 'Popular topics'}).getByRole('link', {name: /tools/}).click()
+  await expect(page.getByRole('heading', {name: '#tools'})).toBeVisible()
   const search = page.getByRole('searchbox')
   await search.fill('smallest')
   await search.press('Enter')
@@ -34,7 +70,7 @@ test('publishes Markdown, comments, upvotes and reactions, then locks, signs out
   const errors: string[] = []
   page.on('pageerror', e => errors.push(e.message))
   page.on('console', message => {
-    if (message.type() === 'error' && /hydrat|react error/i.test(message.text())) errors.push(message.text())
+    if (message.type() === 'error' && /hydrat|solid error/i.test(message.text())) errors.push(message.text())
   })
   const title = 'My first draft ' + crypto.randomUUID()
   await page.goto('/')

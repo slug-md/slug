@@ -1,21 +1,13 @@
-import type {GetServerSidePropsContext} from 'next'
 import type {Session} from '../src/api'
 import {Timeline, type TimelineProps} from '../src/Feed'
 import {FollowingSignIn} from '../src/Following'
 import {Header} from '../src/Header'
 import {Metadata} from '../src/Metadata'
-import {PageError} from '../src/PageError'
 import {RenderTime} from '../src/shared'
-import {timeline} from '../worker/render'
 
-export async function getServerSideProps(context: GetServerSidePropsContext) {
-  return timeline(context)
-}
-
-type Props = (TimelineProps & {now: number; canonical: string}) | {session: Session; signIn: true} | {error: string}
+type Props = (TimelineProps & {now: number; canonical: string}) | {session: Session; signIn: true}
 
 export default function Home(props: Props) {
-  if ('error' in props) return <PageError error={props.error} />
   if ('signIn' in props) return <FollowingSignIn session={props.session} />
   const {session, data, authors, filters, now, canonical, archive} = props
   const posts =

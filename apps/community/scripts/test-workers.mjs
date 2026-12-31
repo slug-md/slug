@@ -24,6 +24,39 @@ async function check(path, status = 200, headers = {}) {
 }
 
 async function smokeTest() {
+  // This anonymous route does not require a populated forum database. Check
+  // the actual Worker render, CSP and hashed client files as one publication.
+  const page = await check('/new?topic=maps')
+  const source = await page.text()
+  assert.match(source, /<title[^>]*>New post · Slug Community<\/title>/)
+  assert.match(source, /<main[ >]/)
+  assert.match(page.headers.get('cache-control'), /private, no-store/)
+  const nonce = page.headers.get('content-security-policy')?.match(/'nonce-([^']+)'/)?.[1]
+  assert(nonce && source.includes('<script nonce="' + nonce + '"'))
+  const client = Array.from(
+    source.matchAll(/(?:href|src)="(\/community-assets\/[^"]+\.(?:js|css))"/g),
+    match => match[1],
+  )
+  for (const ext of ['.js', '.css'])
+    assert(
+      client.some(path => path.endsWith(ext)),
+      'Missing ' + ext + ' in Community',
+    )
+  for (const path of new Set(client)) {
+    const response = await check(path)
+    assert.match(response.headers.get('content-type'), path.endsWith('.js') ? /javascript/ : /text\/css/)
+    await response.body.cancel()
+  }
+  const navigation = await check('/new?topic=maps', 200, {Accept: 'application/vnd.slug.community+json'})
+  assert.match(navigation.headers.get('cache-control'), /private, no-store/)
+  assert.match(navigation.headers.get('vary'), /Accept/i)
+  const boot = await navigation.json()
+  assert(client.includes(boot.version))
+  assert.equal(boot.page.view, 'new')
+  assert.equal(boot.page.props.topic, 'maps')
+  assert.equal(boot.page.props.session.viewer, null)
+  await check('/missing', 404)
+
   const thread = await check('/thread/')
   assert.match(thread.headers.get('content-security-policy'), /frame-ancestors 'none'/)
   const html = await thread.text()

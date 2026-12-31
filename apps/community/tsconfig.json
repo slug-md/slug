@@ -9,9 +9,10 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "isolatedModules": true,
-    "jsx": "react-jsx",
-    "types": ["vinext/types", "vite/client", "node"]
+    "jsx": "preserve",
+    "types": ["@solidjs/vite-plugin/virtual-modules", "vite/client", "node"],
+    "jsxImportSource": "@solidjs/web"
   },
-  "exclude": ["dist", "node_modules", ".wrangler"],
+  "exclude": ["dist", "node_modules", ".wrangler", "out"],
   "include": ["**/*.ts", "**/*.tsx"]
 }

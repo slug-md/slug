@@ -1,5 +1,4 @@
 import {createHash} from 'node:crypto'
-import type {GetServerSidePropsContext} from 'next'
 import {
   communityArticlePath,
   communityManifestPartPath,
@@ -24,7 +23,7 @@ import {feed} from '../worker/forum'
 import {profile} from '../worker/profiles'
 import {collectArticles} from '../worker/publication'
 import {readArticle} from '../worker/reader'
-import {reading, rendering} from '../worker/render'
+import {loadPage} from '../worker/render'
 import {migrate} from './database'
 import {deploymentIssuer} from './deployment-issuer'
 
@@ -212,12 +211,8 @@ it('shares follows across the article reader and feed, including after a blog re
   const reader = {id: 13, login: 'reader'}
   const [{id, title}] = await articles()
   const url = new URL(articleUrl(id, title), origin)
-  const params: GetServerSidePropsContext['params'] = {id}
   const load = (account: typeof reader | null) =>
-    rendering.run(
-      {db: env.DB, articles: env.ARTICLES, url, session: {viewer: account, moderator: false, demo: false}},
-      () => reading({params, res: {statusCode: 200}} as GetServerSidePropsContext),
-    )
+    loadPage({db: env.DB, articles: env.ARTICLES, url, session: {viewer: account, moderator: false, demo: false}})
   const following = async () => (await feed(env.DB, new URLSearchParams({scope: 'following'}), reader)).items
   expect(await load(reader)).toMatchObject({props: {following: false}})
   await setFollowing(env.DB, reader, {authorId: viewer.id, following: true})

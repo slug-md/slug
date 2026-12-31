@@ -1,11 +1,10 @@
 import type {D1Database} from '@cloudflare/workers-types'
-import type {GetServerSidePropsContext} from 'next'
 import {afterAll, beforeAll, beforeEach, expect, it} from 'vitest'
 import {getPlatformProxy} from 'wrangler'
 import {setFollowing} from '../worker/follows'
 import {feed} from '../worker/forum'
 import {profile, syncGithubProfile} from '../worker/profiles'
-import {rendering, timeline as renderTimeline} from '../worker/render'
+import {loadPage} from '../worker/render'
 import {setTopicFollowing, topicInfo, topics} from '../worker/topics'
 import {migrate} from './database'
 
@@ -66,15 +65,15 @@ const empty = {items: [], total: 0, next: null}
 it('suggests popular topics only on an empty unfiltered Following page', async () => {
   await db.batch([discussion('web', 10), ...article(['tools', 'web'], 20)])
   const load = (query = '', viewer: typeof reader | null = reader) =>
-    rendering.run(
-      {
-        db,
-        url: new URL('https://community.example/following' + query),
-        session: {viewer, moderator: false, demo: false},
-      },
-      () => renderTimeline({res: {statusCode: 200}} as GetServerSidePropsContext, true),
-    )
-  expect(await load('', null)).toEqual({props: {session: {viewer: null, moderator: false, demo: false}, signIn: true}})
+    loadPage({
+      db,
+      url: new URL('https://community.example/following' + query),
+      session: {viewer, moderator: false, demo: false},
+    })
+  expect(await load('', null)).toEqual({
+    view: 'timeline',
+    props: {session: {viewer: null, moderator: false, demo: false}, signIn: true},
+  })
   expect(await load()).toMatchObject({
     props: {
       data: {items: []},
