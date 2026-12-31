@@ -167,7 +167,7 @@ test('keeps votes independent from emoji across feed and discussion, and restore
   const heart = item.getByRole('button', {name: 'Heart (1)'})
   await expect(heart).toBeEnabled()
   await item.getByRole('link', {name: discussion.title}).click()
-  await expect(page.getByRole('heading', {name: discussion.title})).toBeVisible()
+  await expect(page.getByRole('heading', {name: discussion.title, level: 1})).toBeVisible()
   for (const control of [vote, thumb, heart]) await expect(control).toHaveAttribute('aria-pressed', 'true')
 
   await page.route(
