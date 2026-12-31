@@ -1,8 +1,9 @@
 import {createRequire} from 'node:module'
 
 // Keep the catalog in Node. Only selected, trusted SVGs enter the publication.
-const icons: Record<string, {toSVG(options: {height: number; fill: string}): string}> =
-  createRequire(import.meta.url)('@primer/octicons')
+const icons: Record<string, {toSVG(options: {height: number; fill: string}): string}> = createRequire(import.meta.url)(
+  '@primer/octicons',
+)
 
 export function isNavigationIcon(name: string) {
   return Object.hasOwn(icons, name)
