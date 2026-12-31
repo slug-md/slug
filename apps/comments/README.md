@@ -114,6 +114,25 @@ pnpm dev:comments
 
 In a second terminal, set `SLUG_COMMENTS_ORIGIN` to `http://localhost:<comments-port>` and `SLUG_BASE_URL` to the published Pages URL for article verification. Run `pnpm dev` and open `http://localhost:<blog-port>`. The Worker and iframe check the preview's exact origin using its referrer. Use the same hostname for both servers. Use separate browser profiles for parallel sign-ins because cookies are shared across ports. Restart the Worker after changing its credentials or UI.
 
+### Share Discussions with the public demo
+
+The [demo blog](https://slug-md.github.io/demo/) and a local preview can use the same GitHub Discussion for each post. **Local comments, replies, votes and reactions on the demo are public.** Use the simulated GitHub responses in the browser and Worker tests for automated writes.
+
+For the default ports, set these values in the workspace `.env.local` and run the two development servers as described above.
+
+```dotenv
+GITHUB_REPOSITORY=slug-md/demo
+SLUG_BASE_URL=https://slug-md.github.io/demo
+SLUG_COMMENTS=true
+SLUG_COMMENTS_ORIGIN=http://localhost:8787
+```
+
+The local Worker uses the Slug.md Dev installation and the hosted Worker uses Slug.md. Each keeps its own GitHub credentials, OAuth sessions and D1 database. Only the hosted Worker owns the demo’s article mappings and creation leases. It checks the published `comments.json` before opening a Discussion. A local preview of a new post cannot open one until the demo publishes that post.
+
+Both Workers need the same dedicated `DEMO_DISCUSSION_KEY` (32 random bytes encoded as unpadded base64url). Store it as a secret on `slug-comments` and in the ignored `apps/comments/worker/.dev.vars` for authorized local development. Keep it out of the blog configuration. Rotate both copies together and restart the local Worker. Other blogs need no key.
+
+For this repository only, the loopback Worker asks `https://comments.slug.md/api/demo/discussion` for the Discussion ID. A GET looks up the article. A POST allows creation after local reader authentication for a first comment, thread reaction or upvote. The request carries the dedicated key, canonical URL and category. The reader’s credentials and comment text stay with the Worker handling their action. A failed lookup never triggers local creation. If another request holds the creation lease, retry shortly.
+
 ## Verify a deployment
 
 Publish an article with comments enabled to a test repository. Read it while signed out, authorize the GitHub App, preview Markdown, and submit the first comment. Check GitHub for **one** discussion titled with the decoded article path, with the comment attributed to the reader. Reply and toggle a reaction from the widget, then check the hosted thread. With third-party cookies blocked, follow **Continue on the thread page** and confirm the same login works there. Sign out and confirm the composer requires login again.

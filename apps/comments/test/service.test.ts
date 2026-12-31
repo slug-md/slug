@@ -11,6 +11,7 @@ import type {Env} from '../worker/runtime'
 
 const github = vi.hoisted(() => ({
   graphql: vi.fn(),
+  onCreate: vi.fn(),
   render: vi.fn(),
   user: vi.fn(),
   userGraph: vi.fn(),
@@ -34,21 +35,23 @@ vi.mock('@octokit/core', () => ({
 }))
 vi.mock('@octokit/app', () => ({
   App: class {
-    constructor(options: unknown) {
+    readonly slug: string
+    constructor(options: {appId: string}) {
       github.appOptions.push(options)
+      this.slug = options.appId === '1138292' ? 'slug-md-dev' : options.appId === '6299964' ? 'slug-md' : 'slug'
     }
     octokit = {
       request: async (route: string) => {
         expect(route).toBe('GET /repos/{owner}/{repo}/installation')
-        return {data: {id: 1, app_slug: 'slug'}}
+        return {data: {id: 1, app_slug: this.slug}}
       },
     }
     async getInstallationOctokit() {
       return {
-        graphql: github.graphql,
-        request: async (route: string) => {
+        graphql: (query: string, args: unknown) => github.graphql(query, args, this.slug),
+        request: async (route: string, {repo}: {repo: string}) => {
           expect(route).toBe('GET /repos/{owner}/{repo}/pages')
-          return {data: {html_url: 'https://blog.example/journal'}}
+          return {data: {html_url: repo === 'demo' ? demoBase : 'https://blog.example/journal'}}
         },
       }
     }
@@ -65,6 +68,8 @@ const manifest = (category = 'general') => ({
   articles: {'/journal/posts/%41': {title: 'A [link]', description: '@user\n# title'}},
 })
 const endpoint = origin + '/api/thread?' + params
+const demoBase = 'https://slug-md.github.io/demo'
+const demoRepoId = 1519795280
 let cookie = ''
 let remoteId: string | null
 let creates: number
@@ -79,11 +84,26 @@ const post = (data: Record<string, unknown>, url = endpoint) =>
     }),
     env,
   )
-beforeAll(async () => {
+async function testDatabase() {
   const proxy = await getPlatformProxy<Env>({
     configPath: new URL('../worker/wrangler.jsonc', import.meta.url).pathname,
     persist: false,
   })
+  const {DB} = proxy.env
+  const sql = ['0001_comments.sql', '0002_creation_lease.sql', '0003_embed_sessions.sql']
+    .map(file => readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
+    .join('\n')
+  await DB.batch(
+    sql
+      .split(';')
+      .map(s => s.trim())
+      .filter(Boolean)
+      .map(s => DB.prepare(s)),
+  )
+  return proxy
+}
+beforeAll(async () => {
+  const proxy = await testDatabase()
   dispose = proxy.dispose
   env = {
     ...proxy.env,
@@ -94,16 +114,6 @@ beforeAll(async () => {
     GITHUB_PRIVATE_KEY: 'key',
     SESSION_KEY: Buffer.alloc(32, 1).toString('base64'),
   }
-  const sql = ['0001_comments.sql', '0002_creation_lease.sql', '0003_embed_sessions.sql']
-    .map(file => readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
-    .join('\n')
-  await env.DB.batch(
-    sql
-      .split(';')
-      .map(s => s.trim())
-      .filter(Boolean)
-      .map(s => env.DB.prepare(s)),
-  )
 })
 afterAll(async () => {
   vi.unstubAllGlobals()
@@ -117,6 +127,7 @@ beforeEach(async () => {
   oauthCalls = 0
   cookie = ''
   github.graphql.mockReset()
+  github.onCreate.mockReset()
   github.userGraph.mockReset()
   github.user.mockReset().mockReturnValue({
     login: 'reader',
@@ -128,12 +139,12 @@ beforeEach(async () => {
     email: 'private@reader.example',
     location: 'Private location',
   })
-  github.graphql.mockImplementation(async (q: string) => {
+  github.graphql.mockImplementation(async (q: string, args, appSlug) => {
     if (q.includes('discussionCategories('))
       return {
         repository: {
           id: 'repo',
-          databaseId: 3,
+          databaseId: args.repo === 'demo' ? demoRepoId : 3,
           isPrivate: false,
           hasDiscussionsEnabled: true,
           discussionCategories: {
@@ -164,6 +175,7 @@ beforeEach(async () => {
       }
     if (q.includes('createDiscussion(')) {
       creates++
+      await github.onCreate(appSlug)
       remoteId = 'thread'
       return {createDiscussion: {discussion: {id: remoteId}}}
     }
@@ -200,17 +212,17 @@ beforeEach(async () => {
     }),
   )
 })
-async function login(config = env) {
-  const start = await worker.fetch(new Request(origin + '/auth/login?' + params), config)
+async function login(config = env, site = origin, query = params) {
+  const start = await worker.fetch(new Request(site + '/auth/login?' + query), config)
   const state = new URL(start.headers.get('location')!).searchParams.get('state')
-  const callback = new Request(origin + '/auth/callback?code=ok&state=' + state, {
+  const callback = new Request(site + '/auth/callback?code=ok&state=' + state, {
     headers: {cookie: start.headers.get('set-cookie')!.split(';')[0]!},
   })
   const signed = await worker.fetch(callback, config)
   expect(signed.status).toBe(303)
   cookie = signed.headers
     .getSetCookie()
-    .find(s => s.startsWith('__Host-slug='))!
+    .find(s => s.startsWith(site.startsWith('http:') ? 'slug=' : '__Host-slug='))!
     .split(';')[0]!
   return callback
 }
@@ -514,6 +526,108 @@ it('serializes first writes and verifies target ownership for replies and reacti
   expect(github.userGraph.mock.calls.some(([q]) => q.includes('addUpvote(input'))).toBe(true)
   expect(github.userGraph.mock.calls.some(([q]) => q.includes('removeUpvote(input'))).toBe(true)
 })
+
+it('enforces the published Pages base, opt-in and category before delegated creation', async () => {
+  const key = 'k'.repeat(43)
+  const hosted = {...env, GITHUB_APP_ID: '6299964', DEMO_DISCUSSION_KEY: key}
+  const resolve = (article: string, category = 'general') =>
+    worker.fetch(
+      new Request('https://comments.slug.md/api/demo/discussion?' + new URLSearchParams({article, category}), {
+        method: 'POST',
+        headers: {Authorization: 'Bearer ' + key},
+      }),
+      hosted,
+    )
+  expect((await resolve('https://slug-md.github.io/other/posts/welcome')).status).toBe(403)
+  expect(fetch).not.toHaveBeenCalled()
+  vi.mocked(fetch).mockImplementation(async () =>
+    Response.json({...manifest(), articles: {'/demo/posts/welcome': {title: 'Welcome', description: 'Demo'}}}),
+  )
+  expect((await resolve(demoBase + '/posts/unlisted')).status).toBe(403)
+  expect((await resolve(demoBase + '/posts/welcome', 'custom')).status).toBe(403)
+  expect(creates).toBe(0)
+  expect(await hosted.DB.prepare('SELECT * FROM threads').first()).toBeNull()
+})
+
+it('shares the hosted demo creation lease and Discussion across separate local and hosted sessions', async ({
+  onTestFinished,
+}) => {
+  const proxy = await testDatabase()
+  onTestFinished(() => proxy.dispose())
+  const key = 'k'.repeat(43)
+  const hosted = {...env, GITHUB_APP_ID: '6299964', DEMO_DISCUSSION_KEY: key}
+  const dev = {
+    ...hosted,
+    DB: proxy.env.DB,
+    GITHUB_APP_ID: '1138292',
+    SESSION_KEY: Buffer.alloc(32, 2).toString('base64'),
+  }
+  const site = 'https://comments.slug.md'
+  const canonical = demoBase + '/posts/%2541'
+  const path = '/demo/posts/%41'
+  const query = new URLSearchParams({owner: 'slug-md', repo: 'demo', article: canonical})
+  async function reader(config: Env, base: string, name: string) {
+    github.user.mockReturnValueOnce({id: 123, login: name})
+    await login(config, base, query)
+    const headers = {cookie, origin: base, 'content-type': 'application/json'}
+    return (data?: Record<string, unknown>) =>
+      worker.fetch(
+        new Request(base + '/api/thread?' + query, {
+          headers,
+          method: data ? 'POST' : 'GET',
+          body: JSON.stringify(data),
+        }),
+        config,
+      )
+  }
+  const local = await reader(dev, 'http://localhost:8787', 'local-reader')
+  const published = await reader(hosted, site, 'hosted-reader')
+  await dev.DB.prepare('INSERT INTO threads(repo_id,path,discussion) VALUES (?,?,?)')
+    .bind(demoRepoId, path, 'stale-local-id')
+    .run()
+
+  const delegated: Request[] = []
+  const oauth = fetch
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    if (input === 'https://github.com/login/oauth/access_token') return oauth(input, init)
+    const request = new Request(input, init)
+    if (request.url === demoBase + '/comments.json')
+      return Response.json({...manifest(), articles: {[path]: {title: 'Demo', description: 'Shared'}}})
+    delegated.push(request.clone())
+    return worker.fetch(request, hosted)
+  })
+
+  expect(await (await local()).json()).toMatchObject({login: 'local-reader', thread: null})
+  expect(creates).toBe(0)
+  expect(await hosted.DB.prepare('SELECT * FROM threads').first()).toBeNull()
+
+  // Interleave a hosted first vote while GitHub is still creating the thread for the local reader.
+  const vote = {action: 'upvote', add: true}
+  github.onCreate.mockImplementationOnce(async () => (await published(vote)).status)
+  expect((await local({action: 'comment', body: 'Local comment'})).status).toBe(200)
+  expect(github.onCreate).toHaveResolvedWith(503)
+  expect((await published(vote)).status).toBe(200)
+  expect(github.onCreate).toHaveBeenCalledExactlyOnceWith('slug-md')
+  expect(github.userGraph).toHaveBeenCalledWith(expect.stringContaining('addDiscussionComment('), {
+    input: {discussionId: 'thread', body: 'Local comment'},
+  })
+  expect(github.userGraph).toHaveBeenCalledWith(expect.stringContaining('addUpvote('), {input: {subjectId: 'thread'}})
+  expect(await (await local()).json()).toMatchObject({login: 'local-reader', thread: {id: 'thread'}})
+  expect(await (await published()).json()).toMatchObject({login: 'hosted-reader', thread: {id: 'thread'}})
+  expect(await hosted.DB.prepare('SELECT discussion FROM threads').first('discussion')).toBe('thread')
+  expect(await dev.DB.prepare('SELECT discussion FROM threads').first('discussion')).toBe('stale-local-id')
+  expect(delegated.map(request => request.method)).toEqual(['GET', 'POST', 'GET'])
+  for (const request of delegated) {
+    expect(request.url).toBe(
+      site + '/api/demo/discussion?' + new URLSearchParams({article: canonical, category: 'general'}),
+    )
+    expect(request.headers.get('authorization')).toBe('Bearer ' + key)
+    expect(request.redirect).toBe('manual')
+    expect(request.headers.has('cookie')).toBe(false)
+    expect(await request.text()).toBe('')
+  }
+})
+
 it('recovers an unmapped thread on first read even after a category change', async () => {
   remoteId = 'thread'
   const response = await worker.fetch(new Request(endpoint + '&category=removed'), env)

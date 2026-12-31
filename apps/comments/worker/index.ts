@@ -1,4 +1,5 @@
 import {embedOrigin} from '../src/embedOrigin'
+import {delegatesDemo, demoDiscussion, demoPath, hostedDemoId} from './demo'
 import {
   authorize,
   callback,
@@ -60,13 +61,11 @@ async function api(request: Request, env: Env, url: URL, ctx?: Lifetime) {
       ((data.action === 'reaction' || data.action === 'upvote') &&
         (data.target === undefined || data.target === null) &&
         data.add === true))
-  const {mapping, viewer} = await threadState(
-    env,
-    article.repoId,
-    article.identity.decodedPath,
-    write ? undefined : request,
-  )
-  const id = await discussionId(env, article, create, mapping)
+  const delegated = delegatesDemo(url, article)
+  const {mapping, viewer} = delegated
+    ? {mapping: null, viewer: write ? null : await getViewer(request, env)}
+    : await threadState(env, article.repoId, article.identity.decodedPath, write ? undefined : request)
+  const id = delegated ? await hostedDemoId(env, article, create) : await discussionId(env, article, create, mapping)
   if (!write) {
     const parent = url.searchParams.get('parent')
     if (parent && id) {
@@ -98,6 +97,7 @@ async function api(request: Request, env: Env, url: URL, ctx?: Lifetime) {
 }
 async function route(request: Request, env: Env, ctx?: Lifetime) {
   const url = new URL(request.url)
+  if (url.pathname === demoPath) return demoDiscussion(request, url, env, ctx)
   if (url.pathname.startsWith('/api/status/') && request.method === 'GET') return commentsStatus(url, env, ctx)
   if (url.pathname === '/api/thread') return api(request, env, url, ctx)
   if (url.pathname === '/auth/viewer' || url.pathname === '/auth/pages') {

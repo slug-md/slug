@@ -10,6 +10,7 @@ export interface Env {
   GITHUB_CLIENT_SECRET: string
   SESSION_KEY: string
   COMMUNITY_ORIGIN?: string
+  DEMO_DISCUSSION_KEY?: string
 }
 
 export class HttpError extends Error {
