@@ -16,9 +16,9 @@ interface Props {
 }
 
 export function ComposerTabs(props: Props) {
-  const writeTabId = props.id + '-write'
-  const previewTabId = props.id + '-preview'
-  const hintId = props.id + '-hint'
+  const writeTabId = () => props.id + '-write'
+  const previewTabId = () => props.id + '-preview'
+  const hintId = () => props.id + '-hint'
   let editor!: HTMLTextAreaElement
   let writeTab!: HTMLButtonElement
   let previewTab!: HTMLButtonElement
@@ -48,7 +48,7 @@ export function ComposerTabs(props: Props) {
         <div role="tablist" aria-label={props.label} class={styles.tabList}>
           <button
             ref={node => (writeTab = node)}
-            id={writeTabId}
+            id={writeTabId()}
             type="button"
             role="tab"
             aria-selected={props.previewing ? 'false' : 'true'}
@@ -62,7 +62,7 @@ export function ComposerTabs(props: Props) {
           </button>
           <button
             ref={node => (previewTab = node)}
-            id={previewTabId}
+            id={previewTabId()}
             type="button"
             role="tab"
             aria-selected={props.previewing ? 'true' : 'false'}
@@ -77,7 +77,7 @@ export function ComposerTabs(props: Props) {
         </div>
       </div>
 
-      <div role="tabpanel" aria-labelledby={writeTabId} hidden={props.previewing}>
+      <div role="tabpanel" aria-labelledby={writeTabId()} hidden={props.previewing}>
         <div class={styles.tabPanelInner}>
           <Textarea
             ref={node => (editor = node)}
@@ -86,7 +86,7 @@ export function ComposerTabs(props: Props) {
             name="body"
             rows={4}
             aria-label={props.label}
-            aria-describedby={hintId}
+            aria-describedby={hintId()}
             placeholder="Join the conversation…"
             value={props.value}
             maxlength={8000}
@@ -95,7 +95,7 @@ export function ComposerTabs(props: Props) {
             class={styles.textarea}
             onInput={event => props.onChange(event.currentTarget.value)}
           />
-          <div class={styles.hints} id={hintId}>
+          <div class={styles.hints} id={hintId()}>
             {props.hint}
           </div>
         </div>
@@ -103,7 +103,7 @@ export function ComposerTabs(props: Props) {
 
       <div
         role="tabpanel"
-        aria-labelledby={previewTabId}
+        aria-labelledby={previewTabId()}
         hidden={!props.previewing}
         tabindex={props.previewing ? 0 : undefined}
       >

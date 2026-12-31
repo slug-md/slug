@@ -1,3 +1,4 @@
+import {For} from 'solid-js'
 import {ArrowLeftIcon, PeopleIcon} from './controls/Icons'
 import {LinkButton} from './controls/Fields'
 import type {Session} from './api'
@@ -37,10 +38,14 @@ export function DiscoverAuthors() {
 }
 
 export function FollowedAuthor(props: {author: FollowingList['items'][number]}) {
-  return props.author.login ? (
-    <Author author={{...props.author, login: props.author.login}} />
-  ) : (
-    <span class={styles.author}>Unavailable author #{props.author.id}</span>
+  return (
+    <>
+      {props.author.login ? (
+        <Author author={{...props.author, login: props.author.login}} />
+      ) : (
+        <span class={styles.author}>Unavailable author #{props.author.id}</span>
+      )}
+    </>
   )
 }
 
@@ -66,12 +71,14 @@ export function AuthorsPage(props: {session: Session; list: FollowingList; archi
           <DiscoverAuthors />
         ) : (
           <ul class={styles.authors}>
-            {props.list.items.map(author => (
-              <li class={styles.row}>
-                <FollowedAuthor author={author} />
-                <FollowButton author={author} initial />
-              </li>
-            ))}
+            <For each={props.list.items}>
+              {author => (
+                <li class={styles.row}>
+                  <FollowedAuthor author={author} />
+                  <FollowButton author={author} initial />
+                </li>
+              )}
+            </For>
           </ul>
         )}
         {props.list.next && (

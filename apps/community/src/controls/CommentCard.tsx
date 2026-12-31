@@ -94,32 +94,31 @@ interface Props {
 }
 
 export function CommentHeader(props: Props) {
-  const {comment} = props
-  const {author} = comment
-  const titleId = 'byline-' + comment.id
+  const author = () => props.comment.author
+  const titleId = () => 'byline-' + props.comment.id
   const Title = dynamic(() => (props.reply ? 'h3' : 'h2'))
   return (
     <header class={props.reply ? styles.replyHeader : styles.commentHeader}>
-      <Title id={titleId} class={props.reply ? styles.replyTitle : styles.commentTitle}>
+      <Title id={titleId()} class={props.reply ? styles.replyTitle : styles.commentTitle}>
         <span class={styles.titleMeta}>
-          <a class={styles.avatarLink} href={profileUrl(author)} tabindex={-1} aria-hidden="true">
-            <Avatar id={author.id} src={author.avatarUrl} size={props.reply ? 30 : 32} />
+          <a class={styles.avatarLink} href={profileUrl(author())} tabindex={-1} aria-hidden="true">
+            <Avatar id={author().id} src={author().avatarUrl} size={props.reply ? 30 : 32} />
           </a>
-          <a class={styles.authorLink} href={profileUrl(author)}>
-            {author.login}
+          <a class={styles.authorLink} href={profileUrl(author())}>
+            {author().login}
           </a>
-          <a class={styles.timeLink} href={commentUrl(props.permalink, comment.id)} title="Link to comment">
-            <Timestamp time={comment.createdAt} />
+          <a class={styles.timeLink} href={commentUrl(props.permalink, props.comment.id)} title="Link to comment">
+            <Timestamp time={props.comment.createdAt} />
           </a>
-          {comment.editedAt != null && (
-            <span class={styles.edited} title={new Date(comment.editedAt).toUTCString()}>
+          {props.comment.editedAt != null && (
+            <span class={styles.edited} title={new Date(props.comment.editedAt).toUTCString()}>
               • <span>edited</span>
             </span>
           )}
-          {author.id === props.authorId && <span class={styles.authorLabel}>Author</span>}
+          {author().id === props.authorId && <span class={styles.authorLabel}>Author</span>}
         </span>
       </Title>
-      {props.onDelete && <Options titleId={titleId} onDelete={props.onDelete} disabled={props.disabled} />}
+      {props.onDelete && <Options titleId={titleId()} onDelete={props.onDelete} disabled={props.disabled} />}
     </header>
   )
 }

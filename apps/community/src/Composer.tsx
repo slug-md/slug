@@ -1,7 +1,7 @@
 import {Button, TextInput, Textarea} from './controls/Fields'
 import {MarkdownIcon} from './controls/Icons'
 import {ComposerTabs} from './controls/ComposerTabs'
-import {createEffect, createUniqueId, createSignal} from 'solid-js'
+import {createEffect, createMemo, createUniqueId, createSignal} from 'solid-js'
 import type {Reply, Thread} from './model'
 import {Markdown} from './Markdown'
 import {useHydrated} from './shared'
@@ -23,31 +23,32 @@ type Props = {
   | {kind: 'reply'; login: string}
 )
 
-function labels(props: Props) {
-  if (props.kind === 'reply') return {action: 'Reply to @' + props.login, submitLabel: 'Post reply'}
-  if (props.original) return {action: props.kind === 'post' ? 'Edit post' : 'Edit comment', submitLabel: 'Save changes'}
-  return props.kind === 'post'
-    ? {action: 'New post', submitLabel: 'Publish post'}
-    : {action: 'Add a comment', submitLabel: 'Comment'}
-}
-
 export function Composer(props: Props) {
   const ready = useHydrated()
   const id = createUniqueId()
   let form!: HTMLFormElement
-  const post = props.kind === 'post'
-  const original = props.kind === 'reply' ? undefined : props.original
   const [preview, setPreview] = createSignal(false)
-  const [body, setBody] = createSignal(original?.body ?? '')
+  // Once the author starts typing, changes to the original must not overwrite the draft.
+  const [draft, setBody] = createSignal<string>()
+  const body = () => draft() ?? (props.kind === 'reply' ? '' : (props.original?.body ?? ''))
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal('')
-  const {action, submitLabel} = labels(props)
-  const inline = !!props.onCancel
+  const labels = createMemo(() => {
+    if (props.kind === 'reply') return {action: 'Reply to @' + props.login, submitLabel: 'Post reply'}
+    if (props.original)
+      return {action: props.kind === 'post' ? 'Edit post' : 'Edit comment', submitLabel: 'Save changes'}
+    return props.kind === 'post'
+      ? {action: 'New post', submitLabel: 'Publish post'}
+      : {action: 'Add a comment', submitLabel: 'Comment'}
+  })
   const rendered = () => (body().trim() ? <Markdown text={body()} /> : <p>Nothing to preview yet.</p>)
 
-  createEffect(ready, enabled => {
-    if (inline && enabled) form.querySelector<HTMLElement>('input, textarea')?.focus()
-  })
+  createEffect(
+    () => ready() && !!props.onCancel,
+    enabled => {
+      if (enabled) form.querySelector<HTMLElement>('input, textarea')?.focus()
+    },
+  )
 
   async function submit(event: SubmitEvent & {currentTarget: HTMLFormElement}) {
     event.preventDefault()
@@ -63,7 +64,7 @@ export function Composer(props: Props) {
           .toLowerCase(),
         body: body().trim(),
       })
-      if (!inline && !post) {
+      if (!props.onCancel && props.kind !== 'post') {
         setPreview(false)
         setBody('')
       }
@@ -79,7 +80,7 @@ export function Composer(props: Props) {
       class={styles.composer}
       method="post"
       action={props.url}
-      aria-label={action}
+      aria-label={labels().action}
       onSubmit={submit}
     >
       {props.kind === 'post' ? (
@@ -111,7 +112,7 @@ export function Composer(props: Props) {
               block
               autocapitalize="none"
               autocorrect="off"
-              spellcheck={false}
+              spellcheck="false"
               aria-describedby={id + '-topic-hint'}
               maxlength={30}
               pattern="[a-zA-Z0-9\-]{1,30}"
@@ -160,11 +161,11 @@ export function Composer(props: Props) {
       ) : (
         <div>
           <label class={styles.label} for={id + '-body'}>
-            {action} *
+            {labels().action} *
           </label>
           <ComposerTabs
             id={id + '-body'}
-            label={action}
+            label={labels().action}
             value={body()}
             onChange={setBody}
             disabled={!ready() || busy()}
@@ -186,10 +187,10 @@ export function Composer(props: Props) {
             Cancel
           </Button>
         ) : (
-          post && <a href="/">Cancel</a>
+          props.kind === 'post' && <a href="/">Cancel</a>
         )}
         <Button type="submit" variant="primary" disabled={!ready() || busy()}>
-          {busy() ? 'Saving…' : submitLabel}
+          {busy() ? 'Saving…' : labels().submitLabel}
         </Button>
       </div>
     </form>

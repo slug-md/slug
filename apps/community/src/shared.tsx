@@ -10,7 +10,7 @@ import {
   RssIcon,
 } from './controls/Icons'
 import {LinkButton} from './controls/Fields'
-import {createContext, createSignal, getOwner, isDisposed, onSettled, Show, useContext} from 'solid-js'
+import {createContext, createMemo, createSignal, For, getOwner, isDisposed, onSettled, Show, useContext} from 'solid-js'
 import {dynamic, type JSX} from '@solidjs/web'
 import type {Activity, Article, Viewer} from './model'
 import {articleUrl, feedUrl, profileUrl} from './urls'
@@ -43,42 +43,59 @@ export function Back() {
   )
 }
 
-export function SignIn({demo, ...target}: {demo: boolean} & LoginTarget) {
+export function SignIn(props: {demo: boolean} & LoginTarget) {
   return (
-    <LinkButton leadingVisual={demo ? PersonIcon : MarkGithubIcon} href={loginUrl(target)}>
-      {demo ? 'Demo sign in' : 'Sign in with GitHub'}
+    <LinkButton leadingVisual={props.demo ? PersonIcon : MarkGithubIcon} href={loginUrl(props)}>
+      {props.demo ? 'Demo sign in' : 'Sign in with GitHub'}
     </LinkButton>
   )
 }
 
+// Mirror the three seed bits in each row to draw a 5 × 5 identicon.
+function identiconPath(seed: number) {
+  let path = ''
+  for (let y = 1; y <= 5; y++) {
+    for (let x = 0; x < 3; x++) {
+      if (!(seed & (1 << (y * 3 + x)))) continue
+      path += 'M' + (x + 2) + ' ' + (y + 1) + 'h1v1h-1z'
+      if (x < 2) path += 'M' + (6 - x) + ' ' + (y + 1) + 'h1v1h-1z'
+    }
+  }
+  return path
+}
+
 // Old sessions, demo accounts and unavailable images keep the identicon.
-export function Avatar({id, src, size}: {id: number; src?: string | null; size?: number}) {
-  const [failed, setFailed] = createSignal(false)
-  const dimensions = {width: size, height: size, class: size ? styles.commentAvatar : styles.avatar}
-  const seed = Math.imul(id, 0x9e3779b1) >>> 0
-  const hue = seed % 360
-  const accent = 'hsl(' + hue + ' 48% 37%)'
+export function Avatar(props: {id: number; src?: string | null; size?: number}) {
+  const [failed, setFailed] = createSignal<string>()
+  const avatarClass = () => (props.size ? styles.commentAvatar : styles.avatar)
+  const seed = () => Math.imul(props.id, 0x9e3779b1) >>> 0
+  const hue = () => seed() % 360
   return (
     <Show
-      when={src && !failed()}
+      when={props.src && props.src !== failed()}
       fallback={
-        <svg aria-hidden="true" {...dimensions} viewBox="0 0 9 9" shape-rendering="crispEdges">
-          <rect width="9" height="9" fill={'hsl(' + hue + ' 65% 88%)'} />
-          {[1, 2, 3, 4, 5].map(y =>
-            [0, 1, 2].map(
-              x =>
-                (seed & (1 << (y * 3 + x))) !== 0 && (
-                  <path
-                    d={'M' + (x + 2) + ' ' + (y + 1) + 'h1v1h-1zM' + (6 - x) + ' ' + (y + 1) + 'h1v1h-1z'}
-                    fill={accent}
-                  />
-                ),
-            ),
-          )}
+        <svg
+          aria-hidden="true"
+          width={props.size}
+          height={props.size}
+          class={avatarClass()}
+          viewBox="0 0 9 9"
+          shape-rendering="crispEdges"
+        >
+          <rect width="9" height="9" fill={'hsl(' + hue() + ' 65% 88%)'} />
+          <path d={identiconPath(seed())} fill={'hsl(' + hue() + ' 48% 37%)'} />
         </svg>
       }
     >
-      <img {...dimensions} src={src ?? undefined} alt="" referrerpolicy="no-referrer" onError={() => setFailed(true)} />
+      <img
+        width={props.size}
+        height={props.size}
+        class={avatarClass()}
+        src={props.src ?? undefined}
+        alt=""
+        referrerpolicy="no-referrer"
+        onError={() => setFailed(props.src ?? undefined)}
+      />
     </Show>
   )
 }
@@ -95,11 +112,11 @@ function timestamp(time: number, now: number) {
   return new Date(time).toLocaleDateString('en-US', {timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric'})
 }
 
-export function Timestamp({time}: {time: number}) {
+export function Timestamp(props: {time: number}) {
   const now = useContext(RenderTime)
   return (
-    <time datetime={new Date(time).toISOString()} title={new Date(time).toUTCString()}>
-      {timestamp(time, now)}
+    <time datetime={new Date(props.time).toISOString()} title={new Date(props.time).toUTCString()}>
+      {timestamp(props.time, now)}
     </time>
   )
 }
@@ -112,17 +129,16 @@ interface AuthorProps {
 }
 
 export function Author(props: AuthorProps) {
-  const {author, createdAt} = props
   return (
     <span class={styles.author}>
-      <a class={styles.identity} href={profileUrl(author)}>
-        <Avatar id={author.id} src={author.avatarUrl} />
-        <strong>{author.login}</strong>
+      <a class={styles.identity} href={profileUrl(props.author)}>
+        <Avatar id={props.author.id} src={props.author.avatarUrl} />
+        <strong>{props.author.login}</strong>
       </a>
-      {createdAt !== undefined && (
+      {props.createdAt !== undefined && (
         <>
           <span aria-hidden="true">·</span>
-          <Timestamp time={createdAt} />
+          <Timestamp time={props.createdAt} />
         </>
       )}
       {props.editedAt != null && <span title={new Date(props.editedAt).toUTCString()}>edited</span>}
@@ -150,44 +166,41 @@ const tabs = [
   {kind: 'article', label: 'Articles', Icon: BookIcon},
 ]
 
-export function PostTabs({kind, href}: {kind: string | null; href: (kind: string | null) => string}) {
+export function PostTabs(props: {kind: string | null; href: (kind: string | null) => string}) {
   return (
     <nav class={styles.tabs} aria-label="Post type">
-      {tabs.map(tab => (
-        <a href={href(tab.kind)} aria-current={tab.kind === kind ? 'page' : undefined}>
-          <tab.Icon />
-          {tab.label}
-        </a>
-      ))}
+      <For each={tabs}>
+        {tab => (
+          <a href={props.href(tab.kind)} aria-current={tab.kind === props.kind ? 'page' : undefined}>
+            <tab.Icon />
+            {tab.label}
+          </a>
+        )}
+      </For>
     </nav>
   )
 }
 
-export function ArticlePreview({
-  item,
-  filters,
-  bookmark,
-}: {
+export function ArticlePreview(props: {
   item: Article | Extract<Activity, {kind: 'article'}>
   filters?: Filters
   bookmark?: JSX.Element
 }) {
-  const reader = item.readable ? articleUrl(item.id, item.title) : null
-  const inFeed = 'author' in item
-  const Heading = dynamic(() => (inFeed ? 'h2' : 'h3'))
+  const reader = createMemo(() => (props.item.readable ? articleUrl(props.item.id, props.item.title) : null))
+  const Heading = dynamic(() => ('author' in props.item ? 'h2' : 'h3'))
   return (
     <article class={styles.entry}>
-      {inFeed ? (
-        <Author author={item.author} createdAt={item.createdAt} />
+      {'author' in props.item ? (
+        <Author author={props.item.author} createdAt={props.item.createdAt} />
       ) : (
         <div class={styles.stat}>
-          Published an article <span aria-hidden="true">·</span> <Timestamp time={item.createdAt} />
+          Published an article <span aria-hidden="true">·</span> <Timestamp time={props.item.createdAt} />
         </div>
       )}
       <Heading class={styles.title}>
-        <a href={reader ?? item.canonicalUrl} rel={reader ? undefined : 'ugc noreferrer'}>
-          {item.title}
-          {!reader && (
+        <a href={reader() ?? props.item.canonicalUrl} rel={reader() ? undefined : 'ugc noreferrer'}>
+          {props.item.title}
+          {!reader() && (
             <>
               {' '}
               <ArrowUpRightIcon />
@@ -195,24 +208,26 @@ export function ArticlePreview({
           )}
         </a>
       </Heading>
-      {item.excerpt && <p class={styles.excerpt}>{item.excerpt}</p>}
+      {props.item.excerpt && <p class={styles.excerpt}>{props.item.excerpt}</p>}
       <div class={styles.actions}>
-        {inFeed && item.topics.map(name => <Topic name={name} filters={filters} />)}
+        {'author' in props.item && (
+          <For each={props.item.topics}>{name => <Topic name={name} filters={props.filters} />}</For>
+        )}
         <span class={styles.stat}>
           <BookIcon />
-          {new URL(item.canonicalUrl).hostname}
+          {new URL(props.item.canonicalUrl).hostname}
         </span>
-        {item.threadUrl && (
+        {props.item.threadUrl && (
           <a
             class={styles.stat}
-            href={reader ? reader + '#comments' : item.threadUrl}
+            href={reader() ? reader() + '#comments' : props.item.threadUrl}
             rel="ugc noreferrer"
-            aria-label={'Comments on ' + item.title}
+            aria-label={'Comments on ' + props.item.title}
           >
             <CommentIcon /> Comments
           </a>
         )}
-        {bookmark}
+        {props.bookmark}
       </div>
     </article>
   )

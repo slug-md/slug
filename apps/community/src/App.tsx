@@ -18,7 +18,8 @@ export interface Boot {
   page: Page
 }
 
-function View({page}: {page: Page}) {
+// The keyed Show gives each loaded page its own component lifetime.
+function renderPage(page: Page) {
   switch (page.view) {
     case 'timeline':
       return <Home {...page.props} />
@@ -52,18 +53,19 @@ async function load(path: string, version: string) {
   return data.page
 }
 
-function Community({boot}: {boot: Boot}) {
+function Community(props: {boot: Boot}) {
   const location = useLocation()
   const navigate = useNavigate()
   let initial = true
-  let visible = boot.page
+  let visible: Page
   const result = createMemo(() => {
     const path = location.pathname + location.search
     if (initial) {
       initial = false
-      return {page: boot.page}
+      visible = props.boot.page
+      return {page: visible}
     }
-    return load(path, boot.version).then(
+    return load(path, props.boot.version).then(
       page => ({page}),
       () => ({page: visible, fallback: path}),
     )
@@ -115,7 +117,7 @@ function Community({boot}: {boot: Boot}) {
   })
   return (
     <Show keyed when={result().page}>
-      {page => <View page={page} />}
+      {renderPage}
     </Show>
   )
 }

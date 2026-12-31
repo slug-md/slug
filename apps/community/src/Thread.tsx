@@ -15,7 +15,7 @@ import {Markdown} from './Markdown'
 import {Metadata} from './Metadata'
 import styles from './Community.module.css'
 
-export function NewPost({session, topic}: {session: Session; topic: string}) {
+export function NewPost(props: {session: Session; topic: string}) {
   const pageActive = usePageActive()
   async function publish(draft: Draft) {
     const {id} = await request<{id: string}>('/api/posts', draft)
@@ -25,11 +25,11 @@ export function NewPost({session, topic}: {session: Session; topic: string}) {
     <main class={styles.page}>
       <Back />
       <h1>New post</h1>
-      {session.viewer ? (
-        <Composer kind="post" url="/api/posts" onSubmit={publish} defaultTopic={topic} />
+      {props.session.viewer ? (
+        <Composer kind="post" url="/api/posts" onSubmit={publish} defaultTopic={props.topic} />
       ) : (
         <div class={styles.notice}>
-          <SignIn demo={session.demo} create topic={topic} /> to start a discussion.
+          <SignIn demo={props.session.demo} create topic={props.topic} /> to start a discussion.
         </div>
       )}
     </main>
@@ -65,21 +65,20 @@ interface Props {
   canonical: string
 }
 
-export function DiscussionPage({initial, session, following, archive, canonical}: Props) {
+export function DiscussionPage(props: Props) {
   const pageActive = usePageActive()
   const ready = useHydrated()
-  const [thread, setThread] = createStore(initial)
+  // Each keyed page takes its own snapshot so writes survive until the next navigation.
+  const [thread, setThread] = createStore(props.initial)
   const [error, setError] = createSignal('')
   const [busy, setBusy] = createSignal(false)
   const [editor, setEditor] = createSignal<{kind: 'edit' | 'reply'; id: string} | null>(null)
   let opener: HTMLButtonElement | undefined
-  const {post, next} = thread
   const groups = createMemo(() => conversation(thread.comments))
-  const {viewer, moderator} = session
-  const url = endpoint(post.id)
-  const permalink = () => postUrl(post.id, post.title)
+  const url = () => endpoint(thread.post.id)
+  const permalink = () => postUrl(thread.post.id, thread.post.title)
   const pageUrl = createMemo(() => {
-    const page = new URL(canonical)
+    const page = new URL(props.canonical)
     page.pathname = permalink()
     return page.href
   })
@@ -102,12 +101,16 @@ export function DiscussionPage({initial, session, following, archive, canonical}
     })
   }
 
-  async function perform(action: () => Promise<void>) {
+  async function perform(
+    change: {action: 'lock'; locked: boolean} | {action: 'delete'; commentId?: string},
+    apply: () => void,
+  ) {
     if (busy()) return
     setBusy(true)
     setError('')
     try {
-      await action()
+      await request(url(), change)
+      if (pageActive()) apply()
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -116,10 +119,10 @@ export function DiscussionPage({initial, session, following, archive, canonical}
   }
 
   function toggleLock() {
-    void perform(async () => {
-      await request(url, {action: 'lock', locked: !post.locked})
+    const locked = !thread.post.locked
+    void perform({action: 'lock', locked}, () => {
       setThread(current => {
-        current.post.locked = !current.post.locked
+        current.post.locked = locked
       })
     })
   }
@@ -133,12 +136,10 @@ export function DiscussionPage({initial, session, following, archive, canonical}
       )
     )
       return
-    void perform(async () => {
-      await request(url, {action: 'delete', commentId})
-      if (!pageActive()) return
+    const commentsUrl = permalink() + '#comments'
+    void perform({action: 'delete', commentId}, () => {
       if (!commentId) return location.replace('/')
-      if (new URLSearchParams(location.search).get('comment') === commentId)
-        return location.replace(permalink() + '#comments')
+      if (new URLSearchParams(location.search).get('comment') === commentId) return location.replace(commentsUrl)
       setThread(current => {
         current.post.commentCount--
         current.comments = current.comments.filter(c => c.id !== commentId)
@@ -154,18 +155,22 @@ export function DiscussionPage({initial, session, following, archive, canonical}
   }
 
   async function editPost(draft: Draft) {
-    const {editedAt} = await request<{editedAt: number}>(url, {action: 'edit', editedAt: post.editedAt, ...draft})
+    const {editedAt} = await request<{editedAt: number}>(url(), {
+      action: 'edit',
+      editedAt: thread.post.editedAt,
+      ...draft,
+    })
     if (!pageActive()) return
     setThread(current => {
       Object.assign(current.post, draft, {topic: draft.topic || null, excerpt: draft.body.slice(0, 240), editedAt})
     })
     // Keep other unsent drafts intact when the title changes the permalink.
-    history.replaceState(history.state, '', postUrl(post.id, draft.title) + location.search + location.hash)
+    history.replaceState(history.state, '', postUrl(thread.post.id, draft.title) + location.search + location.hash)
     close()
   }
 
   async function editComment(comment: Reply, body: string) {
-    const {editedAt} = await request<{editedAt: number}>(url, {
+    const {editedAt} = await request<{editedAt: number}>(url(), {
       action: 'edit',
       commentId: comment.id,
       body,
@@ -177,7 +182,7 @@ export function DiscussionPage({initial, session, following, archive, canonical}
   }
 
   async function addComment(body: string, parentId?: string) {
-    const comment = await request<Reply>(url, {action: 'comment', body, parentId})
+    const comment = await request<Reply>(url(), {action: 'comment', body, parentId})
     if (!pageActive()) return
     setThread(current => {
       current.post.commentCount++
@@ -187,7 +192,7 @@ export function DiscussionPage({initial, session, following, archive, canonical}
       setEditor(null)
       // A fresh reply is newer than the archive cursor or focused comment.
       // Refreshing should return to the reply the author just published.
-      if (archive) history.replaceState(history.state, '', commentUrl(permalink(), comment.id))
+      if (props.archive) history.replaceState(history.state, '', commentUrl(permalink(), comment.id))
     }
     requestAnimationFrame(() => {
       if (pageActive()) document.getElementById('comment-' + comment.id)?.focus()
@@ -206,135 +211,143 @@ export function DiscussionPage({initial, session, following, archive, canonical}
       <Composer
         kind="reply"
         login={comment.author.login}
-        url={url}
+        url={url()}
         onCancel={close}
         onSubmit={({body}) => addComment(body, comment.id)}
       />
     )
   }
 
-  function Entry(props: {comment: Reply; reply: boolean; count?: number}) {
-    const {comment, reply} = props
-    const parent = comment.parent
+  function Entry(entry: {comment: Reply; reply: boolean; count?: number}) {
+    function parentHref(id: string) {
+      return thread.comments.some(c => c.id === id) ? '#comment-' + id : commentUrl(permalink(), id)
+    }
     return (
       <>
         <CommentHeader
-          comment={comment}
-          reply={reply}
+          comment={entry.comment}
+          reply={entry.reply}
           permalink={permalink()}
-          authorId={post.author.id}
+          authorId={thread.post.author.id}
           disabled={blocked()}
-          onDelete={moderator || viewer?.id === comment.author.id ? () => remove(comment.id) : undefined}
+          onDelete={
+            props.session.moderator || props.session.viewer?.id === entry.comment.author.id
+              ? () => remove(entry.comment.id)
+              : undefined
+          }
         />
-        <div class={reply ? card.replyBody : card.commentBody}>
-          {parent && (
-            <a
-              class={styles.parent}
-              href={
-                thread.comments.some(c => c.id === parent.id)
-                  ? '#comment-' + parent.id
-                  : commentUrl(permalink(), parent.id)
-              }
-            >
-              <ReplyIcon /> In reply to @{parent.author.login}
+        <div class={entry.reply ? card.replyBody : card.commentBody}>
+          {entry.comment.parent && (
+            <a class={styles.parent} href={parentHref(entry.comment.parent.id)}>
+              <ReplyIcon /> In reply to @{entry.comment.parent.author.login}
             </a>
           )}
-          {editing(comment.id) === 'edit' ? (
+          {editing(entry.comment.id) === 'edit' ? (
             <Composer
               kind="comment"
-              url={url}
-              original={comment}
+              url={url()}
+              original={entry.comment}
               onCancel={close}
-              onSubmit={({body}) => editComment(comment, body)}
+              onSubmit={({body}) => editComment(entry.comment, body)}
             />
           ) : (
-            <Markdown text={comment.body} />
+            <Markdown text={entry.comment.body} />
           )}
         </div>
-        <footer class={reply ? card.replyFooter : card.commentFooter}>
+        <footer class={entry.reply ? card.replyFooter : card.commentFooter}>
           <div class={styles.commentActions}>
             <ForumReactions
-              post={post}
-              comment={comment}
-              session={session}
-              onChange={value => updateComment(comment.id, value)}
+              post={thread.post}
+              comment={entry.comment}
+              session={props.session}
+              onChange={value => updateComment(entry.comment.id, value)}
             />
-            {reply && viewer && !post.locked && (
+            {entry.reply && props.session.viewer && !thread.post.locked && (
               <Button
                 size="small"
                 variant="invisible"
                 leadingVisual={ReplyIcon}
                 disabled={blocked()}
-                onClick={e => open(e, 'reply', comment.id)}
+                onClick={e => open(e, 'reply', entry.comment.id)}
               >
                 Reply
               </Button>
             )}
-            {viewer?.id === comment.author.id && !post.locked && (
-              <Button size="small" variant="invisible" disabled={blocked()} onClick={e => open(e, 'edit', comment.id)}>
+            {props.session.viewer?.id === entry.comment.author.id && !thread.post.locked && (
+              <Button
+                size="small"
+                variant="invisible"
+                disabled={blocked()}
+                onClick={e => open(e, 'edit', entry.comment.id)}
+              >
                 Edit comment
               </Button>
             )}
           </div>
-          {!!props.count && (
+          {!!entry.count && (
             <span class={card.replyCount}>
-              {props.count} {props.count === 1 ? 'reply' : 'replies'}
+              {entry.count} {entry.count === 1 ? 'reply' : 'replies'}
             </span>
           )}
         </footer>
-        {reply && editing(comment.id) === 'reply' && replyEditor(comment)}
+        {entry.reply && editing(entry.comment.id) === 'reply' && replyEditor(entry.comment)}
       </>
     )
   }
 
   return (
     <main class={styles.page}>
-      <Metadata title={post.title} canonical={pageUrl()} description={post.excerpt} thread={thread} />
+      <Metadata title={thread.post.title} canonical={pageUrl()} description={thread.post.excerpt} thread={thread} />
       <Back />
       <article class={styles.post}>
-        <h1>{post.title}</h1>
+        <h1>{thread.post.title}</h1>
         <div class={styles.actions}>
-          <Author author={post.author} createdAt={post.createdAt} editedAt={post.editedAt} locked={post.locked} />
-          <BylineFollow author={post.author} following={following} viewer={viewer} />
-          {post.topic && <Topic name={post.topic} />}
-          {viewer && <BookmarkButton entry={post} />}
+          <Author
+            author={thread.post.author}
+            createdAt={thread.post.createdAt}
+            editedAt={thread.post.editedAt}
+            locked={thread.post.locked}
+          />
+          <BylineFollow author={thread.post.author} following={props.following} viewer={props.session.viewer} />
+          {thread.post.topic && <Topic name={thread.post.topic} />}
+          {props.session.viewer && <BookmarkButton entry={thread.post} />}
         </div>
-        {editing(post.id) === 'edit' ? (
-          <Composer kind="post" url={url} original={post} onCancel={close} onSubmit={editPost} />
+        {editing(thread.post.id) === 'edit' ? (
+          <Composer kind="post" url={url()} original={thread.post} onCancel={close} onSubmit={editPost} />
         ) : (
-          <Markdown text={post.body} />
+          <Markdown text={thread.post.body} />
         )}
         <div class={styles.actions}>
           <ForumReactions
-            post={post}
-            session={session}
+            post={thread.post}
+            session={props.session}
             onChange={value =>
               setThread(current => {
                 Object.assign(current.post, value)
               })
             }
           />
-          {!post.locked && viewer?.id === post.author.id && (
+          {!thread.post.locked && props.session.viewer?.id === thread.post.author.id && (
             <Button
               size="small"
               leadingVisual={PencilIcon}
               disabled={blocked()}
-              onClick={e => open(e, 'edit', post.id)}
+              onClick={e => open(e, 'edit', thread.post.id)}
             >
               Edit post
             </Button>
           )}
-          {moderator && (
+          {props.session.moderator && (
             <Button
               size="small"
-              leadingVisual={post.locked ? UnlockIcon : LockIcon}
+              leadingVisual={thread.post.locked ? UnlockIcon : LockIcon}
               disabled={blocked()}
               onClick={toggleLock}
             >
-              {post.locked ? 'Unlock' : 'Lock'} discussion
+              {thread.post.locked ? 'Unlock' : 'Lock'} discussion
             </Button>
           )}
-          {(moderator || viewer?.id === post.author.id) && (
+          {(props.session.moderator || props.session.viewer?.id === thread.post.author.id) && (
             <Button size="small" leadingVisual={TrashIcon} disabled={blocked()} onClick={() => remove()}>
               Delete post
             </Button>
@@ -343,11 +356,11 @@ export function DiscussionPage({initial, session, following, archive, canonical}
       </article>
       <section aria-labelledby="comments">
         <h2 id="comments" class={styles.count}>
-          {post.commentCount} {post.commentCount === 1 ? 'comment' : 'comments'}
+          {thread.post.commentCount} {thread.post.commentCount === 1 ? 'comment' : 'comments'}
         </h2>
         {error() && <p role="alert">{error()}</p>}
-        {next && (
-          <LinkButton block href={permalink() + '?cursor=' + encodeURIComponent(next) + '#comments'}>
+        {thread.next && (
+          <LinkButton block href={permalink() + '?cursor=' + encodeURIComponent(thread.next) + '#comments'}>
             Earlier comments
           </LinkButton>
         )}
@@ -358,7 +371,7 @@ export function DiscussionPage({initial, session, following, archive, canonical}
                 class={card.commentArticle}
                 id={'comment-' + group().root.id}
                 tabindex={-1}
-                data-viewer-authored={viewer?.id === group().root.author.id ? 'true' : undefined}
+                data-viewer-authored={props.session.viewer?.id === group().root.author.id ? 'true' : undefined}
               >
                 <Entry comment={group().root} reply={false} count={group().replies.length} />
                 {group().replies.length > 0 && (
@@ -367,7 +380,7 @@ export function DiscussionPage({initial, session, following, archive, canonical}
                       {reply => (
                         <li
                           class={card.reply}
-                          data-viewer-authored={viewer?.id === reply.author.id ? 'true' : undefined}
+                          data-viewer-authored={props.session.viewer?.id === reply.author.id ? 'true' : undefined}
                         >
                           <div id={'comment-' + reply.id} tabindex={-1}>
                             <Entry comment={reply} reply />
@@ -377,7 +390,7 @@ export function DiscussionPage({initial, session, following, archive, canonical}
                     </For>
                   </ol>
                 )}
-                {viewer && !post.locked && (
+                {props.session.viewer && !thread.post.locked && (
                   <div class={card.replyArea}>
                     <button
                       type="button"
@@ -395,20 +408,20 @@ export function DiscussionPage({initial, session, following, archive, canonical}
             </div>
           )}
         </For>
-        {archive ? (
+        {props.archive ? (
           <LinkButton block href={permalink() + '#comments'}>
             Latest comments
           </LinkButton>
-        ) : post.locked ? (
+        ) : thread.post.locked ? (
           <p class={styles.notice}>
             <LockIcon />
             This discussion is locked.
           </p>
-        ) : viewer ? (
-          <Composer kind="comment" url={url} onSubmit={({body}) => addComment(body)} />
+        ) : props.session.viewer ? (
+          <Composer kind="comment" url={url()} onSubmit={({body}) => addComment(body)} />
         ) : (
           <div class={styles.notice}>
-            <SignIn demo={session.demo} post={post.id} /> to join the conversation.
+            <SignIn demo={props.session.demo} post={thread.post.id} /> to join the conversation.
           </div>
         )}
       </section>

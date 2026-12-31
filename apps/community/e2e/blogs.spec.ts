@@ -182,7 +182,8 @@ test('connects a Pages blog, syncs and disconnects it without changing the origi
     await expect(page.getByRole('heading', {name: title})).toBeVisible()
     await page.goto('/articles?q=' + encodeURIComponent('Old bridges in ' + repo))
     await page.getByRole('link', {name: 'Old bridges in ' + repo, exact: true}).click()
-    await expect(page.getByRole('heading', {name: 'Old bridges in ' + repo})).toBeVisible()
+    // The listing already contains the same title in an h2. Wait for the article itself.
+    await expect(page.getByRole('heading', {level: 1, name: 'Old bridges in ' + repo})).toBeVisible()
     await expect(discussion).toHaveCount(0)
     await page.goto('/blogs')
     page.once('dialog', d => d.accept())

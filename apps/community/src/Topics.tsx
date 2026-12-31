@@ -1,4 +1,4 @@
-import {createSignal} from 'solid-js'
+import {createSignal, For} from 'solid-js'
 import {ArrowLeftIcon, SearchIcon} from './controls/Icons'
 import {Button, LinkButton, TextInput} from './controls/Fields'
 import type {Session} from './api'
@@ -12,15 +12,19 @@ import styles from './Community.module.css'
 import local from './Topics.module.css'
 
 export function TopicStats(props: {item: TopicSummary}) {
-  return !props.item.count ? (
-    <p class={local.stats}>No posts available</p>
-  ) : (
+  return (
     <p class={local.stats}>
-      {props.item.count} {props.item.count === 1 ? 'post' : 'posts'}
-      {props.item.latest !== null && (
+      {!props.item.count ? (
+        'No posts available'
+      ) : (
         <>
-          {' '}
-          · Latest <Timestamp time={props.item.latest} />
+          {props.item.count} {props.item.count === 1 ? 'post' : 'posts'}
+          {props.item.latest !== null && (
+            <>
+              {' '}
+              · Latest <Timestamp time={props.item.latest} />
+            </>
+          )}
         </>
       )}
     </p>
@@ -30,21 +34,23 @@ export function TopicStats(props: {item: TopicSummary}) {
 function TopicRows(props: {items: TopicSummary[]; signedIn: boolean; onChange?: (following: boolean) => void}) {
   return (
     <ul class={local.list}>
-      {props.items.map(item => (
-        <li>
-          <div>
-            {item.count ? (
-              <a class={local.name} href={topicUrl(item.topic)}>
-                #{item.topic}
-              </a>
-            ) : (
-              <strong class={local.name}>#{item.topic}</strong>
-            )}
-            <TopicStats item={item} />
-          </div>
-          {props.signedIn && <FollowTopic item={item} onChange={props.onChange} />}
-        </li>
-      ))}
+      <For each={props.items}>
+        {item => (
+          <li>
+            <div>
+              {item.count ? (
+                <a class={local.name} href={topicUrl(item.topic)}>
+                  #{item.topic}
+                </a>
+              ) : (
+                <strong class={local.name}>#{item.topic}</strong>
+              )}
+              <TopicStats item={item} />
+            </div>
+            {props.signedIn && <FollowTopic item={item} onChange={props.onChange} />}
+          </li>
+        )}
+      </For>
     </ul>
   )
 }
@@ -85,20 +91,23 @@ interface Props {
 }
 
 export function TopicsPage(props: Props) {
-  const path = props.following ? '/following/topics' : '/topics'
-  const noindex = props.following || props.archive || !!props.q
-  const canonical = noindex ? undefined : props.canonical
-  const description = props.following ? undefined : 'Explore articles and discussions by topic on Slug Community.'
-  const heading = props.following ? 'Topics you follow' : 'Topics'
+  const path = () => (props.following ? '/following/topics' : '/topics')
+  const noindex = () => props.following || props.archive || !!props.q
+  const heading = () => (props.following ? 'Topics you follow' : 'Topics')
   function href(cursor?: string) {
     const params = new URLSearchParams()
     if (props.q) params.set('q', props.q)
     if (cursor) params.set('cursor', cursor)
-    return path + (params.size ? '?' + params : '')
+    return path() + (params.size ? '?' + params : '')
   }
   return (
     <RenderTime value={props.now}>
-      <Metadata title={heading} canonical={canonical} noindex={noindex} description={description} />
+      <Metadata
+        title={heading()}
+        canonical={noindex() ? undefined : props.canonical}
+        noindex={noindex()}
+        description={props.following ? undefined : 'Explore articles and discussions by topic on Slug Community.'}
+      />
       <Header session={props.session} topics following={props.following} />
       <main class={styles.page}>
         {props.following && (
@@ -107,7 +116,7 @@ export function TopicsPage(props: Props) {
           </a>
         )}
         <div class={styles.row}>
-          <h1>{heading}</h1>
+          <h1>{heading()}</h1>
           {props.following ? (
             <LinkButton href="/topics">Browse topics</LinkButton>
           ) : (
@@ -120,7 +129,7 @@ export function TopicsPage(props: Props) {
             : 'Explore articles and discussions by subject. Follow topics to add their posts to your feed.'}
         </p>
         <search>
-          <form method="get" action={path} class={local.search}>
+          <form method="get" action={path()} class={local.search}>
             <label class={styles.visuallyHidden} for="topic-search">
               Search topics
             </label>
@@ -144,7 +153,7 @@ export function TopicsPage(props: Props) {
           <span>
             {props.list.total} {props.list.total === 1 ? 'topic' : 'topics'}
           </span>
-          {props.q && <a href={path}>Clear search</a>}
+          {props.q && <a href={path()}>Clear search</a>}
           {props.archive && <a href={href()}>First page</a>}
         </div>
         {props.list.items.length ? (

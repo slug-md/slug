@@ -37,6 +37,7 @@ function icon(svg: string) {
       aria-label={props['aria-label']}
       role={props['aria-label'] ? 'img' : undefined}
       style={{width: (props.size ?? 16) + 'px', height: (props.size ?? 16) + 'px'}}
+      // oxlint-disable-next-line solid/no-innerhtml -- Only the Octicons SVG imports above reach this helper.
       innerHTML={svg}
     />
   )

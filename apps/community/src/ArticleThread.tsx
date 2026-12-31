@@ -6,7 +6,7 @@ const loadThread = import.meta.env.SSR ? undefined : () => import('comments/inli
 
 // Only mount a discussion for articles served by the bound Comments service.
 // The original thread stays reachable without JS or if the module fails to load.
-export function ArticleThread({threadUrl, returnPath}: {threadUrl: string; returnPath: string}) {
+export function ArticleThread(props: {threadUrl: string; returnPath: string}) {
   let host!: HTMLDivElement
   const [mounted, setMounted] = createSignal(false)
   onSettled(() => {
@@ -15,7 +15,7 @@ export function ArticleThread({threadUrl, returnPath}: {threadUrl: string; retur
     loadThread?.()
       .then(({mountDiscussion}) => {
         if (!active) return
-        const source = new URL(threadUrl).searchParams
+        const source = new URL(props.threadUrl).searchParams
         const params = new URLSearchParams()
         for (const name of ['owner', 'repo', 'article', 'category']) {
           const value = source.get(name)
@@ -23,7 +23,7 @@ export function ArticleThread({threadUrl, returnPath}: {threadUrl: string; retur
         }
         dispose = mountDiscussion(host, {
           query: params.toString(),
-          loginUrl: loginUrl({reader: returnPath}),
+          loginUrl: loginUrl({reader: props.returnPath}),
           language: 'en',
         })
         setMounted(true)
@@ -40,7 +40,7 @@ export function ArticleThread({threadUrl, returnPath}: {threadUrl: string; retur
   return (
     <>
       {!mounted() && (
-        <a href={threadUrl} rel="ugc noreferrer">
+        <a href={props.threadUrl} rel="ugc noreferrer">
           Open the comment thread
         </a>
       )}
