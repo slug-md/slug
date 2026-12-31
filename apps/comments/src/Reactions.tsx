@@ -1,6 +1,7 @@
 import type {ReactionContent} from '@slug/contract'
 import clsx from 'clsx'
-import {createEffect, createMemo, createSignal, For, onSettled, Show} from 'solid-js'
+import {createEffect, createMemo, createSignal, createUniqueId, For, omit, onSettled, Show} from 'solid-js'
+import type {ComponentProps} from '@solidjs/web'
 import {Icon} from './Icon'
 import {useCommentMessages} from './i18n'
 import type {Reaction} from './types'
@@ -31,6 +32,7 @@ function toggleReactionGroups(groups: Reaction[], content: ReactionContent): Rea
 }
 
 export interface ReactionsProps {
+  signInUrl?: string
   upvoteCount?: number
   viewerHasUpvoted?: boolean
   canUpvote?: boolean
@@ -45,12 +47,29 @@ export interface ReactionsProps {
 // props (or the previous props after an error) become visible again.
 type Pending = {groups: Reaction[]} | {count: number; upvoted: boolean}
 
+// Signed-out forum readers can follow the sign-in link without JavaScript.
+// The comments iframe has its own login flow and shows disabled buttons.
+function Action(props: ComponentProps<'button'> & {signInUrl?: string; signInLabel: string}) {
+  const rest = omit(props, 'signInUrl', 'signInLabel', 'children')
+  return props.signInUrl ? (
+    <a href={props.signInUrl} class={props.class} aria-label={props.signInLabel}>
+      {props.children}
+    </a>
+  ) : (
+    <button type="button" {...rest}>
+      {props.children}
+    </button>
+  )
+}
+
 export function Reactions(props: ReactionsProps) {
   const messages = useCommentMessages()
   const [open, setOpen] = createSignal(false)
   const [pending, setPending] = createSignal<Pending | null>(null)
   let menuContainer!: HTMLDivElement
   let trigger!: HTMLButtonElement
+  let menu!: HTMLDivElement
+  const anchor = '--reactions-' + createUniqueId().replace(/[^a-zA-Z0-9_-]/g, '')
 
   function reactionLabel(content: ReactionContent) {
     if (content === 'THUMBS_UP') return '+1'
@@ -80,7 +99,27 @@ export function Reactions(props: ReactionsProps) {
     }
     document.addEventListener('pointerdown', dismissOutside)
     document.addEventListener('focusin', dismissOutside)
+    // Position the picker within the viewport on narrow, nested replies.
+    // Older browsers need a fallback for CSS anchor positioning.
+    function placeMenu() {
+      const rect = trigger.getBoundingClientRect()
+      const left = rect.left + (rect.width - menu.offsetWidth) / 2
+      const below = window.innerHeight - rect.bottom
+      const room = menu.offsetHeight + 8
+      const bottom =
+        props.position === 'bottom' ? below >= room || below > rect.top : rect.top < room && below > rect.top
+      const top = bottom ? rect.bottom + 8 : rect.top - room
+      menu.style.left = Math.max(8, Math.min(document.documentElement.clientWidth - menu.offsetWidth - 8, left)) + 'px'
+      menu.style.top = Math.max(8, Math.min(window.innerHeight - room, top)) + 'px'
+    }
+    if (!CSS.supports('(position-area: block-start span-all) and (justify-self: anchor-center)')) {
+      placeMenu()
+      window.addEventListener('resize', placeMenu)
+      window.addEventListener('scroll', placeMenu, true)
+    }
     return () => {
+      window.removeEventListener('resize', placeMenu)
+      window.removeEventListener('scroll', placeMenu, true)
       document.removeEventListener('pointerdown', dismissOutside)
       document.removeEventListener('focusin', dismissOutside)
     }
@@ -150,8 +189,9 @@ export function Reactions(props: ReactionsProps) {
   return (
     <div class={styles.container}>
       <Show when={upvote().count !== undefined}>
-        <button
-          type="button"
+        <Action
+          signInUrl={props.signInUrl}
+          signInLabel={`Sign in to upvote (${upvote().count})`}
           class={styles.upvoteButton}
           aria-label={`${messages().upvote} (${upvote().count})`}
           aria-pressed={upvote().upvoted ? 'true' : 'false'}
@@ -160,13 +200,15 @@ export function Reactions(props: ReactionsProps) {
         >
           <Icon name="arrow-up" />
           <span class={styles.upvoteCount}>{upvote().count}</span>
-        </button>
+        </Action>
       </Show>
 
       <div ref={element => (menuContainer = element)} class={styles.menuContainer}>
-        <button
+        <Action
+          signInUrl={props.signInUrl}
+          signInLabel="Sign in to react"
           ref={element => (trigger = element)}
-          type="button"
+          style={{'anchor-name': anchor}}
           class={styles.reactionToggle}
           aria-label={messages().addReaction}
           aria-haspopup="menu"
@@ -190,10 +232,12 @@ export function Reactions(props: ReactionsProps) {
           }}
         >
           <Icon name="smiley" />
-        </button>
+        </Action>
 
         <Show when={open()}>
           <div
+            ref={element => (menu = element)}
+            style={{'position-anchor': anchor}}
             role="menu"
             aria-label={messages().pickReaction}
             class={clsx(styles.dropdownMenu, props.position === 'bottom' && styles.dropdownMenuBottom)}
@@ -219,8 +263,9 @@ export function Reactions(props: ReactionsProps) {
 
       <For each={activeReactions()} keyed={item => item.content}>
         {item => (
-          <button
-            type="button"
+          <Action
+            signInUrl={props.signInUrl}
+            signInLabel={`Sign in to react with ${reactionLabel(item().content)} (${item().group.reactors.totalCount})`}
             class={styles.reactionButton}
             aria-label={`${reactionLabel(item().content)} (${item().group.reactors.totalCount})`}
             aria-pressed={item().group.viewerHasReacted ? 'true' : 'false'}
@@ -229,7 +274,7 @@ export function Reactions(props: ReactionsProps) {
           >
             <span aria-hidden="true">{item().emoji}</span>
             <span class={styles.reactionCount}>{item().group.reactors.totalCount}</span>
-          </button>
+          </Action>
         )}
       </For>
     </div>

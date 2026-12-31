@@ -6,8 +6,11 @@
 }
 
 .menuContainer {
-  position: relative;
   display: inline-flex;
+}
+
+.container :any-link {
+  text-decoration: none;
 }
 
 .reactionToggle {
@@ -33,15 +36,17 @@
 }
 
 .dropdownMenu {
-  position: absolute;
-  inset-inline-start: 0;
-  inset-block-end: calc(100% + var(--base-size-8));
+  position: fixed;
+  inset: auto;
   z-index: 20;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   inline-size: max-content;
-  max-inline-size: calc(100vw - var(--base-size-32));
+  max-inline-size: calc(100vw - var(--base-size-16));
+  max-block-size: calc(100vh - var(--base-size-16));
+  overflow: auto;
+  justify-content: center;
   padding-inline: var(--base-size-2);
   border: var(--borderWidth-thin) solid var(--borderColor-default);
   border-radius: var(--borderRadius-medium);
@@ -49,11 +54,17 @@
   background-color: var(--bgColor-default);
 }
 
-.dropdownMenuBottom {
-  inset-block-start: calc(100% + var(--base-size-8));
-  inset-block-end: auto;
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
+@supports (position-area: block-start span-all) and (justify-self: anchor-center) {
+  .dropdownMenu {
+    position-area: block-start span-all;
+    justify-self: anchor-center;
+    position-try-fallbacks: flip-block;
+    margin: var(--base-size-8);
+  }
+
+  .dropdownMenuBottom {
+    position-area: block-end span-all;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -111,3 +111,31 @@
 .invisible:disabled > [aria-hidden] {
   color: var(--button-invisible-iconColor-disabled);
 }
+
+.block {
+  inline-size: 100%;
+}
+
+.danger {
+  background-color: var(--button-danger-bgColor-rest);
+  border-color: var(--button-danger-borderColor-rest);
+  color: var(--button-danger-fgColor-rest);
+}
+
+.danger:hover {
+  background-color: var(--button-danger-bgColor-hover);
+  border-color: var(--button-danger-borderColor-hover);
+  color: var(--button-danger-fgColor-hover);
+}
+
+.danger:active {
+  background-color: var(--button-danger-bgColor-active);
+  border-color: var(--button-danger-borderColor-active);
+  color: var(--button-danger-fgColor-active);
+}
+
+.danger:disabled {
+  background-color: var(--button-danger-bgColor-disabled);
+  border-color: var(--button-danger-borderColor-rest);
+  color: var(--button-danger-fgColor-disabled);
+}
