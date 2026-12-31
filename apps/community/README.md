@@ -1,6 +1,6 @@
 # Slug Community
 
-Community is an optional forum and article reader. Its Cloudflare Worker renders the forum with Vinext and stores profiles, follows, bookmarks, reading lists, posts, comments, upvotes, reactions and locks in its own D1 database. Anyone can read, search and follow links with JavaScript disabled. Signing in with GitHub lets a reader participate without a blog, a repository or a GitHub App installation of their own. Forum activity never creates or updates a GitHub Discussion.
+Community is an optional forum and article reader built with Solid 2, Solid Router and Vite. Its Cloudflare Worker renders pages on the server and stores profiles, follows, bookmarks, reading lists, posts, comments, upvotes, reactions and locks in its own D1 database. Anyone can read, search and follow links with JavaScript disabled. Signing in with GitHub lets a reader participate without a blog, a repository or a GitHub App installation of their own. Forum activity never creates or updates a GitHub Discussion.
 
 ## Try it locally
 
@@ -14,17 +14,21 @@ To try aggregation, open **river → Manage blogs**, enter `journal` and choose 
 
 [The demo entry point](worker/local.ts) only serves loopback hosts. The [production Worker](worker/index.ts) uses the Comments service binding for identity and Pages verification. It has no demo account.
 
+To build for production without deploying, run `pnpm --filter community build` from the workspace root. [Vite](vite.config.ts) builds the browser entry in `apps/community/dist/client` first. The Worker build in `apps/community/dist/server` uses the client manifest to reference the matching scripts and styles. The demo and Playwright use separate builds under `apps/community/out/demo` and `apps/community/out/e2e`.
+
 ## Rendering and discovery
 
-The [Vinext Pages Router](pages) renders HTML on each request. The [page loaders](worker/render.ts) read D1 directly through the same queries as the JSON API. React hydrates the page for saving posts, following authors, writing, voting, reacting, moderation and sign-out. Controls that need JavaScript stay disabled until their handlers are ready.
+The Worker and browser share a [Solid Router route table](src/router.ts). For a document request, the [page loaders](worker/render.ts) use the same D1 queries as the JSON API. The [server renderer](worker/server.tsx) renders the [Solid pages](pages) and [metadata](src/Metadata.tsx) and embeds the page data needed for hydration. The [browser entry](src/client.tsx) reuses the rendered article body to avoid sending a second copy. Controls for writing, voting, following and other changes stay disabled until their handlers are ready.
+
+After hydration, the [app](src/App.tsx) handles internal page links with Solid Router. It requests fresh page data from the same URL with `Accept: application/vnd.slug.community+json`, including on Back and Forward. A redirect, failed request or mismatched client version triggers a full document load. OAuth, hosted threads, feeds, downloads and links inside Markdown use normal browser navigation.
 
 - `/` and `/topics/<topic>` support search, filters and links to older posts. Search results and the composer at `/new` have a `noindex` directive.
-- `/articles` lists connected blogs’ posts. A full article opens at `/articles/<uuid>/<slug>`. Articles with an older title redirect to the current slug. The [reader](pages/articles) renders the complete text and table of contents without JavaScript.
+- `/articles` lists connected blogs’ posts. A full article opens at `/articles/<uuid>/<slug>`. Articles with an older title redirect to the current slug. The [reader](pages/Article.tsx) renders the complete text and table of contents without JavaScript.
 - `/discussions/<uuid>/<slug>` includes the post and a page of replies. The UUID identifies the discussion. An outdated title slug redirects to the current URL. Deleted discussions return HTTP 404.
 - Old `?post=`, `?topic=` and `?new=1` links, including sign-in returns from Comments, redirect to the new paths.
 - Public pages include canonical links and Open Graph metadata. Discussion pages also include `DiscussionForumPosting` JSON-LD. `/robots.txt` points to `/sitemap.xml`, which lists native discussions, the topic directory and public topics from both articles and discussions. `/feed.xml` is an Atom feed of the latest 20 discussions.
 
-HTML and API responses use `private, no-store` because they can include viewer-specific controls, votes and reactions. Anonymous requests to Community pages do not require a Comments lookup. Vinext serves Community assets under `/community-assets/`. The Worker forwards `/thread/` and its hashed `/assets/` scripts and styles to Comments. Each thread document keeps its own framing policy.
+HTML, page data and API responses use `private, no-store` because they can include viewer-specific controls, votes and reactions. Anonymous requests to Community pages do not require a Comments lookup. The Worker serves Community scripts and styles under `/community-assets/` and forwards `/thread/` and its hashed `/assets/` scripts and styles to Comments. Each thread document keeps its own framing policy.
 
 ## Profiles, edits and replies
 
@@ -64,7 +68,7 @@ Signed-in readers can upvote discussions and top-level comments once each. Selec
 
 Use the smiley to add any of the eight reactions (👍 👎 😄 🎉 😕 ❤️ 🚀 👀). Each reader can add each emoji once per contribution. Select a highlighted emoji to remove it. A thumbs-up is separate from an upvote, and a thumbs-down never subtracts a vote. The feed stays chronological.
 
-Native discussions use [React controls](src/controls) with Primer tokens, comment cards, reply timelines, Write and Preview tabs, upvotes and emoji pickers. Community renders their Markdown locally and handles permissions and writes in its own Worker.
+Native discussions use [Solid controls](src/controls) with Primer tokens and CSS modules for comment cards, reply timelines and the Write and Preview tabs. Community shares [buttons](../comments/src/Button.tsx) and [reaction controls](../comments/src/Reactions.tsx) with Comments. Community renders Markdown locally and handles permissions and writes in its own Worker.
 
 ## Feed and ownership
 
@@ -151,7 +155,7 @@ Existing single-object copies remain readable. No D1 migration or reimport is ne
 
 Links and external media resolve against the original article. The reader serves local PNG, JPEG, GIF, WebP and AVIF images up to 8 MiB through `/article-media/`. It verifies the published bytes on first access and caches them in R2 for the active article revision. Larger images and other formats keep their publisher URLs. Math and Mermaid use static SVG with a restricted set of shapes. Publisher scripts, custom styles and interactive SVG are removed.
 
-**Comments** jumps to the [discussion below the article](src/ArticleThread.tsx). Vinext renders the article and a link to the original thread. For a recognized Comments origin, React loads the [Solid 2 discussion](../comments/src/inline.tsx) into a dedicated element after hydration and disposes it when the reader unmounts. The discussion uses the original Pages article identity, including the shared destination for translations. Community owns the document title, navigation, sign-out and sign-in return path. MathJax and Mermaid load only for comments that need them. Sign in with GitHub to comment, reply, upvote or react. The reader links to the hosted thread when JavaScript is off or the comments origin belongs to another service. An article with comments disabled has no discussion controls. Forum actions and moderator roles apply only to native forum posts.
+**Comments** jumps to the [discussion below the article](src/ArticleThread.tsx). The Worker renders the article and a link to the original thread. For a recognized Comments origin, the reader loads the [inline discussion](../comments/src/inline.tsx) after hydration and disposes it when you leave the page. The discussion uses the original Pages article identity, including the shared destination for translations. Community owns the document title, navigation, sign-out and sign-in return path. MathJax and Mermaid load only for comments that need them. Sign in with GitHub to comment, reply, upvote or react. The hosted thread link stays available if JavaScript is off, the discussion fails to load or the comments origin belongs to another service. An article with comments disabled has no discussion controls. Forum actions and moderator roles apply only to native forum posts.
 
 ## Host the forum
 
@@ -176,6 +180,8 @@ On the public host, check that the feed starts empty, sign in from **New post** 
 
 ## Checks
 
+Stop the demo and run each command separately from the workspace root. Let each build or browser suite finish before starting the next.
+
 ```sh
 pnpm verify
 pnpm test:workers
@@ -184,7 +190,7 @@ pnpm exec playwright test -c apps/community/playwright.config.ts
 pnpm exec playwright test -c apps/comments/playwright.config.ts
 ```
 
-`pnpm test:workers` builds both production apps and starts them together on loopback with a temporary Comments database. It checks the real service binding, thread assets, frame policy, anonymous and invalid sessions, OAuth redirect and private route isolation. It stops before contacting GitHub.
+`pnpm test:workers` builds both production apps and starts them together on loopback with a temporary Comments database. It checks server-rendered Community HTML, the content security policy, hashed client assets, private navigation data and HTTP 404 responses. It also checks the real service binding, thread assets, frame policy, anonymous and invalid sessions, OAuth redirect and private route isolation. It stops before contacting GitHub.
 
 Vitest uses local D1 and R2 for concurrent writes, moderation, pagination, article publication, image integrity and cleanup. Playwright uses an isolated local database under `.wrangler/e2e` and runs Chromium, Firefox and WebKit with and without JavaScript. No Cloudflare account or GitHub credentials are required for these checks.
 
