@@ -1,15 +1,12 @@
-// Build dist/pages and dist/solid from the same sample before running this script.
 import assert from 'node:assert/strict'
 import {chromium, type Browser, type CDPSession, type Page} from '@playwright/test'
-import {basePath, rounds, routeDelayMs, serve, newSample, measureBytes, medians} from './bench-browser'
+import {basePath, rounds, routeDelayMs, servePublications, newSample, measureBytes, medians} from './bench-browser'
 
 const rates = (process.env.RATES ?? '1,4').split(',').map(Number)
 const intentMs = Number(process.env.INTENT_MS ?? 0)
 assert(Number.isSafeInteger(intentMs) && intentMs >= 0)
 assert(rates.every(rate => Number.isFinite(rate) && rate >= 1))
 const routes = {home: '/', listing: '/posts/', article: '/posts/welcome'}
-const inputs = {vinext: 'pages', solid: 'solid'}
-type Variant = keyof typeof inputs
 type Route = keyof typeof routes
 const viewport = {width: 1280, height: 900}
 
@@ -40,7 +37,7 @@ async function navigate(page: Page, back: boolean) {
   )
 }
 
-async function sample(browser: Browser, origin: string, variant: Variant, route: Route, rate: number) {
+async function sample(browser: Browser, origin: string, variant: string, route: Route, rate: number) {
   const {context, page, responses, errors} = await newSample(browser, origin, viewport)
   try {
     const cdp = await context.newCDPSession(page)
@@ -57,7 +54,7 @@ async function sample(browser: Browser, origin: string, variant: Variant, route:
         }
         return performance.now()
       },
-      variant === 'solid' ? 'html[data-solid-ready]' : 'button[aria-keyshortcuts]',
+      variant !== 'vinext' ? 'html[data-solid-ready]' : 'button[aria-keyshortcuts]',
     )
     await page.waitForTimeout(150 + routeDelayMs)
     const end = await metrics(cdp)
@@ -103,25 +100,24 @@ async function sample(browser: Browser, origin: string, variant: Variant, route:
 
 type Row = Record<string, number>
 const browser = await chromium.launch()
-const servers: Awaited<ReturnType<typeof serve>>[] = []
+const servers = await servePublications().catch(async error => {
+  await browser.close()
+  throw error
+})
 try {
-  const vinext = await serve(inputs.vinext)
-  servers.push(vinext)
-  const solid = await serve(inputs.solid)
-  servers.push(solid)
+  const order = [...servers.keys()]
   const results = []
   for (const rate of rates) {
     for (const route of Object.keys(routes) as Route[]) {
       if ((routeDelayMs || intentMs) && route !== 'listing') continue
-      const rows: Record<Variant, Row[]> = {vinext: [], solid: []}
-      const order: Variant[] = ['vinext', 'solid']
+      const rows: Record<string, Row[]> = Object.fromEntries(order.map(key => [key, []]))
       for (let i = -1; i < rounds; i++) {
         for (const variant of i % 2 ? [...order].reverse() : order) {
-          const row = await sample(browser, (variant === 'vinext' ? vinext : solid).origin, variant, route, rate)
+          const row = await sample(browser, servers.get(variant)!.origin, variant, route, rate)
           if (i >= 0) rows[variant].push(row)
         }
       }
-      const median = {vinext: medians(rows.vinext), solid: medians(rows.solid)}
+      const median = Object.fromEntries(order.map(key => [key, medians(rows[key])]))
       results.push({rate, route, median, rows})
       console.error(rate + 'x ' + route, median)
     }
@@ -144,5 +140,5 @@ try {
     ),
   )
 } finally {
-  await Promise.all([browser.close(), ...servers.map(server => server.close())])
+  await Promise.all([browser.close(), ...[...servers.values()].map(server => server.close())])
 }

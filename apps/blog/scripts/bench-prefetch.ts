@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import {setTimeout as delay} from 'node:timers/promises'
 import {chromium, type Browser} from '@playwright/test'
-import {basePath, rounds, routeDelayMs, serve, newSample, measureBytes, medians} from './bench-browser'
+import {basePath, rounds, routeDelayMs, servePublications, newSample, measureBytes, medians} from './bench-browser'
 
 const phone = {width: 390, height: 844}
 const desktop = {width: 1280, height: 900}
@@ -148,11 +148,11 @@ async function sample(browser: Browser, origin: string, vinext: boolean, scenari
 }
 
 const browser = await chromium.launch()
-const servers = new Map<string, Awaited<ReturnType<typeof serve>>>()
+const servers = await servePublications().catch(async error => {
+  await browser.close()
+  throw error
+})
 try {
-  servers.set('vinext', await serve('pages'))
-  if (process.env.SOLID_BASELINE_DIR) servers.set('baseline', await serve(process.env.SOLID_BASELINE_DIR))
-  servers.set('solid', await serve('solid'))
   const order = [...servers.keys()]
   const results = []
   for (const scenario of scenarios) {
