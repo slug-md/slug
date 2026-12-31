@@ -1,6 +1,6 @@
-import {useEffect, useId, useRef, useState} from 'react'
-import {BookmarkFillIcon, BookmarkIcon, ListUnorderedIcon} from '@primer/octicons-react'
-import {Button, TextInput} from '@primer/react'
+import {createSignal, createUniqueId, For, onSettled, Show} from 'solid-js'
+import {BookmarkFillIcon, BookmarkIcon, ListUnorderedIcon} from './controls/Icons'
+import {Button, TextInput} from './controls/Fields'
 import {request} from './api'
 import type {BookmarkDetails, FeedEntry} from './model'
 import {useHydrated} from './shared'
@@ -16,41 +16,40 @@ interface FormProps {
   onCancel?: () => void
 }
 
-export function ListForm({initial, busy, onSubmit, onCancel}: FormProps) {
-  const input = useId()
-  const field = useRef<HTMLInputElement>(null)
-  const inline = !!onCancel
+export function ListForm(props: FormProps) {
+  const input = createUniqueId()
+  const [name, setName] = createSignal(() => props.initial ?? '')
+  let field!: HTMLInputElement
   // The inline editor replaces the button that opened it. The dialog
   // handles its own focus, including while list details are loading.
-  useEffect(() => {
-    if (inline) field.current?.focus()
-  }, [inline])
-  const [name, setName] = useState(initial ?? '')
+  onSettled(() => {
+    if (props.onCancel) field.focus()
+  })
   return (
     <form
-      className={styles.form}
+      class={styles.form}
       onSubmit={async event => {
         event.preventDefault()
-        if (busy || !name.trim()) return
-        if (await onSubmit(name)) setName('')
+        if (props.busy || !name().trim()) return
+        if (await props.onSubmit(name())) setName('')
       }}
     >
-      <label htmlFor={input}>{initial ? 'List name' : 'New list name'}</label>
+      <label for={input}>{props.initial ? 'List name' : 'New list name'}</label>
       <TextInput
         block
-        ref={field}
+        ref={element => (field = element)}
         id={input}
         required
-        value={name}
-        readOnly={busy}
-        onChange={event => setName(event.target.value)}
+        value={name()}
+        readonly={props.busy}
+        onInput={event => setName(event.currentTarget.value)}
       />
-      <div className={styles.controls}>
-        <Button type="submit" disabled={busy || !name.trim()}>
-          {initial ? 'Save name' : 'Create list'}
+      <div class={styles.controls}>
+        <Button type="submit" disabled={props.busy || !name().trim()}>
+          {props.initial ? 'Save name' : 'Create list'}
         </Button>
-        {onCancel && (
-          <Button type="button" variant="invisible" disabled={busy} onClick={onCancel}>
+        {props.onCancel && (
+          <Button type="button" variant="invisible" disabled={props.busy} onClick={props.onCancel}>
             Cancel
           </Button>
         )}
@@ -59,27 +58,28 @@ export function ListForm({initial, busy, onSubmit, onCancel}: FormProps) {
   )
 }
 
-export function BookmarkButton({entry, onChange}: {entry: Target; onChange?: () => void}) {
-  const {kind, id, title} = entry
+export function BookmarkButton(props: {entry: Target; onChange?: () => void}) {
   const ready = useHydrated()
-  const [saved, setSaved] = useState(!!entry.bookmarked)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
-  const dialog = useRef<HTMLDialogElement>(null)
-  const heading = useId()
-  const changed = useRef(false)
-  const [details, setDetails] = useState<BookmarkDetails>()
+  const [saved, setSaved] = createSignal(() => !!props.entry.bookmarked)
+  const [busy, setBusy] = createSignal(false)
+  const [error, setError] = createSignal('')
+  const [message, setMessage] = createSignal('')
+  const [details, setDetails] = createSignal<BookmarkDetails>()
+  const heading = createUniqueId()
+  let dialog!: HTMLDialogElement
+  let changed = false
 
   async function toggle() {
-    if (busy) return
+    if (busy()) return
     setBusy(true)
     setError('')
+    const {kind, id} = props.entry
+    const next = !saved()
     try {
-      await request('/api/bookmarks', {action: 'save', kind, id, saved: !saved})
-      setSaved(!saved)
-      setMessage(saved ? 'Bookmark removed.' : 'Saved to Bookmarks.')
-      onChange?.()
+      await request('/api/bookmarks', {action: 'save', kind, id, saved: next})
+      setSaved(next)
+      setMessage(next ? 'Saved to Bookmarks.' : 'Bookmark removed.')
+      props.onChange?.()
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -88,44 +88,47 @@ export function BookmarkButton({entry, onChange}: {entry: Target; onChange?: () 
   }
 
   async function openLists() {
-    if (busy) return
+    if (busy()) return
     setError('')
     setBusy(true)
     setDetails(undefined)
-    dialog.current?.showModal()
+    dialog.showModal()
+    const {kind, id} = props.entry
     try {
       const item = await request<BookmarkDetails>('/api/bookmarks/item?' + new URLSearchParams({kind, id}))
-      if (!dialog.current?.open) return
+      if (!dialog.open) return
       if (!item.saved) {
-        dialog.current?.close()
+        dialog.close()
         setSaved(false)
-        onChange?.()
+        props.onChange?.()
       } else setDetails(item)
     } catch (e) {
-      setError((e as Error).message)
+      if (dialog.open) setError((e as Error).message)
     } finally {
       setBusy(false)
     }
   }
 
   async function update(action: {listId: string; included: boolean} | {name: string}) {
-    if (busy || !details) return
+    const current = details()
+    if (busy() || !current) return
     setBusy(true)
     setError('')
+    const {kind, id} = props.entry
     try {
       if ('name' in action) {
         const {listId} = await request<{listId: string}>('/api/bookmarks', {action: 'create', kind, id, ...action})
         const list = {id: listId, name: action.name.trim().normalize('NFC'), count: 1}
-        setDetails({...details, lists: [...details.lists, list], listIds: [...details.listIds, listId]})
+        setDetails({...current, lists: [...current.lists, list], listIds: [...current.listIds, listId]})
       } else {
         await request('/api/bookmarks', {action: 'membership', kind, id, ...action})
         const listIds = action.included
-          ? [...details.listIds, action.listId]
-          : details.listIds.filter(value => value !== action.listId)
-        setDetails({...details, listIds})
+          ? [...current.listIds, action.listId]
+          : current.listIds.filter(value => value !== action.listId)
+        setDetails({...current, listIds})
       }
-      if (dialog.current?.open) changed.current = true
-      else onChange?.()
+      if (dialog.open) changed = true
+      else props.onChange?.()
       return true
     } catch (e) {
       setError((e as Error).message)
@@ -135,92 +138,92 @@ export function BookmarkButton({entry, onChange}: {entry: Target; onChange?: () 
   }
 
   return (
-    <div className={styles.save}>
+    <div class={styles.save}>
       <Button
         type="button"
         variant="invisible"
         size="small"
-        leadingVisual={saved ? BookmarkFillIcon : BookmarkIcon}
-        aria-label={(saved ? 'Remove bookmark for ' : 'Save ') + title}
-        aria-disabled={busy || undefined}
-        disabled={!ready}
+        leadingVisual={saved() ? BookmarkFillIcon : BookmarkIcon}
+        aria-label={(saved() ? 'Remove bookmark for ' : 'Save ') + props.entry.title}
+        aria-disabled={busy() ? 'true' : undefined}
+        disabled={!ready()}
         onClick={toggle}
       >
-        {saved ? 'Saved' : 'Save'}
+        {saved() ? 'Saved' : 'Save'}
       </Button>
-      {saved && (
-        <>
-          <Button
-            type="button"
-            variant="invisible"
-            size="small"
-            leadingVisual={ListUnorderedIcon}
-            aria-label={'Reading lists for ' + title}
-            aria-haspopup="dialog"
-            aria-disabled={busy || undefined}
-            disabled={!ready}
-            onClick={openLists}
-          >
-            Lists
-          </Button>
-          <dialog
-            ref={dialog}
-            aria-labelledby={heading}
-            aria-describedby={heading + '-title'}
-            className={styles.dialog}
-            onClose={() => {
-              setError('')
-              setDetails(undefined)
-              if (changed.current) onChange?.()
-              changed.current = false
-            }}
-          >
-            <h2 id={heading}>Reading lists</h2>
-            <p id={heading + '-title'}>{title}</p>
-            {details ? (
+      <Show when={saved()}>
+        <Button
+          type="button"
+          variant="invisible"
+          size="small"
+          leadingVisual={ListUnorderedIcon}
+          aria-label={'Reading lists for ' + props.entry.title}
+          aria-haspopup="dialog"
+          aria-disabled={busy() ? 'true' : undefined}
+          disabled={!ready()}
+          onClick={openLists}
+        >
+          Lists
+        </Button>
+        <dialog
+          ref={element => (dialog = element)}
+          aria-labelledby={heading}
+          aria-describedby={heading + '-title'}
+          class={styles.dialog}
+          onClose={() => {
+            setError('')
+            setDetails(undefined)
+            if (changed) props.onChange?.()
+            changed = false
+          }}
+        >
+          <h2 id={heading}>Reading lists</h2>
+          <p id={heading + '-title'}>{props.entry.title}</p>
+          <Show when={details()} fallback={busy() && <p role="status">Loading lists…</p>}>
+            {item => (
               <>
-                {details.lists.length > 0 && (
-                  <fieldset className={styles.options}>
+                <Show when={item().lists.length > 0}>
+                  <fieldset class={styles.options}>
                     <legend>Save to</legend>
-                    {details.lists.map(list => (
-                      <label key={list.id}>
-                        <input
-                          type="checkbox"
-                          checked={details.listIds.includes(list.id)}
-                          aria-disabled={busy || undefined}
-                          onChange={event => update({listId: list.id, included: event.target.checked})}
-                        />
-                        {list.name}
-                      </label>
-                    ))}
+                    <For each={item().lists}>
+                      {list => (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={item().listIds.includes(list.id)}
+                            aria-disabled={busy() ? 'true' : undefined}
+                            onChange={event => {
+                              // Keep the last saved value until the server confirms the change.
+                              const included = event.currentTarget.checked
+                              event.currentTarget.checked = item().listIds.includes(list.id)
+                              void update({listId: list.id, included})
+                            }}
+                          />
+                          {list.name}
+                        </label>
+                      )}
+                    </For>
                   </fieldset>
-                )}
-                <ListForm busy={busy} onSubmit={name => update({name})} />
-                <p className={community.hint}>Removing this bookmark removes it from every list.</p>
+                </Show>
+                <ListForm busy={busy()} onSubmit={name => update({name})} />
+                <p class={community.hint}>Removing this bookmark removes it from every list.</p>
               </>
-            ) : (
-              busy && <p role="status">Loading lists…</p>
             )}
-            {error && <p role="alert">{error}</p>}
-            <footer className={styles.done}>
-              <Button
-                type="button"
-                variant="primary"
-                disabled={busy && !!details}
-                onClick={() => dialog.current?.close()}
-              >
-                Done
-              </Button>
-            </footer>
-          </dialog>
-        </>
-      )}
-      <span role="status" className={community.visuallyHidden}>
-        {message}
+          </Show>
+          {error() && <p role="alert">{error()}</p>}
+          <footer class={styles.done}>
+            <Button type="button" variant="primary" disabled={busy() && !!details()} onClick={() => dialog.close()}>
+              Done
+            </Button>
+          </footer>
+        </dialog>
+      </Show>
+      <span role="status" class={community.visuallyHidden}>
+        {message()}
       </span>
-      {error && (
-        <span className={styles.error} role="alert">
-          {error}
+      {error() && (
+        <span class={styles.error} role="alert">
+          {error()}
         </span>
       )}
     </div>

@@ -66,8 +66,15 @@ test('saves a discussion, manages a private reading list and removes the bookmar
     listId = (await (await created).json()).listId
     const membership = dialog.getByRole('checkbox', {name, exact: true})
     await expect(membership).toBeChecked()
+    await page.route('**/api/bookmarks', route => route.fulfill({status: 503, json: {error: 'Try again later.'}}), {
+      times: 1,
+    })
+    await membership.click()
+    await expect(dialog.getByRole('alert')).toHaveText('Try again later.')
+    await expect(membership).toBeChecked()
     await membership.click()
     await expect(membership).not.toBeChecked()
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
     await membership.click()
     await expect(membership).toBeChecked()
     await dialog.getByRole('button', {name: 'Done'}).click()
@@ -137,6 +144,7 @@ test('can create an empty reading list and keeps its name editable on conflicts'
     await expect(page.getByRole('main').getByRole('alert')).toContainText('already exists')
     await expect(input).toHaveValue(name.toUpperCase())
     await page.getByRole('button', {name: 'Cancel'}).click()
+    await expect(newList).toBeFocused()
     await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
   } finally {
     await page.request.post('/api/bookmarks', {

@@ -1,6 +1,6 @@
-import {useRef, useState} from 'react'
-import {ArrowUpRightIcon, BookmarkIcon, ListUnorderedIcon, LockIcon, PlusIcon, SearchIcon} from '@primer/octicons-react'
-import {Button, LinkButton, TextInput} from '@primer/react'
+import {createSignal, For, onSettled, Show} from 'solid-js'
+import {ArrowUpRightIcon, BookmarkIcon, ListUnorderedIcon, LockIcon, PlusIcon, SearchIcon} from './controls/Icons'
+import {Button, LinkButton, TextInput} from './controls/Fields'
 import {request, type Session} from './api'
 import {BookmarkButton, ListForm} from './BookmarkButton'
 import {Header} from './Header'
@@ -29,8 +29,8 @@ export function BookmarksPage(props: BookmarksProps) {
       <Metadata title="Bookmarks" noindex />
       <Header session={props.session} bookmarks />
       {'signIn' in props ? (
-        <main className={community.page}>
-          <div className={community.empty}>
+        <main class={community.page}>
+          <div class={community.empty}>
             <BookmarkIcon size={32} />
             <h1>Bookmarks</h1>
             <p>Sign in to save articles and discussions and organize them in private reading lists.</p>
@@ -46,23 +46,26 @@ export function BookmarksPage(props: BookmarksProps) {
   )
 }
 
-function Lists({lists, total, active}: ListOverview & {active: string | null}) {
+function Lists(props: ListOverview & {active: string | null}) {
   const ready = useHydrated()
-  const [editing, setEditing] = useState<'create' | 'rename' | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const selected = lists.find(list => list.id === active)
+  const [editing, setEditing] = createSignal<'create' | 'rename' | null>(null)
+  const [busy, setBusy] = createSignal(false)
+  const [error, setError] = createSignal('')
+  const selected = () => props.lists.find(list => list.id === props.active)
+  let createButton!: HTMLButtonElement
+  let renameButton!: HTMLButtonElement
 
   async function manage(action: 'create' | 'rename' | 'delete', name?: string) {
-    if (busy) return
-    if (action === 'delete' && !window.confirm('Delete “' + selected?.name + '”? Your bookmarks will be kept.')) return
+    if (busy()) return
+    if (action === 'delete' && !window.confirm('Delete “' + selected()?.name + '”? Your bookmarks will be kept.'))
+      return
     setBusy(true)
     setError('')
     try {
       const result = await request<{listId?: string}>('/api/bookmarks', {
         action,
         name,
-        listId: action === 'create' ? undefined : active,
+        listId: action === 'create' ? undefined : props.active,
       })
       if (action === 'rename') location.reload()
       else location.assign(bookmarksUrl({list: result.listId ?? null}))
@@ -74,66 +77,87 @@ function Lists({lists, total, active}: ListOverview & {active: string | null}) {
   }
 
   return (
-    <aside className={styles.sidebar}>
+    <aside class={styles.sidebar}>
       <h2>Reading lists</h2>
-      <nav className={styles.lists} aria-label="Reading lists">
-        <a href="/bookmarks" aria-current={!active ? 'page' : undefined}>
-          <BookmarkIcon /> All bookmarks <span aria-hidden="true">{total}</span>
+      <nav class={styles.lists} aria-label="Reading lists">
+        <a href="/bookmarks" aria-current={!props.active ? 'page' : undefined}>
+          <BookmarkIcon /> All bookmarks <span aria-hidden="true">{props.total}</span>
         </a>
-        {lists.map(list => (
-          <a key={list.id} href={bookmarksUrl({list: list.id})} aria-current={active === list.id ? 'page' : undefined}>
+        {props.lists.map(list => (
+          <a href={bookmarksUrl({list: list.id})} aria-current={props.active === list.id ? 'page' : undefined}>
             <ListUnorderedIcon /> {list.name} <span aria-hidden="true">{list.count}</span>
           </a>
         ))}
       </nav>
-      {editing ? (
-        <ListForm
-          initial={editing === 'rename' ? selected?.name : undefined}
-          busy={busy}
-          onSubmit={name => manage(editing, name)}
-          onCancel={() => {
-            setEditing(null)
-            setError('')
-          }}
-        />
-      ) : (
-        <>
-          <Button block leadingVisual={PlusIcon} disabled={!ready || busy} onClick={() => setEditing('create')}>
-            New list
-          </Button>
-          {selected && (
-            <div className={styles.controls}>
-              <Button variant="invisible" size="small" disabled={!ready || busy} onClick={() => setEditing('rename')}>
-                Rename list
-              </Button>
-              <Button variant="invisible" size="small" disabled={!ready || busy} onClick={() => manage('delete')}>
-                Delete list
-              </Button>
-            </div>
-          )}
-        </>
-      )}
-      {error && <p role="alert">{error}</p>}
+      <Show
+        keyed
+        when={editing()}
+        fallback={
+          <>
+            <Button
+              ref={element => (createButton = element)}
+              block
+              leadingVisual={PlusIcon}
+              disabled={!ready() || busy()}
+              onClick={() => setEditing('create')}
+            >
+              New list
+            </Button>
+            {selected() && (
+              <div class={styles.controls}>
+                <Button
+                  ref={element => (renameButton = element)}
+                  variant="invisible"
+                  size="small"
+                  disabled={!ready() || busy()}
+                  onClick={() => setEditing('rename')}
+                >
+                  Rename list
+                </Button>
+                <Button variant="invisible" size="small" disabled={!ready() || busy()} onClick={() => manage('delete')}>
+                  Delete list
+                </Button>
+              </div>
+            )}
+          </>
+        }
+      >
+        {action => (
+          <ListForm
+            initial={action === 'rename' ? selected()?.name : undefined}
+            busy={busy()}
+            onSubmit={name => manage(action, name)}
+            onCancel={() => {
+              setEditing(null)
+              setError('')
+              onSettled(() => (action === 'rename' ? renameButton : createButton).focus())
+            }}
+          />
+        )}
+      </Show>
+      {error() && <p role="alert">{error()}</p>}
     </aside>
   )
 }
 
-function SavedRow({item, refresh}: {item: SavedEntry; refresh: () => void}) {
-  const {kind, id, title} = item
-  const external = kind === 'article' && !item.readable
-  const href = kind === 'discussion' ? postUrl(id, title) : item.readable ? articleUrl(id, title) : item.canonicalUrl!
+function SavedRow(props: {item: SavedEntry; refresh: () => void}) {
+  const external = () => props.item.kind === 'article' && !props.item.readable
+  function href() {
+    const {kind, id, title, readable, canonicalUrl} = props.item
+    return kind === 'discussion' ? postUrl(id, title) : readable ? articleUrl(id, title) : canonicalUrl!
+  }
   return (
-    <article className={community.entry}>
-      <div className={community.row}>
-        <Author author={item.author} />
-        <span className={community.stat}>
-          Saved <Timestamp time={item.savedAt} />
+    <article class={community.entry}>
+      <div class={community.row}>
+        <Author author={props.item.author} />
+        <span class={community.stat}>
+          Saved <Timestamp time={props.item.savedAt} />
         </span>
       </div>
-      <h2 className={community.title}>
-        <a href={href} rel={external ? 'ugc noreferrer' : undefined}>
-          {title}
-          {external && (
+      <h2 class={community.title}>
+        <a href={href()} rel={external() ? 'ugc noreferrer' : undefined}>
+          {props.item.title}
+          {external() && (
             <>
               {' '}
               <ArrowUpRightIcon />
@@ -141,49 +165,48 @@ function SavedRow({item, refresh}: {item: SavedEntry; refresh: () => void}) {
           )}
         </a>
       </h2>
-      {item.excerpt && <p className={community.excerpt}>{item.excerpt}</p>}
-      <div className={community.actions}>
-        <span className={community.stat}>{kind === 'article' ? 'Article' : 'Discussion'}</span>
-        {item.topics.map(name => (
-          <Topic name={name} key={name} />
+      {props.item.excerpt && <p class={community.excerpt}>{props.item.excerpt}</p>}
+      <div class={community.actions}>
+        <span class={community.stat}>{props.item.kind === 'article' ? 'Article' : 'Discussion'}</span>
+        {props.item.topics.map(name => (
+          <Topic name={name} />
         ))}
-        <BookmarkButton entry={item} onChange={refresh} />
+        <BookmarkButton entry={props.item} onChange={props.refresh} />
       </div>
     </article>
   )
 }
 
-function Collection({library, filters, archive}: SignedIn) {
-  const [data, setData] = useState(library)
-  const [error, setError] = useState('')
-  const version = useRef(0)
-  const {q, kind, list} = filters
-  const selected = data.lists.find(item => item.id === list)
+function Collection(props: SignedIn) {
+  const [data, setData] = createSignal(() => props.library)
+  const [error, setError] = createSignal('')
+  let version = 0
+  const selected = () => data().lists.find(item => item.id === props.filters.list)
 
   async function refresh() {
-    const current = ++version.current
+    const current = ++version
     setError('')
     try {
       const next = await request<Library>('/api/bookmarks' + location.search)
-      if (current === version.current) setData(next)
+      if (current === version) setData(next)
     } catch (e) {
-      if (current === version.current) setError((e as Error).message)
+      if (current === version) setError((e as Error).message)
     }
   }
 
   return (
-    <main className={community.profile}>
-      <div className={community.profileLayout}>
-        <Lists lists={data.lists} total={data.total} active={list} />
+    <main class={community.profile}>
+      <div class={community.profileLayout}>
+        <Lists lists={data().lists} total={data().total} active={props.filters.list} />
         <section aria-labelledby="saved">
-          <h1 id="saved">{selected?.name ?? 'Bookmarks'}</h1>
-          <p className={community.hint}>
+          <h1 id="saved">{selected()?.name ?? 'Bookmarks'}</h1>
+          <p class={community.hint}>
             <LockIcon /> Only you can see your bookmarks and reading lists.
           </p>
           <search>
-            <form action="/bookmarks" method="get" className={styles.search}>
-              {list && <input type="hidden" name="list" value={list} />}
-              {kind && <input type="hidden" name="kind" value={kind} />}
+            <form action="/bookmarks" method="get" class={styles.search}>
+              {props.filters.list && <input type="hidden" name="list" value={props.filters.list} />}
+              {props.filters.kind && <input type="hidden" name="kind" value={props.filters.kind} />}
               <TextInput
                 block
                 type="search"
@@ -191,32 +214,32 @@ function Collection({library, filters, archive}: SignedIn) {
                 placeholder="Search bookmarks"
                 leadingVisual={SearchIcon}
                 name="q"
-                maxLength={100}
-                defaultValue={q ?? ''}
+                maxlength={100}
+                defaultValue={props.filters.q ?? ''}
               />
               <Button type="submit">Search</Button>
             </form>
           </search>
-          <PostTabs kind={kind} href={kind => bookmarksUrl({...filters, kind})} />
-          {(archive || q) && (
-            <div className={community.filters}>
-              {archive && <a href={bookmarksUrl(filters)}>Latest bookmarks</a>}
-              {q && <a href={bookmarksUrl({...filters, q: null})}>Clear search</a>}
+          <PostTabs kind={props.filters.kind} href={kind => bookmarksUrl({...props.filters, kind})} />
+          {(props.archive || props.filters.q) && (
+            <div class={community.filters}>
+              {props.archive && <a href={bookmarksUrl(props.filters)}>Latest bookmarks</a>}
+              {props.filters.q && <a href={bookmarksUrl({...props.filters, q: null})}>Clear search</a>}
             </div>
           )}
-          {error && <p role="alert">{error}</p>}
-          {data.items.map(item => (
-            <SavedRow key={item.kind + item.id} item={item} refresh={refresh} />
-          ))}
-          {!data.items.length && (
-            <div className={community.empty}>
+          {error() && <p role="alert">{error()}</p>}
+          <For each={data().items} keyed={item => item.kind + item.id}>
+            {item => <SavedRow item={item()} refresh={refresh} />}
+          </For>
+          {!data().items.length && (
+            <div class={community.empty}>
               <BookmarkIcon size={32} />
-              {q || kind || archive ? (
+              {props.filters.q || props.filters.kind || props.archive ? (
                 <>
                   <h2>No matching bookmarks</h2>
-                  <a href={bookmarksUrl({list})}>Clear filters</a>
+                  <a href={bookmarksUrl({list: props.filters.list})}>Clear filters</a>
                 </>
-              ) : selected ? (
+              ) : selected() ? (
                 <>
                   <h2>This list is empty</h2>
                   <p>Choose Lists on a saved post to add it here.</p>
@@ -231,9 +254,9 @@ function Collection({library, filters, archive}: SignedIn) {
               )}
             </div>
           )}
-          {data.next && (
-            <div className={community.more}>
-              <LinkButton href={bookmarksUrl({...filters, cursor: data.next})}>Older bookmarks</LinkButton>
+          {data().next && (
+            <div class={community.more}>
+              <LinkButton href={bookmarksUrl({...props.filters, cursor: data().next})}>Older bookmarks</LinkButton>
             </div>
           )}
         </section>
