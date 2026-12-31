@@ -21,24 +21,24 @@
     "@github/relative-time-element": "^5.5.0",
     "@octokit/app": "^16.1.4",
     "@octokit/core": "^7.0.8",
-    "@primer/primitives": "^11.10.0",
+    "@primer/primitives": "catalog:",
     "@slug/contract": "workspace:*",
-    "@solidjs/web": "^2.0.5",
+    "@solidjs/web": "catalog:",
     "clsx": "^2.1.1",
     "dompurify": "^3.3.0",
-    "github-markdown-css": "^5.9.0",
+    "github-markdown-css": "catalog:",
     "mathjax-full": "^3.2.1",
-    "mermaid": "13.0.0-beta.6",
-    "solid-js": "^2.0.6"
+    "mermaid": "catalog:",
+    "solid-js": "catalog:"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4",
-    "@octokit/graphql-schema": "^16.0.0",
-    "@primer/octicons": "^19.43.0",
-    "@solidjs/vite-plugin": "^3.0.1",
-    "@types/node": "latest",
-    "typescript": "7.0.2",
-    "vite": "^8.4.1",
-    "wrangler": "^4"
+    "@cloudflare/workers-types": "catalog:",
+    "@octokit/graphql-schema": "catalog:",
+    "@primer/octicons": "catalog:",
+    "@solidjs/vite-plugin": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "wrangler": "catalog:"
   }
 }

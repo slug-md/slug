@@ -20,9 +20,12 @@ try {
     fs.cpSync(src, path.join(stage, dest), {recursive: true, filter: file => !path.basename(file).startsWith('.')})
   }
   for (const name of ['LICENSE', 'README.md']) copy(path.join(root, name), name)
-  for (const name of ['solid', 'src', 'tsconfig.json']) {
+  for (const name of ['solid', 'src']) {
     copy(path.join(blog, name), 'renderer/' + name)
   }
+  // Ship the renderer settings without workspace test paths or catalog dependencies.
+  const {compilerOptions} = read(path.join(blog, 'tsconfig.json'))
+  fs.writeFileSync(path.join(stage, 'renderer/tsconfig.json'), JSON.stringify({compilerOptions}))
   for (const name of [
     'assemble-pages',
     'build-config',
@@ -39,7 +42,11 @@ try {
   ]) {
     copy(path.join(blog, 'scripts', name + '.ts'), 'renderer/scripts/' + name + '.ts')
   }
-  for (const name of ['src', 'package.json']) copy(path.join(root, 'packages/contract', name), 'contract/' + name)
+  copy(path.join(root, 'packages/contract/src'), 'contract/src')
+  const contract = read(path.join(root, 'packages/contract/package.json'))
+  delete contract.devDependencies
+  delete contract.scripts
+  fs.writeFileSync(path.join(stage, 'contract/package.json'), JSON.stringify(contract, null, 2))
   copy(path.join(import.meta.dirname, 'slug.mjs'), 'slug.mjs')
   copy(path.join(import.meta.dirname, 'pages.yml'), 'pages.yml')
   const manifest = {
