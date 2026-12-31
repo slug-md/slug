@@ -1,5 +1,5 @@
-import {omit, type Component} from 'solid-js'
-import {dynamic, type ComponentProps} from '@solidjs/web'
+import {omit, Show, type Component} from 'solid-js'
+import type {ComponentProps} from '@solidjs/web'
 import styles from './Button.module.css'
 
 interface ButtonStyleProps {
@@ -19,22 +19,24 @@ function buttonClass(props: ButtonStyleProps) {
 }
 
 export function Button(props: ButtonStyleProps & ComponentProps<'button'>) {
-  const Icon = dynamic(() => props.leadingVisual)
   const rest = omit(props, 'variant', 'size', 'block', 'leadingVisual', 'class', 'type', 'children')
   return (
     <button type={props.type ?? 'button'} class={[buttonClass(props), props.class]} {...rest}>
-      <Icon />
+      <Show keyed when={props.leadingVisual}>
+        {Icon => <Icon />}
+      </Show>
       {props.children}
     </button>
   )
 }
 
 export function LinkButton(props: ButtonStyleProps & ComponentProps<'a'>) {
-  const Icon = dynamic(() => props.leadingVisual)
   const rest = omit(props, 'variant', 'size', 'block', 'leadingVisual', 'class', 'children')
   return (
     <a class={[buttonClass(props), props.class]} {...rest}>
-      <Icon />
+      <Show keyed when={props.leadingVisual}>
+        {Icon => <Icon />}
+      </Show>
       {props.children}
     </a>
   )
