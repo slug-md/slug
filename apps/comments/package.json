@@ -6,7 +6,10 @@
     "./inline": {
       "types": "./src/inline-api.d.ts",
       "default": "./src/inline.tsx"
-    }
+    },
+    "./Button": "./src/Button.tsx",
+    "./Reactions": "./src/Reactions.tsx",
+    "./types": "./src/types.ts"
   },
   "scripts": {
     "build": "vite build",

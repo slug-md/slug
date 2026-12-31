@@ -239,6 +239,9 @@ importers:
 
   apps/blog:
     dependencies:
+      '@primer/octicons':
+        specifier: ^19.44.0
+        version: 19.44.0
       '@primer/octicons-react':
         specifier: ^19.43.0
         version: 19.43.0(react@19.3.1)
@@ -251,6 +254,15 @@ importers:
       '@slug/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@solidjs/router':
+        specifier: ^2.0.1
+        version: 2.0.1(@solidjs/web@2.0.6(solid-js@2.0.6))(solid-js@2.0.6)
+      '@solidjs/vite-plugin':
+        specifier: ^3.0.1
+        version: 3.0.1(@babel/core@7.29.13(supports-color@8.1.1))(@solidjs/web@2.0.6(solid-js@2.0.6))(solid-js@2.0.6)(vite@8.4.1(@types/node@26.6.12)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+      '@solidjs/web':
+        specifier: ^2.0.6
+        version: 2.0.6(solid-js@2.0.6)
       '@wooorm/starry-night':
         specifier: ^3.11.0
         version: 3.11.0
@@ -344,6 +356,9 @@ importers:
       remark-rehype:
         specifier: ^11.1.2
         version: 11.1.2
+      solid-js:
+        specifier: ^2.0.6
+        version: 2.0.6
       unified:
         specifier: ^11.0.5
         version: 11.0.5
@@ -369,18 +384,6 @@ importers:
       '@octokit/graphql-schema':
         specifier: ^16.0.0
         version: 16.0.0
-      '@primer/octicons':
-        specifier: ^19.44.0
-        version: 19.44.0
-      '@solidjs/router':
-        specifier: ^2.0.1
-        version: 2.0.1(@solidjs/web@2.0.6(solid-js@2.0.6))(solid-js@2.0.6)
-      '@solidjs/vite-plugin':
-        specifier: ^3.0.1
-        version: 3.0.1(@babel/core@7.29.13(supports-color@8.1.1))(@solidjs/web@2.0.6(solid-js@2.0.6))(solid-js@2.0.6)(vite@8.4.1(@types/node@26.6.12)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
-      '@solidjs/web':
-        specifier: ^2.0.6
-        version: 2.0.6(solid-js@2.0.6)
       '@types/hast':
         specifier: ^3.0.5
         version: 3.0.5
@@ -405,9 +408,6 @@ importers:
       '@vitejs/plugin-rsc':
         specifier: ^0.5.41
         version: 0.5.41(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.6(@types/node@26.6.12))))(react@19.3.1)(vite@8.4.1(@types/node@26.6.12)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
-      solid-js:
-        specifier: ^2.0.6
-        version: 2.0.6
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
@@ -484,6 +484,9 @@ importers:
 
   apps/community:
     dependencies:
+      '@primer/octicons':
+        specifier: ^19.44.0
+        version: 19.44.0
       '@primer/octicons-react':
         specifier: ^19.43.0
         version: 19.43.0(react@19.3.1)
@@ -496,6 +499,12 @@ importers:
       '@slug/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@solidjs/router':
+        specifier: ^2.0.1
+        version: 2.0.1(@solidjs/web@2.0.6(solid-js@2.0.6))(solid-js@2.0.6)
+      '@solidjs/web':
+        specifier: ^2.0.6
+        version: 2.0.6(solid-js@2.0.6)
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -532,6 +541,9 @@ importers:
       remark-rehype:
         specifier: ^11.1.2
         version: 11.1.2
+      solid-js:
+        specifier: ^2.0.6
+        version: 2.0.6
       unified:
         specifier: ^11.0.5
         version: 11.0.5
