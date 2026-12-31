@@ -1,61 +1,100 @@
-import {copyPublicationAssets} from './copy-assets'
-import {buildSearchIndex, writeSearchFiles} from '../src/build/search-index'
-import {resolveBuildConfig} from './build-config'
 import fs from 'node:fs'
 import path from 'node:path'
+import {parseArgs} from 'node:util'
 import {fileURLToPath} from 'node:url'
-import {compilePublication} from '../src/build/compile-publication'
+import {resolveBuildConfig} from './build-config'
+import {buildStaticSite} from './build-site'
+import {startPagesLikeServer} from './pages-server'
 import {normalizeBasePath} from '../src/lib/href'
 
-const APP_ROOT = path.resolve(import.meta.dirname, '..')
-const MODEL_PATH = path.join(APP_ROOT, '.slug-build', 'publication.json')
+const root = path.resolve(import.meta.dirname, '..')
+
+// Keep development output independent of the last successful publication.
+// The CLI previews a project at its public prefix. The workspace can mount it at /.
 export async function prepareDevPublication(
   env: Record<string, string | undefined> = process.env,
-  useCanonicalPath = false,
-): Promise<{
-  contentDir: string
-  warnings: string[]
-  basePath: string
-}> {
+  outputDir = path.join(root, '.slug-build', 'dev-pages'),
+) {
   const config = resolveBuildConfig(env, 'dev')
-  const {contentDir} = config
-  const compiled = await compilePublication(config, {
-    allowLoopbackComments: true,
-    runtimeBasePath: useCanonicalPath ? undefined : normalizeBasePath(env.SLUG_BASE_PATH),
-  })
-
-  fs.mkdirSync(path.dirname(MODEL_PATH), {recursive: true})
-  for (const warning of compiled.warnings) console.warn('[slug] ' + warning)
-  const publicDir = path.join(APP_ROOT, '.slug-build', 'dev-public')
-  const stagingPublicDir = path.join(APP_ROOT, '.slug-build', `dev-public-staging-${process.pid}`)
-  fs.rmSync(stagingPublicDir, {recursive: true, force: true})
-  fs.mkdirSync(stagingPublicDir, {recursive: true})
-  copyPublicationAssets(compiled.model, contentDir, stagingPublicDir)
-  const search = await buildSearchIndex(compiled.model)
-  compiled.model.searchCacheTag = search.cacheTag
-  writeSearchFiles(search.files, stagingPublicDir)
-  fs.rmSync(publicDir, {recursive: true, force: true})
-  fs.renameSync(stagingPublicDir, publicDir)
-
-  const tempModelPath = `${MODEL_PATH}.tmp-${process.pid}`
-  fs.writeFileSync(tempModelPath, JSON.stringify(compiled.model), 'utf-8')
-  fs.renameSync(tempModelPath, MODEL_PATH)
-
-  return {contentDir, warnings: compiled.warnings, basePath: compiled.model.site.encodedBasePath}
+  const result = await buildStaticSite(
+    {...config, outputDir},
+    {
+      allowLoopbackComments: true,
+      runtimeBasePath: env.SLUG_CLI ? undefined : normalizeBasePath(env.SLUG_BASE_PATH),
+    },
+  )
+  return {contentDir: config.contentDir, rootDir: result.summary.outputDir, basePath: result.model.site.encodedBasePath}
 }
 
-function isDirectExecution(metaUrl: string): boolean {
-  if (!process.argv[1]) return false
-  try {
-    return fs.realpathSync(fileURLToPath(metaUrl)) === fs.realpathSync(process.argv[1])
-  } catch {
-    return false
+export async function serveDev(port: number, host = '127.0.0.1') {
+  const state = path.join(root, '.slug-build')
+  fs.mkdirSync(state, {recursive: true})
+  const temp = fs.mkdtempSync(path.join(state, 'dev-'))
+  const build = () => prepareDevPublication(process.env, path.join(temp, 'pages'))
+  const cleanup = () => fs.rmSync(temp, {recursive: true, force: true})
+  process.once('exit', cleanup)
+  const site = await build()
+  const server = await startPagesLikeServer({...site, port, host, liveReload: true})
+  let timer: NodeJS.Timeout | undefined
+  let building = false
+  let pending = false
+  async function rebuild() {
+    if (building) {
+      pending = true
+      return
+    }
+    building = true
+    try {
+      const next = await build()
+      if (site.basePath !== next.basePath) {
+        console.warn('[slug] The base path changed. Restart the dev server to use ' + next.basePath + '/')
+      }
+      server.reload()
+    } catch (error) {
+      console.error('[slug] Keeping the previous build.', error)
+    } finally {
+      building = false
+      if (pending) {
+        pending = false
+        void rebuild()
+      }
+    }
+  }
+
+  const directories = [site.contentDir, path.join(root, 'solid'), path.join(root, 'src')]
+  const watchers = directories.map(dir =>
+    fs.watch(dir, {recursive: true}, (_, name) => {
+      if (
+        !name ||
+        name.split(path.sep).some(part => ['.git', 'node_modules', '.slug-build', 'dist', 'dist-drafts'].includes(part))
+      )
+        return
+      clearTimeout(timer)
+      timer = setTimeout(rebuild, 120)
+    }),
+  )
+  console.log('Serving at http://' + host + ':' + port + site.basePath + '/')
+  return async () => {
+    clearTimeout(timer)
+    for (const watcher of watchers) watcher.close()
+    await server.close()
   }
 }
 
-if (isDirectExecution(import.meta.url)) {
-  prepareDevPublication().catch(err => {
-    console.error(err instanceof Error ? err.message : String(err))
-    process.exit(1)
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const {values} = parseArgs({
+    options: {
+      port: {type: 'string', short: 'p', default: '5173'},
+      host: {type: 'string', default: '127.0.0.1'},
+      strictPort: {type: 'boolean'},
+      drafts: {type: 'boolean'},
+    },
   })
+  if (values.drafts) process.env.SLUG_DRAFTS = 'true'
+  const close = await serveDev(Number(values.port), values.host)
+  for (const signal of ['SIGINT', 'SIGTERM'])
+    process.once(signal, async () => {
+      await close()
+      process.exit()
+    })
 }

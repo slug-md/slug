@@ -55,8 +55,8 @@ function init(pages) {
   console.log('Run slug dev to preview your blog.')
 }
 
-// Vinext expects a writable app root outside node_modules. Give each invocation
-// its own renderer and link only the dependencies declared by the package.
+// Keep the Vite build and dev watch files writable and separate per invocation.
+// Only link dependencies declared by the standalone package.
 function renderer() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slug-'))
   const original = process.cwd()
@@ -132,18 +132,7 @@ async function main([command, ...args]) {
     const close = await (await load('preview')).servePreview(state, Number(port))
     return closeOnSignal(close)
   }
-  const {basePath} = await (await load('prepare-dev')).prepareDevPublication(env, true)
-  env.SLUG_BASE_PATH = basePath
-  const {createServer} = await import('vite')
-  const server = await createServer({server: {host: '127.0.0.1', port: Number(port), strictPort: true}})
-  try {
-    await server.listen()
-  } catch (error) {
-    await server.close()
-    throw error
-  }
-  console.log('Serving at http://127.0.0.1:' + port + basePath + '/')
-  closeOnSignal(() => server.close())
+  closeOnSignal(await (await load('prepare-dev')).serveDev(Number(port)))
 }
 
 function closeOnSignal(close) {

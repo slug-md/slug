@@ -8,12 +8,10 @@ const blog = path.join(root, 'apps/blog')
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'))
 const {version, description, license} = read(path.join(root, 'package.json'))
 const deps = Object.keys(read(path.join(blog, 'package.json')).dependencies).filter(name => name !== '@slug/contract')
-deps.push('vite', 'tsx', '@vitejs/plugin-react', '@vitejs/plugin-rsc')
+deps.push('vite', 'tsx')
 const dependencies = Object.fromEntries(
   deps.sort().map(name => [name, read(path.join(blog, 'node_modules', name, 'package.json')).version]),
 )
-// Primer accepts 2.2.0, which ships without dist/. Use the version in Slug's lockfile.
-dependencies['@github/mini-throttle'] = '2.1.1'
 const dist = path.join(root, 'dist')
 fs.mkdirSync(dist, {recursive: true})
 const stage = fs.mkdtempSync(path.join(dist, 'cli-'))
@@ -22,13 +20,14 @@ try {
     fs.cpSync(src, path.join(stage, dest), {recursive: true, filter: file => !path.basename(file).startsWith('.')})
   }
   for (const name of ['LICENSE', 'README.md']) copy(path.join(root, name), name)
-  for (const name of ['app', 'src', 'next.config.ts', 'vite.config.ts', 'tsconfig.json']) {
+  for (const name of ['solid', 'src', 'tsconfig.json']) {
     copy(path.join(blog, name), 'renderer/' + name)
   }
   for (const name of [
     'assemble-pages',
     'build-config',
     'build-site',
+    'build-solid',
     'check',
     'comment-settings',
     'copy-assets',

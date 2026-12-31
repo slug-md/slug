@@ -5,7 +5,7 @@ import {countPosts, publicationManifests} from './article-groups'
 import {resolveAliasTarget} from './aliases'
 import {searchCacheTag} from './search-index'
 import {searchablePage} from '../lib/search'
-import {pageDirectory} from '../lib/pagination'
+import {PAGE_SIZE, pageDirectory} from '../lib/pagination'
 import type {IndexFile} from 'pagefind'
 import {publicationAssetOutputPath, publicationImages} from './assets'
 import {BuildDiagnosticsError, type ArticleRecord, type BuildDiagnostic, type PublicationModel} from './types'
@@ -132,7 +132,7 @@ export function verifyPagesArtifact(
   outputDir: string,
   model: PublicationModel,
   searchFiles: IndexFile[] = [],
-  pageSize?: number,
+  pageSize = PAGE_SIZE,
 ): void {
   const diagnostics: BuildDiagnostic[] = []
 
@@ -212,16 +212,14 @@ export function verifyPagesArtifact(
   const feedXml = fs.existsSync(feedPath) ? fs.readFileSync(feedPath, 'utf-8') : ''
   const sitemapPath = path.join(outputDir, 'sitemap.xml')
   const sitemapXml = fs.existsSync(sitemapPath) ? fs.readFileSync(sitemapPath, 'utf-8') : ''
-  const archives = new Map<string, string>()
   const feedSections = new Set<string>()
-  if (pageSize !== undefined) verifyArchivePages(outputDir, model, pageSize, diagnostics)
+  verifyArchivePages(outputDir, model, pageSize, diagnostics)
   for (const section of model.sections) {
     if (section.feed) feedSections.add(section.name)
-    if (pageSize !== undefined && section.kind === 'posts') continue
+    if (section.kind === 'posts') continue
     const index = path.join(outputDir, section.name, 'index.html')
     if (!fs.existsSync(index))
       diagnostics.push({file: index, code: 'MISSING_ARTIFACT_FILE', message: 'Missing archive'})
-    else archives.set(section.name, fs.readFileSync(index, 'utf8'))
   }
 
   const allReferencedAssets = new Set<string>()
@@ -318,20 +316,6 @@ export function verifyPagesArtifact(
         if (href && !links.has(href))
           diagnostics.push({file: articleRel, code: 'MISSING_PROJECT_LINK', message: 'Missing project link ' + href})
       }
-    }
-
-    // 3. Posts index must link to this article's slashless encodedPath
-    if (
-      pageSize === undefined &&
-      'publishedAt' in article &&
-      !archives.get(article.section)?.includes(`href="${article.encodedPath}"`)
-    ) {
-      diagnostics.push({
-        file: article.section + '/index.html',
-        field: article.stem,
-        code: 'MISSING_POSTS_INDEX_LINK',
-        message: `Posts index does not contain link to "${article.encodedPath}"`,
-      })
     }
 
     // 4. Atom feed and sitemap.xml must contain entries for this article's canonicalUrl

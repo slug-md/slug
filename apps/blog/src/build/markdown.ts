@@ -381,7 +381,7 @@ export interface CompiledMarkdownDocument {
 
 /**
  * Create the remark → remark-rehype → rehype transformation pipeline up to HAST,
- * kept separate from final HTML stringification so future HAST consumers (e.g. rehype-react)
+ * kept separate from final HTML stringification so future HAST consumers
  * can reuse the exact same transformation stages cleanly.
  */
 export async function createMarkdownTransformProcessor(options: MarkdownTransformOptions) {

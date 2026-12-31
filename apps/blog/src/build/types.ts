@@ -168,7 +168,7 @@ export interface TocEntry {
 export interface ArticleTranslation {
   lang: string
   label: string
-  /** Encoded route without the site's base path, suitable for NextLink. */
+  /** Encoded route without the site's base path. */
   href: string
   canonicalUrl: string
 }

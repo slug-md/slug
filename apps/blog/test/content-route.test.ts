@@ -3,16 +3,15 @@ import os from 'node:os'
 import path from 'node:path'
 import {afterEach, expect, it} from 'vitest'
 import {compilePublication} from '../src/build/compile-publication'
-import {exportSection, exportSlug} from '../src/lib/export-slug'
 import {articleRoute, contentRouteKey, normalizeNavRoute} from '../src/lib/href'
-import {contentRoutes, getPublication} from '../src/lib/publication'
+import {buildRoutes, rebaseModelForRuntime} from '../src/lib/publication'
 
 const tempDirs: string[] = []
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, {recursive: true, force: true})
 })
 
-it('matches encoded catch-all params to decoded publication keys', () => {
+it('matches encoded search paths to decoded publication keys', () => {
   expect(contentRouteKey([])).toBe('')
   const note = articleRoute('阅读 100%', 'notes')
   expect(contentRouteKey(note.slice(1).split('/'))).toBe('notes/阅读 100%')
@@ -22,23 +21,17 @@ it('matches encoded catch-all params to decoded publication keys', () => {
   expect(contentRouteKey(['notes', '100%'])).toBeUndefined()
 })
 
-it('normalizes nav routes across exact basePath root, SSR export aliases, and RFC 3986 sub-delimiters', () => {
+it('normalizes nav routes across exact basePath root, nested trees, and RFC 3986 sub-delimiters', () => {
   expect(normalizeNavRoute('/journal', '/journal')).toBe('/')
   expect(normalizeNavRoute('/journal/', '/journal')).toBe('/')
   expect(normalizeNavRoute('/journal/about!me', '/journal')).toBe('/about%21me')
   expect(normalizeNavRoute('/%e7%ac%94%e8%ae%b0/a(b)', '')).toBe('/%E7%AC%94%E8%AE%B0/a%28b%29')
 
-  const exportedSec = '/' + exportSection('笔记')
-  const nested = exportedSec + '/' + exportSection('API 100%')
-  const aliases = {[exportedSec]: '/%E7%AC%94%E8%AE%B0', [nested]: '/%E7%AC%94%E8%AE%B0/API%20100%25'}
-  expect(normalizeNavRoute('/journal' + nested + '/auth', '/journal', aliases)).toBe(
-    '/%E7%AC%94%E8%AE%B0/API%20100%25/auth',
-  )
-  expect(normalizeNavRoute('/journal' + exportedSec, '/journal', aliases)).toBe('/%E7%AC%94%E8%AE%B0')
-  expect(normalizeNavRoute('/journal' + exportedSec + '/entry', '/journal', aliases)).toBe('/%E7%AC%94%E8%AE%B0/entry')
+  expect(normalizeNavRoute('/journal/笔记/API%20100%25/auth', '/journal')).toBe('/%E7%AC%94%E8%AE%B0/API%20100%25/auth')
+  expect(normalizeNavRoute('/journal/notes/%2541', '/journal')).toBe('/notes/%2541')
 })
 
-it('rebases pages alongside articles in dev and gates export hashing on SLUG_STATIC_EXPORT', async () => {
+it('rebases development links without changing canonical identity or decoded export filenames', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slug-pub-'))
   tempDirs.push(dir)
   fs.mkdirSync(path.join(dir, '笔记'), {recursive: true})
@@ -56,37 +49,14 @@ it('rebases pages alongside articles in dev and gates export hashing on SLUG_STA
     baseUrl: 'https://octo.github.io/journal',
     profileFixturePath: path.resolve(import.meta.dirname, '../fixtures/sample-profile.json'),
   })
-  const modelFile = path.join(dir, 'model.json')
-  fs.writeFileSync(modelFile, JSON.stringify(compiled.model))
-
-  const prevModel = process.env.SLUG_BUILD_MODEL
-  const prevBase = process.env.SLUG_BASE_PATH
-  const prevExport = process.env.SLUG_STATIC_EXPORT
-  try {
-    process.env.SLUG_BUILD_MODEL = modelFile
-    process.env.SLUG_BASE_PATH = ''
-    delete process.env.SLUG_STATIC_EXPORT
-
-    const devModel = getPublication()
-    expect(devModel.site.encodedBasePath).toBe('')
-    expect(devModel.pages.find(p => p.stem === 'about me')?.encodedPath).toBe('/about%20me')
-    expect(devModel.pages.find(p => p.stem === 'about me')?.decodedPath).toBe('/about me')
-
-    const devRoutes = contentRoutes()
-    expect(devRoutes.has('笔记')).toBe(true)
-    expect(devRoutes.has('about me')).toBe(true)
-
-    process.env.SLUG_STATIC_EXPORT = '1'
-    const exportRoutes = contentRoutes()
-    expect(exportRoutes.has(exportSection('笔记'))).toBe(true)
-    const aboutPage = devModel.pages.find(p => p.stem === 'about me')!
-    expect(exportRoutes.has(exportSlug(aboutPage))).toBe(true)
-  } finally {
-    if (prevModel === undefined) delete process.env.SLUG_BUILD_MODEL
-    else process.env.SLUG_BUILD_MODEL = prevModel
-    if (prevBase === undefined) delete process.env.SLUG_BASE_PATH
-    else process.env.SLUG_BASE_PATH = prevBase
-    if (prevExport === undefined) delete process.env.SLUG_STATIC_EXPORT
-    else process.env.SLUG_STATIC_EXPORT = prevExport
-  }
+  const devModel = rebaseModelForRuntime(compiled.model, '')
+  expect(devModel.site.encodedBasePath).toBe('')
+  const page = devModel.pages.find(p => p.stem === 'about me')!
+  expect(page.encodedPath).toBe('/about%20me')
+  expect(page.decodedPath).toBe('/about me')
+  expect(page.canonicalUrl).toBe('https://octo.github.io/journal/about%20me')
+  expect(devModel.articles[0].encodedPath).toBe('/%E7%AC%94%E8%AE%B0/hello')
+  const files = buildRoutes(devModel).map(route => route.file)
+  expect(files).toEqual(expect.arrayContaining(['笔记/index', '笔记/hello', 'about me']))
+  expect(files).toEqual(buildRoutes(compiled.model).map(route => route.file))
 })

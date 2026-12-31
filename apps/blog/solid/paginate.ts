@@ -47,7 +47,7 @@ export function* pages(
   const first = base + (segment ? '/' + segment : '') + '/'
   const directory = base + '/' + pageDirectory(segment)
   function index(name: string, items: unknown[]) {
-    write(base + '/' + pageDirectory(section) + '/' + name + '.json', JSON.stringify({version, items}))
+    write(pageDirectory(section) + '/' + name + '.json', JSON.stringify({version, items}))
   }
   // Render backwards so the exact cost of the Next link is known for prefetch.
   function* slices<T>(items: T[]) {

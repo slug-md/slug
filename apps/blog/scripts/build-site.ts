@@ -1,4 +1,5 @@
 import {resolveBuildConfig} from './build-config'
+import {rebaseModelForRuntime} from '../src/lib/publication'
 import {renderSolid} from './build-solid'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -96,6 +97,9 @@ export async function buildStaticSite(
 
   // 1. Compile content, resolve dates/Git history, fetch GitHub profile, build Atom feed
   const compiled = await compilePublication(config, options)
+  if (options.runtimeBasePath !== undefined) {
+    compiled.model = rebaseModelForRuntime(compiled.model, options.runtimeBasePath)
+  }
   if (process.env.GITHUB_ACTIONS === 'true') {
     emitGitHubActionsWarnings(compiled.diagnosticWarnings)
   }
@@ -110,10 +114,9 @@ export async function buildStaticSite(
   return withViteDistLock(path.join(buildPrivateDir, 'vite-dist.lock'), async () => {
     const viteOutputDir = fs.mkdtempSync(path.join(buildPrivateDir, 'export-'))
     try {
-      const {pageSize} = await (options.renderPages ?? renderSolid)(compiled.model, viteOutputDir)
+      await (options.renderPages ?? renderSolid)(compiled.model, viteOutputDir)
       const summary = await assemblePagesArtifact({
         ...destination,
-        pageSize,
         viteOutputDir,
         searchFiles: search.files,
         model: compiled.model,

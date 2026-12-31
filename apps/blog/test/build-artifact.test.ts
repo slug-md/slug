@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {COMMENTS_MANIFEST, COMMUNITY_MANIFEST, communityArticlePath, parseCommunityBody} from '@slug/contract'
-import {afterEach, describe, expect, it, vi} from 'vitest'
+import {afterEach, describe, expect, it} from 'vitest'
+import {renderSolid} from '../scripts/build-solid'
 import {buildStaticSite} from '../scripts/build-site'
 import {verifyPagesArtifact} from '../src/build/verify-artifact'
 import type {RawGitHubProfilePayload} from '../src/build/github-profile'
@@ -123,21 +124,19 @@ describe('B1-build, B3, B4, B6 · End-to-end Solid static export & Pages artifac
     tempDirs.push(outputDir)
     for (const file of ['.nojekyll', 'feed.xml', 'index.html']) fs.writeFileSync(path.join(outputDir, file), 'previous')
 
-    const copy = fs.copyFileSync
-    const spy = vi.spyOn(fs, 'copyFileSync').mockImplementation((src, dest, mode) => {
-      if (path.basename(String(dest)) !== 'story.txt') copy(src, dest, mode)
-    })
-    try {
-      await expect(
-        buildStaticSite(
-          {contentDir, outputDir, owner: 'octo', repo: 'blog', sha: 'HEAD', baseUrl: 'https://octo.github.io'},
-          {rawProfileFixture: RICH_PROFILE},
-        ),
-      ).rejects.toThrow(/MISSING_ARTIFACT_FILE.*story\.txt/)
-      expect(fs.readFileSync(path.join(outputDir, 'index.html'), 'utf8')).toBe('previous')
-    } finally {
-      spy.mockRestore()
-    }
+    await expect(
+      buildStaticSite(
+        {contentDir, outputDir, owner: 'octo', repo: 'blog', sha: 'HEAD', baseUrl: 'https://octo.github.io'},
+        {
+          rawProfileFixture: RICH_PROFILE,
+          async renderPages(model, output) {
+            await renderSolid(model, output)
+            fs.unlinkSync(path.join(output, 'client/posts/story.txt'))
+          },
+        },
+      ),
+    ).rejects.toThrow(/MISSING_ARTIFACT_FILE.*story\.txt/)
+    expect(fs.readFileSync(path.join(outputDir, 'index.html'), 'utf8')).toBe('previous')
   }, 60_000)
 
   it('builds a project site (/journal) with Unicode/percent stems, local assets, Atom feed, comments: false, and preserves prior artifact on invalid rebuild', async () => {

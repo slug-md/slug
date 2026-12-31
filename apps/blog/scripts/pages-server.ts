@@ -40,23 +40,40 @@ function getMimeType(filePath: string): string {
 export function startPagesLikeServer(params: {
   rootDir: string
   basePath: string
+  liveReload?: boolean
   host?: string
   port: number
-}): Promise<{server: http.Server; close: () => Promise<void>}> {
+}): Promise<{server: http.Server; reload: () => void; close: () => Promise<void>}> {
   const rootReal = fs.realpathSync(params.rootDir)
   const prefix = params.basePath.replace(/\/+$/, '')
 
+  const clients = new Set<http.ServerResponse>()
   const server = http.createServer((req, res) => {
     const rawUrl = req.url ?? '/'
     const qIdx = rawUrl.indexOf('?')
     const rawPath = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx)
+
+    if (params.liveReload && rawPath === '/__slug_dev') {
+      res.writeHead(200, {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store'})
+      res.write(': connected\n\n')
+      clients.add(res)
+      res.on('close', () => clients.delete(res))
+      return
+    }
+
+    function sendFile(file: string) {
+      if (params.liveReload && file.endsWith('.html')) {
+        const script = `<script>new EventSource('/__slug_dev').onmessage=()=>location.reload()</script>`
+        res.end(fs.readFileSync(file, 'utf8').replace('</head>', script + '</head>'))
+      } else res.end(fs.readFileSync(file))
+    }
 
     const send404 = () => {
       const notFoundPath = path.join(rootReal, '404.html')
       res.statusCode = 404
       res.setHeader('Content-Type', 'text/html; charset=utf-8')
       if (fs.existsSync(notFoundPath)) {
-        res.end(fs.readFileSync(notFoundPath))
+        sendFile(notFoundPath)
       } else {
         res.end('404 Not Found')
       }
@@ -110,7 +127,7 @@ export function startPagesLikeServer(params: {
       if (fs.existsSync(indexFile) && fs.statSync(indexFile).isFile()) {
         res.statusCode = 200
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
-        res.end(fs.readFileSync(indexFile))
+        sendFile(indexFile)
         return
       }
       send404()
@@ -121,7 +138,7 @@ export function startPagesLikeServer(params: {
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
       res.statusCode = 200
       res.setHeader('Content-Type', getMimeType(candidate))
-      res.end(fs.readFileSync(candidate))
+      sendFile(candidate)
       return
     }
 
@@ -131,7 +148,7 @@ export function startPagesLikeServer(params: {
       if (fs.existsSync(htmlCandidate) && fs.statSync(htmlCandidate).isFile()) {
         res.statusCode = 200
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
-        res.end(fs.readFileSync(htmlCandidate))
+        sendFile(htmlCandidate)
         return
       }
     }
@@ -144,8 +161,12 @@ export function startPagesLikeServer(params: {
     server.listen(params.port, params.host ?? '127.0.0.1', () => {
       resolve({
         server,
+        reload() {
+          for (const client of clients) client.write('data: reload\n\n')
+        },
         close: () =>
           new Promise<void>((resClose, rejClose) => {
+            for (const client of clients) client.end()
             server.close(err => (err ? rejClose(err) : resClose()))
           }),
       })

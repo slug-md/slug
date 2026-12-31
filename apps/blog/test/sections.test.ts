@@ -767,7 +767,7 @@ it('verifies the full Solid archive under a project prefix before replacing the 
     buildStaticSite(config(), {
       renderPages: async (publication, output) => {
         const result = await renderSolid(publication, output)
-        fs.unlinkSync(path.join(output, 'client/journal', home, '3.html'))
+        fs.unlinkSync(path.join(output, 'client', home, '3.html'))
         return result
       },
     }),

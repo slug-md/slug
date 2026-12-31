@@ -37,7 +37,7 @@
     "@primer/octicons": "^19.43.0",
     "@solidjs/vite-plugin": "^3.0.1",
     "@types/node": "latest",
-    "typescript": "latest",
+    "typescript": "7.0.2",
     "vite": "^8.4.1",
     "wrangler": "^4"
   }

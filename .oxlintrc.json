@@ -1,9 +1,8 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "react", "jsx-a11y", "nextjs"],
+  "plugins": ["typescript", "jsx-a11y"],
   "ignorePatterns": [
     "**/node_modules/**",
-    "**/.next/**",
     "**/dist/**",
     "**/out/**",
     "**/build/**",

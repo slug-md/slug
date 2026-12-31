@@ -410,7 +410,7 @@ test.describe('U4 · Theme persistence, zero first-paint flash, OS Auto tracking
       if (mode === 'dark') {
         await page.addInitScript(() => localStorage.setItem('slug.theme.mode', 'dark'))
       }
-      // Leave the inline theme initializer running, but prevent React from hydrating.
+      // Leave the inline theme initializer running, but prevent Solid from hydrating.
       await page.route('**/*', route =>
         route.request().resourceType() === 'script' ? route.abort() : route.continue(),
       )

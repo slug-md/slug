@@ -118,6 +118,10 @@
 }
 
 @container (width < 34rem) {
+  .link {
+    padding-inline: var(--base-size-6);
+  }
+
   .icon {
     display: none;
   }

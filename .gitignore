@@ -3,7 +3,6 @@ dist/
 out/
 build/
 !apps/blog/src/build/
-.next/
 coverage/
 .DS_Store
 *.tsbuildinfo
@@ -17,6 +16,4 @@ test-results/
 .wrangler/
 .dev.vars*
 
-.vinext/
 .env.*
-next-env.d.ts

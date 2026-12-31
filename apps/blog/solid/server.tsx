@@ -33,14 +33,15 @@ function metadata(model: PublicationModel, content: Content, route?: Route): Pag
     : (page?.encodedPath ??
       site.encodedBasePath + (section ? '/' + encodePathSegment(section.name) + '/' : route ? '/' : '/404.html'))
   const canonical = continuation
-    ? site.origin + path
-    : (page?.canonicalUrl ?? (section ? site.baseUrl + '/' + encodePathSegment(section.name) + '/' : undefined))
+    ? site.baseUrl + path.slice(site.encodedBasePath.length)
+    : (page?.canonicalUrl ??
+      (section ? site.baseUrl + '/' + encodePathSegment(section.name) + '/' : route ? site.baseUrl + '/' : undefined))
   const original = page?.title ?? section?.title ?? (route ? name : getMessages(site.lang).notFound.title)
   const label = continuation
     ? paginationLabels(resolveLocaleKey(site.lang)).page(continuation.current) + ' · ' + original
     : original
   const title = route && 'home' in route ? label : label + ' · ' + name
-  const desc = page?.description ?? section?.title ?? site.profile.bio ?? name
+  const desc = page?.description ?? section?.title ?? (site.profile.bio || name)
   const head = ['<meta data-page name="description" content="' + escape(desc) + '">']
   if (canonical) {
     head.push('<link data-page rel="canonical" href="' + escape(canonical) + '">')
@@ -112,15 +113,16 @@ export function renderSite(
     const body = renderToString(() => <App {...boot} />)
     const filename =
       paged && paged.current > 1
-        ? base + '/' + pageDirectory(route && 'section' in route ? route.section.name : undefined) + '/' + paged.current
-        : route
-          ? base + (route.route.length ? '/' + route.route.join('/') : base ? '' : '/index')
-          : '/404'
+        ? pageDirectory(route && 'section' in route ? route.section.name : undefined) + '/' + paged.current
+        : (route?.file ?? '404')
     if (route) {
       const payload = JSON.stringify({version, page: initial})
       const bytes = Buffer.byteLength(payload)
       if (bytes <= 32 * 1024) sizes.set(initial.path.replace(/\/$/, ''), bytes)
       write(filename + '.txt', payload)
+      // A directory has one URL with or without a trailing slash. Keep both
+      // the directory's index payload and the short path used by the router.
+      if (filename.endsWith('/index')) write(filename.slice(0, -6) + '.txt', payload)
     }
     const icon = site.profile.avatarUrl
       ? '<link rel="icon" href="' +
@@ -131,10 +133,10 @@ export function renderSite(
       : ''
     write(
       filename + '.html',
-      `<!doctype html><html lang="${escape(site.lang)}" data-color-mode="auto" data-dark-theme="dark" data-light-theme="light" data-visual-mode="auto-light" data-search-cache-tag="${escape(searchCacheTag ?? '')}"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><script>${THEME_INIT_SCRIPT}</script><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(initial.title)}</title>${initial.head}${icon}<link rel="alternate" href="${escape(base)}/feed.xml" type="application/atom+xml"><link rel="stylesheet" href="${escape(files.css)}">${generateHydrationScript()}<script type="module" src="${escape(files.js)}"></script></head><body><div id="app">${body}</div><script id="publication" type="application/json">${data(boot)}</script></body></html>`,
+      `<!doctype html><html lang="${escape(site.lang)}" data-color-mode="auto" data-dark-theme="dark" data-light-theme="light" data-visual-mode="auto-light" data-search-cache-tag="${escape(searchCacheTag ?? '')}"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><script>${THEME_INIT_SCRIPT}</script><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(initial.title)}</title>${initial.head}${icon}<link rel="alternate" title="${escape(site.title || site.profile.name || site.profile.login || 'Blog')}" href="${escape(base)}/feed.xml" type="application/atom+xml"><link rel="stylesheet" href="${escape(files.css)}">${generateHydrationScript()}<script type="module" src="${escape(files.js)}"></script></head><body><div id="app">${body}</div><script id="publication" type="application/json">${data(boot)}</script></body></html>`,
     )
   }
-  for (const route of buildRoutes(model, true).reverse()) {
+  for (const route of buildRoutes(model).reverse()) {
     for (const content of pages(model, route, version, write)) output(content, route)
   }
   output({kind: 'missing'})

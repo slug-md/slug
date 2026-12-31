@@ -1,5 +1,5 @@
 import {hydrate} from '@solidjs/web'
-import '../app/globals.css'
+import './globals.css'
 import {App} from './App'
 import {markdown, type Boot} from './data'
 

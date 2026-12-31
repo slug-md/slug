@@ -5,7 +5,6 @@ import solid from '@solidjs/vite-plugin'
 import {build} from 'vite'
 import type {PublicationModel} from '../src/build/types'
 import {socialProviderIcon, socialProviderLabel} from '../src/build/social-icons'
-import {PAGE_SIZE} from '../src/lib/pagination'
 
 const root = resolve(import.meta.dirname, '..')
 const input = (name: string) => join(root, 'solid', name)
@@ -14,7 +13,7 @@ const input = (name: string) => join(root, 'solid', name)
 // The server module stays in the private export directory, outside the site.
 export async function renderSolid(model: PublicationModel, output: string) {
   const prefix = model.site.encodedBasePath
-  const assets = join(output, 'client', prefix)
+  const assets = join(output, 'client')
   const common = () => ({
     root,
     base: prefix + '/',
@@ -58,5 +57,4 @@ export async function renderSolid(model: PublicationModel, output: string) {
       writeFileSync(dest, body)
     },
   )
-  return {pageSize: PAGE_SIZE}
 }
