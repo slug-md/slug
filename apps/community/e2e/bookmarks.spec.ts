@@ -56,7 +56,7 @@ test('saves a discussion, manages a private reading list and removes the bookmar
     await expect(remove).toBeEnabled()
     await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
     await link.click()
-    await expect(page.getByRole('heading', {name: title})).toBeVisible()
+    await expect(page.getByRole('heading', {name: title, level: 1})).toBeVisible()
     await expect(remove).toBeEnabled()
     await page.getByRole('button', {name: 'Reading lists for ' + title}).click()
     const dialog = page.getByRole('dialog', {name: 'Reading lists'})
@@ -140,7 +140,12 @@ test('can create an empty reading list and keeps its name editable on conflicts'
     await expect(page.getByRole('link', {name, exact: true})).toHaveAttribute('aria-current', 'page')
     await newList.click()
     await input.fill(name.toUpperCase())
-    await submit.click()
+    await expect(submit).toBeEnabled()
+    const conflict = page.waitForResponse(
+      r => r.url() === baseURL + '/api/bookmarks' && r.request().method() === 'POST',
+    )
+    await input.press('Enter')
+    expect((await conflict).status()).toBe(409)
     await expect(page.getByRole('main').getByRole('alert')).toContainText('already exists')
     await expect(input).toHaveValue(name.toUpperCase())
     await page.getByRole('button', {name: 'Cancel'}).click()

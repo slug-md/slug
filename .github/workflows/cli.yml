@@ -1,0 +1,28 @@
+name: Packaged CLI
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cli.yml'
+      - 'apps/blog/**'
+      - 'packages/cli/**'
+      - 'packages/contract/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:cli

@@ -94,7 +94,10 @@ test('follows a profile, filters its server-rendered posts and unfollows from th
     } finally {
       await reader.close()
     }
-    await page.getByRole('link', {name: 'Discussions', exact: true}).click()
+    const discussions = page.getByRole('link', {name: 'Discussions', exact: true})
+    await discussions.click()
+    // The previous feed also has the topic link, but without the discussion filter.
+    await expect(discussions).toHaveAttribute('aria-current', 'page')
     const discussion = page.getByRole('article').first()
     await discussion.getByRole('link', {name: topic, exact: true}).click()
     await expect(page).toHaveURL(

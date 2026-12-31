@@ -48,10 +48,7 @@ async function embedPage(page: Page) {
   )
 }
 
-test('changes the embedded language without losing drafts and carries it to the hosted thread', async ({
-  context,
-  page,
-}) => {
+test('keeps drafts and passes the chosen language to the hosted thread', {tag: '@smoke'}, async ({context, page}) => {
   await embedPage(page)
   const queries: string[] = []
   await context.route('**/api/thread?*', route => {
@@ -417,7 +414,7 @@ test('a signed-in reader can expand hidden items, sort, upvote, reply, and react
   await expect(firstCard.locator('textarea')).toHaveCount(0)
 })
 
-test('navigates reactions by keyboard and rolls back a rejected reaction', async ({page}) => {
+test('navigates reactions by keyboard and rolls back a rejected reaction', {tag: '@smoke'}, async ({page}) => {
   const response = Promise.withResolvers<void>()
   await page.route('**/api/thread?*', async route => {
     const data = route.request().postDataJSON()

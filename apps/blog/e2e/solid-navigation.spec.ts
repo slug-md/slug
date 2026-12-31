@@ -1,8 +1,17 @@
 import {expect, test} from '@playwright/test'
+import {expectHydration} from '../../../scripts/expect-hydration'
 
 const listing = '/journal/posts/'
 const article = listing + '2023-retro'
 const link = '[data-post-row="2023-retro"] h2 a'
+
+test('hydrates the original theme toggle and handles a theme change', {tag: '@smoke'}, async ({page}) => {
+  const toggle = page.locator('[data-theme-toggle]')
+  await expectHydration(page, listing, toggle)
+  await expect(toggle).toHaveAttribute('data-theme-mode', 'auto')
+  await toggle.click()
+  await expect(page.locator('html')).toHaveAttribute('data-color-mode', 'light')
+})
 
 for (const touch of [false, true]) {
   test.describe(touch ? 'phone tap' : 'desktop click', () => {
@@ -111,7 +120,7 @@ test('a superseded navigation cannot replace a newer article', async ({page}) =>
   await expect(page.locator('main h1')).toContainText('Future Dispatch')
 })
 
-test('a mismatched navigation payload falls back to the full static page', async ({page}) => {
+test('a mismatched navigation payload falls back to the full static page', {tag: '@smoke'}, async ({page}) => {
   await page.route('**/posts/2023-retro.txt', route => route.fulfill({json: {version: 'outdated'}}))
   await page.goto(listing)
   await expect(page.locator('html')).toHaveAttribute('data-solid-ready', 'true')

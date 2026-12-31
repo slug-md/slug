@@ -7,9 +7,12 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
+import manifest from '../../package.json' with {type: 'json'}
 
-const bin = path.resolve(process.argv[2])
-const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'slug smoke-'))
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slug smoke-'))
+const cwd = path.join(root, 'blog')
+const install = path.join(root, 'install')
+const bin = process.argv[2] ? path.resolve(process.argv[2]) : path.join(install, 'node_modules/.bin/slug')
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SLUG_|GITHUB_|GIT_)/.test(key)))
 const options = {cwd, env, encoding: 'utf8', stdio: 'pipe'}
 const run = (...args) => execFileSync(bin, args, options)
@@ -40,6 +43,16 @@ async function serve(command, test) {
 }
 
 try {
+  fs.mkdirSync(cwd)
+  if (!process.argv[2]) {
+    fs.mkdirSync(install)
+    const tarball = path.resolve(import.meta.dirname, '../../dist/slug-md-cli-' + manifest.version + '.tgz')
+    execFileSync('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', tarball], {
+      cwd: install,
+      env,
+      stdio: 'inherit',
+    })
+  }
   run('init', '--pages')
   assert.match(fs.readFileSync(file('.github/workflows/pages.yml'), 'utf8'), /uses: slug-md\/slug@/)
   assert.throws(() => run('init'), /already exists/)
@@ -83,5 +96,5 @@ try {
   await serve('preview', expectText => expectText('Edited title'))
   console.log('Slug package smoke test passed.')
 } finally {
-  fs.rmSync(cwd, {recursive: true, force: true})
+  fs.rmSync(root, {recursive: true, force: true})
 }
