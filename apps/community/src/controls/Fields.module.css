@@ -1,0 +1,53 @@
+.input {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.field {
+  min-inline-size: 0;
+  inline-size: 100%;
+  min-block-size: var(--control-medium-size);
+  border-radius: var(--borderRadius-medium);
+  border: var(--borderWidth-thin) solid var(--control-borderColor-rest);
+  background: var(--bgColor-default);
+  box-shadow: var(--shadow-inset);
+  padding: var(--base-size-4) var(--base-size-12);
+  color: var(--fgColor-default);
+}
+
+.textarea {
+  resize: vertical;
+  padding-block: var(--base-size-8);
+}
+
+.block {
+  display: block;
+  inline-size: 100%;
+}
+
+.field:focus {
+  outline: var(--borderWidth-thick) solid var(--focus-outlineColor);
+  outline-offset: calc(-1 * var(--borderWidth-thin));
+}
+
+.field:disabled {
+  background: var(--bgColor-muted);
+  color: var(--fgColor-muted);
+}
+
+.visual {
+  display: flex;
+  position: absolute;
+  inset-inline-start: var(--base-size-12);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--fgColor-muted);
+}
+
+.withVisual {
+  padding-inline-start: var(--base-size-32);
+}

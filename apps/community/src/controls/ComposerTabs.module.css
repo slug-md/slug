@@ -64,10 +64,6 @@
   min-block-size: var(--composer-editor-min-block-size);
 }
 
-.textarea [data-component='Textarea'] {
-  min-block-size: calc(var(--composer-editor-min-block-size) - var(--borderWidth-thin) * 2);
-}
-
 .hints {
   display: flex;
   align-items: center;

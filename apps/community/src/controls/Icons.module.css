@@ -1,0 +1,11 @@
+.icon {
+  display: inline-flex;
+  vertical-align: text-bottom;
+  flex-shrink: 0;
+  fill: currentColor;
+}
+
+.icon > :first-child {
+  inline-size: 100%;
+  block-size: 100%;
+}

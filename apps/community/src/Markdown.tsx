@@ -1,4 +1,4 @@
-import {useMemo} from 'react'
+import {createMemo} from 'solid-js'
 import {unified} from 'unified'
 import parse from 'remark-parse'
 import gfm from 'remark-gfm'
@@ -10,7 +10,7 @@ import stringify from 'rehype-stringify'
 // and published content using the same GitHub-compatible allowlist.
 const markdown = unified().use(parse).use(gfm).use(rehype).use(sanitize).use(stringify)
 
-export function Markdown({text}: {text: string}) {
-  const html = useMemo(() => String(markdown.processSync(text)), [text])
-  return <div className="markdown-body" dangerouslySetInnerHTML={{__html: html}} />
+export function Markdown(props: {text: string}) {
+  const html = createMemo(() => String(markdown.processSync(props.text)))
+  return <div class="markdown-body" innerHTML={html()} />
 }

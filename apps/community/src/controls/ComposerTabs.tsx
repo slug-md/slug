@@ -1,127 +1,114 @@
-import {Textarea} from '@primer/react'
-import {type KeyboardEvent, type ReactNode, useEffect, useId, useRef} from 'react'
+import {flush} from 'solid-js'
+import {Textarea} from './Fields'
+import type {JSX} from '@solidjs/web'
 import styles from './ComposerTabs.module.css'
 
 interface Props {
   label: string
-  writeLabel: ReactNode
-  previewLabel: ReactNode
-  hint: ReactNode
-  preview: ReactNode
+  hint: JSX.Element
+  preview: JSX.Element
   previewing: boolean
   onPreviewChange: (previewing: boolean) => void
   value: string
   onChange: (value: string) => void
-  placeholder: string
   disabled: boolean
-  canWrite?: boolean
-  focusOnMount?: boolean
-  id?: string
-  maxLength?: number
-  required?: boolean
+  id: string
 }
 
-export function ComposerTabs({previewing, onPreviewChange, canWrite = true, focusOnMount, ...props}: Props) {
-  const baseId = useId()
-  const writeTabId = baseId + '-write'
-  const previewTabId = baseId + '-preview'
-  const hintId = baseId + '-hint'
-  const editor = useRef<HTMLTextAreaElement>(null)
-  const writeTab = useRef<HTMLButtonElement>(null)
-  const previewTab = useRef<HTMLButtonElement>(null)
-  const focusWrite = useRef(false)
-
-  // A reply can reopen with either panel active and a selection in the editor.
-  useEffect(() => {
-    if (focusOnMount || focusWrite.current) {
-      if (previewing) previewTab.current?.focus()
-      else editor.current?.focus()
-    }
-    focusWrite.current = false
-  }, [focusOnMount, previewing])
+export function ComposerTabs(props: Props) {
+  const writeTabId = props.id + '-write'
+  const previewTabId = props.id + '-preview'
+  const hintId = props.id + '-hint'
+  let editor!: HTMLTextAreaElement
+  let writeTab!: HTMLButtonElement
+  let previewTab!: HTMLButtonElement
 
   function selectWrite() {
-    if (!previewing) return editor.current?.focus()
-    focusWrite.current = true
-    onPreviewChange(false)
+    props.onPreviewChange(false)
+    flush()
+    editor.focus()
   }
 
   // Move focus without fetching a preview until the user activates the tab.
-  function navigate(event: KeyboardEvent<HTMLButtonElement>) {
+  function navigate(event: KeyboardEvent) {
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault()
-      const next = event.currentTarget === writeTab.current ? previewTab : writeTab
-      next.current?.focus()
+      const next = event.currentTarget === writeTab ? previewTab : writeTab
+      next.focus()
     } else if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault()
       const next = event.key === 'Home' ? writeTab : previewTab
-      next.current?.focus()
+      next.focus()
     }
   }
 
   return (
-    <div className={styles.tabs}>
-      <div className={styles.tabNav}>
-        <div role="tablist" aria-label={props.label} className={styles.tabList}>
+    <div class={styles.tabs}>
+      <div class={styles.tabNav}>
+        <div role="tablist" aria-label={props.label} class={styles.tabList}>
           <button
-            ref={writeTab}
+            ref={node => (writeTab = node)}
             id={writeTabId}
             type="button"
             role="tab"
-            aria-selected={!previewing}
-            tabIndex={previewing ? -1 : 0}
+            aria-selected={props.previewing ? 'false' : 'true'}
+            tabindex={props.previewing ? -1 : 0}
             disabled={props.disabled}
-            className={styles.tab}
+            class={styles.tab}
             onClick={selectWrite}
             onKeyDown={navigate}
           >
-            {props.writeLabel}
+            Write
           </button>
           <button
-            ref={previewTab}
+            ref={node => (previewTab = node)}
             id={previewTabId}
             type="button"
             role="tab"
-            aria-selected={previewing}
-            tabIndex={previewing ? 0 : -1}
+            aria-selected={props.previewing ? 'true' : 'false'}
+            tabindex={props.previewing ? 0 : -1}
             disabled={props.disabled}
-            className={styles.tab}
-            onClick={() => onPreviewChange(true)}
+            class={styles.tab}
+            onClick={() => props.onPreviewChange(true)}
             onKeyDown={navigate}
           >
-            {props.previewLabel}
+            Preview
           </button>
         </div>
       </div>
 
-      <div role="tabpanel" aria-labelledby={writeTabId} hidden={previewing}>
-        <div className={styles.tabPanelInner}>
+      <div role="tabpanel" aria-labelledby={writeTabId} hidden={props.previewing}>
+        <div class={styles.tabPanelInner}>
           <Textarea
-            ref={editor}
+            ref={node => (editor = node)}
             block
             id={props.id}
             name="body"
             rows={4}
             aria-label={props.label}
             aria-describedby={hintId}
-            placeholder={props.placeholder}
+            placeholder="Join the conversation…"
             value={props.value}
-            maxLength={props.maxLength}
-            required={props.required && !previewing}
-            disabled={!canWrite || props.disabled}
-            resize={canWrite ? 'vertical' : 'none'}
-            className={styles.textarea}
-            onChange={event => props.onChange(event.target.value)}
+            maxlength={8000}
+            required={!props.previewing}
+            disabled={props.disabled}
+            class={styles.textarea}
+            onInput={event => props.onChange(event.currentTarget.value)}
           />
-          <div className={styles.hints} id={hintId}>
+          <div class={styles.hints} id={hintId}>
             {props.hint}
           </div>
         </div>
       </div>
 
-      <div role="tabpanel" aria-labelledby={previewTabId} hidden={!previewing} tabIndex={previewing ? 0 : undefined}>
-        <div className={styles.tabPanelInner}>
-          <div className={styles.preview}>{previewing && props.preview}</div>
+      <div
+        role="tabpanel"
+        aria-labelledby={previewTabId}
+        hidden={!props.previewing}
+        tabindex={props.previewing ? 0 : undefined}
+      >
+        <div class={styles.tabPanelInner}>
+          <div class={styles.preview}>{props.previewing && props.preview}</div>
         </div>
       </div>
     </div>

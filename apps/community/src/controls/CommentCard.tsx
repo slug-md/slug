@@ -1,118 +1,125 @@
-import type {ComponentProps, ReactNode} from 'react'
-import {Label, Timeline} from '@primer/react'
+import {createEffect, createSignal, onSettled} from 'solid-js'
+import {dynamic} from '@solidjs/web'
+import type {Reply} from '../model'
+import {Avatar, Timestamp} from '../shared'
+import {commentUrl, profileUrl} from '../urls'
+import {Button} from './Fields'
+import {KebabHorizontalIcon, TrashIcon} from './Icons'
 import styles from './CommentCard.module.css'
 
-export {styles as commentStyles}
+function Options(props: {titleId: string; disabled: boolean; onDelete: () => void}) {
+  const [open, setOpen] = createSignal(false)
+  let container!: HTMLDivElement
+  let trigger!: HTMLButtonElement
+  let item!: HTMLButtonElement
 
-export function CommentFrame({children, authored, id}: {children: ReactNode; authored: boolean; id?: string}) {
+  function dismiss() {
+    setOpen(false)
+    trigger.focus()
+  }
+
+  function show() {
+    setOpen(true)
+    onSettled(() => item.focus())
+  }
+
+  createEffect(open, visible => {
+    if (!visible) return
+    function outside(event: Event) {
+      if (!container.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('focusin', outside)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('focusin', outside)
+    }
+  })
+
   return (
-    <div className={styles.comment}>
-      <article
-        id={id}
-        tabIndex={id ? -1 : undefined}
-        className={styles.commentArticle}
-        data-viewer-authored={authored || undefined}
+    <div class={styles.options} ref={node => (container = node)}>
+      <Button
+        ref={node => (trigger = node)}
+        aria-label="Comment options"
+        aria-describedby={props.titleId}
+        aria-haspopup="menu"
+        aria-expanded={open() ? 'true' : 'false'}
+        size="small"
+        variant="invisible"
+        disabled={props.disabled}
+        onClick={() => (open() ? dismiss() : show())}
+        onKeyDown={event => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            show()
+          }
+        }}
       >
-        {children}
-      </article>
+        <KebabHorizontalIcon />
+      </Button>
+      {open() && (
+        <div class={styles.menu} role="menu" aria-label="Comment options">
+          <button
+            ref={node => (item = node)}
+            type="button"
+            role="menuitem"
+            tabindex={-1}
+            class={styles.delete}
+            onKeyDown={event => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                dismiss()
+              }
+            }}
+            onClick={() => {
+              dismiss()
+              props.onDelete()
+            }}
+          >
+            <TrashIcon /> Delete comment
+          </button>
+        </div>
+      )}
     </div>
   )
 }
 
-interface Byline {
-  author: {login: string; url: string}
-  titleId?: string
-  avatar: ReactNode
-  timestamp: ReactNode
-  actions?: ReactNode
-  badge?: string | null
-  edited?: {label: string; title: string}
-  external?: boolean
+interface Props {
+  comment: Reply
+  reply: boolean
+  permalink: string
+  authorId: number
+  disabled: boolean
+  onDelete?: () => void
 }
 
-function AuthorAvatar({author, avatar, external}: Byline) {
+export function CommentHeader(props: Props) {
+  const {comment} = props
+  const {author} = comment
+  const titleId = 'byline-' + comment.id
+  const Title = dynamic(() => (props.reply ? 'h3' : 'h2'))
   return (
-    <a
-      className={styles.avatarLink}
-      href={author.url}
-      target={external ? '_blank' : undefined}
-      rel={external ? 'noreferrer' : undefined}
-      tabIndex={-1}
-      aria-hidden="true"
-    >
-      {avatar}
-    </a>
-  )
-}
-
-function AuthorInfo({author, timestamp, badge, edited, external}: Byline) {
-  return (
-    <>
-      <a
-        className={styles.authorLink}
-        href={author.url}
-        target={external ? '_blank' : undefined}
-        rel={external ? 'noreferrer' : undefined}
-      >
-        <span>{author.login}</span>
-      </a>
-      {timestamp}
-      {edited && (
-        <span className={styles.edited} title={edited.title}>
-          • <span>{edited.label}</span>
+    <header class={props.reply ? styles.replyHeader : styles.commentHeader}>
+      <Title id={titleId} class={props.reply ? styles.replyTitle : styles.commentTitle}>
+        <span class={styles.titleMeta}>
+          <a class={styles.avatarLink} href={profileUrl(author)} tabindex={-1} aria-hidden="true">
+            <Avatar id={author.id} src={author.avatarUrl} size={props.reply ? 30 : 32} />
+          </a>
+          <a class={styles.authorLink} href={profileUrl(author)}>
+            {author.login}
+          </a>
+          <a class={styles.timeLink} href={commentUrl(props.permalink, comment.id)} title="Link to comment">
+            <Timestamp time={comment.createdAt} />
+          </a>
+          {comment.editedAt != null && (
+            <span class={styles.edited} title={new Date(comment.editedAt).toUTCString()}>
+              • <span>edited</span>
+            </span>
+          )}
+          {author.id === props.authorId && <span class={styles.authorLabel}>Author</span>}
         </span>
-      )}
-      {badge && <Label className={styles.authorLabel}>{badge}</Label>}
-    </>
-  )
-}
-
-export function CommentHeader(props: Byline) {
-  return (
-    <header className={styles.commentHeader}>
-      <h2 id={props.titleId} className={styles.commentTitle}>
-        <span className={styles.titleMeta}>
-          <AuthorAvatar {...props} />
-          <AuthorInfo {...props} />
-        </span>
-      </h2>
-      {props.actions}
+      </Title>
+      {props.onDelete && <Options titleId={titleId} onDelete={props.onDelete} disabled={props.disabled} />}
     </header>
   )
-}
-
-export function ReplyTimeline({children}: {children: ReactNode}) {
-  return <Timeline clipSidebar="start">{children}</Timeline>
-}
-
-export function ReplyItem({
-  authored,
-  children,
-  id,
-  ...byline
-}: Byline & {authored: boolean; children: ReactNode; id?: string}) {
-  return (
-    <Timeline.Item className={styles.reply} data-viewer-authored={authored || undefined}>
-      <Timeline.Badge>
-        <AuthorAvatar {...byline} />
-      </Timeline.Badge>
-      <Timeline.Body>
-        <div id={id} tabIndex={id ? -1 : undefined}>
-          <div className={styles.replyHeader}>
-            <h3 id={byline.titleId} className={styles.replyTitle}>
-              <span className={styles.titleMeta}>
-                <AuthorInfo {...byline} />
-              </span>
-            </h3>
-            {byline.actions}
-          </div>
-          {children}
-        </div>
-      </Timeline.Body>
-    </Timeline.Item>
-  )
-}
-
-export function ReplyPrompt(props: ComponentProps<'button'>) {
-  return <button type="button" className={styles.replyPromptButton} {...props} />
 }

@@ -8,28 +8,28 @@ import {
   MarkGithubIcon,
   PersonIcon,
   RssIcon,
-} from '@primer/octicons-react'
-import {LinkButton} from '@primer/react'
-import {createContext, useContext, useState, useSyncExternalStore, type ReactNode} from 'react'
+} from './controls/Icons'
+import {LinkButton} from './controls/Fields'
+import {createContext, createSignal, onSettled, Show, useContext} from 'solid-js'
+import {dynamic, type JSX} from '@solidjs/web'
 import type {Activity, Article, Viewer} from './model'
 import {articleUrl, feedUrl, profileUrl} from './urls'
 import {loginUrl, type LoginTarget} from './api'
 import type {Filters} from './Feed'
 import styles from './Community.module.css'
 
-const subscribe = () => () => {}
-const client = () => true
-const server = () => false
-
-// Readable HTML arrives before event handlers. In particular, a controlled
-// textarea would lose anything typed before React takes over.
+// Keep write controls disabled until their handlers are attached.
 export function useHydrated() {
-  return useSyncExternalStore(subscribe, client, server)
+  const [ready, setReady] = createSignal(false)
+  onSettled(() => {
+    setReady(true)
+  })
+  return ready
 }
 
 export function Back() {
   return (
-    <a className={styles.back} href="/">
+    <a class={styles.back} href="/">
       <ArrowLeftIcon />
       All posts
     </a>
@@ -46,29 +46,33 @@ export function SignIn({demo, ...target}: {demo: boolean} & LoginTarget) {
 
 // Old sessions, demo accounts and unavailable images keep the identicon.
 export function Avatar({id, src, size}: {id: number; src?: string | null; size?: number}) {
-  const [failed, setFailed] = useState<string>()
-  const dimensions = {width: size, height: size, className: size ? styles.commentAvatar : styles.avatar}
-  if (src && src !== failed)
-    return <img {...dimensions} src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(src)} />
+  const [failed, setFailed] = createSignal(false)
+  const dimensions = {width: size, height: size, class: size ? styles.commentAvatar : styles.avatar}
   const seed = Math.imul(id, 0x9e3779b1) >>> 0
   const hue = seed % 360
   const accent = 'hsl(' + hue + ' 48% 37%)'
   return (
-    <svg aria-hidden="true" {...dimensions} viewBox="0 0 9 9" shapeRendering="crispEdges">
-      <rect width="9" height="9" fill={'hsl(' + hue + ' 65% 88%)'} />
-      {[1, 2, 3, 4, 5].map(y =>
-        [0, 1, 2].map(
-          x =>
-            (seed & (1 << (y * 3 + x))) !== 0 && (
-              <path
-                key={y * 3 + x}
-                d={'M' + (x + 2) + ' ' + (y + 1) + 'h1v1h-1zM' + (6 - x) + ' ' + (y + 1) + 'h1v1h-1z'}
-                fill={accent}
-              />
+    <Show
+      when={src && !failed()}
+      fallback={
+        <svg aria-hidden="true" {...dimensions} viewBox="0 0 9 9" shape-rendering="crispEdges">
+          <rect width="9" height="9" fill={'hsl(' + hue + ' 65% 88%)'} />
+          {[1, 2, 3, 4, 5].map(y =>
+            [0, 1, 2].map(
+              x =>
+                (seed & (1 << (y * 3 + x))) !== 0 && (
+                  <path
+                    d={'M' + (x + 2) + ' ' + (y + 1) + 'h1v1h-1zM' + (6 - x) + ' ' + (y + 1) + 'h1v1h-1z'}
+                    fill={accent}
+                  />
+                ),
             ),
-        ),
-      )}
-    </svg>
+          )}
+        </svg>
+      }
+    >
+      <img {...dimensions} src={src ?? undefined} alt="" referrerpolicy="no-referrer" onError={() => setFailed(true)} />
+    </Show>
   )
 }
 
@@ -87,7 +91,7 @@ function timestamp(time: number, now: number) {
 export function Timestamp({time}: {time: number}) {
   const now = useContext(RenderTime)
   return (
-    <time dateTime={new Date(time).toISOString()} title={new Date(time).toUTCString()}>
+    <time datetime={new Date(time).toISOString()} title={new Date(time).toUTCString()}>
       {timestamp(time, now)}
     </time>
   )
@@ -100,10 +104,11 @@ interface AuthorProps {
   locked?: boolean
 }
 
-export function Author({author, createdAt, editedAt, locked}: AuthorProps) {
+export function Author(props: AuthorProps) {
+  const {author, createdAt} = props
   return (
-    <span className={styles.author}>
-      <a className={styles.identity} href={profileUrl(author)}>
+    <span class={styles.author}>
+      <a class={styles.identity} href={profileUrl(author)}>
         <Avatar id={author.id} src={author.avatarUrl} />
         <strong>{author.login}</strong>
       </a>
@@ -113,9 +118,9 @@ export function Author({author, createdAt, editedAt, locked}: AuthorProps) {
           <Timestamp time={createdAt} />
         </>
       )}
-      {editedAt != null && <span title={new Date(editedAt).toUTCString()}>edited</span>}
-      {locked && (
-        <span className={styles.stat}>
+      {props.editedAt != null && <span title={new Date(props.editedAt).toUTCString()}>edited</span>}
+      {props.locked && (
+        <span class={styles.stat}>
           <LockIcon size={14} />
           Locked
         </span>
@@ -124,10 +129,10 @@ export function Author({author, createdAt, editedAt, locked}: AuthorProps) {
   )
 }
 
-export function Topic({name, filters}: {name: string; filters?: Filters}) {
+export function Topic(props: {name: string; filters?: Filters}) {
   return (
-    <a className={styles.topic} href={feedUrl({...filters, topic: name})}>
-      {name}
+    <a class={styles.topic} href={feedUrl({...props.filters, topic: props.name})}>
+      {props.name}
     </a>
   )
 }
@@ -140,9 +145,9 @@ const tabs = [
 
 export function PostTabs({kind, href}: {kind: string | null; href: (kind: string | null) => string}) {
   return (
-    <nav className={styles.tabs} aria-label="Post type">
+    <nav class={styles.tabs} aria-label="Post type">
       {tabs.map(tab => (
-        <a key={tab.label} href={href(tab.kind)} aria-current={tab.kind === kind ? 'page' : undefined}>
+        <a href={href(tab.kind)} aria-current={tab.kind === kind ? 'page' : undefined}>
           <tab.Icon />
           {tab.label}
         </a>
@@ -158,21 +163,21 @@ export function ArticlePreview({
 }: {
   item: Article | Extract<Activity, {kind: 'article'}>
   filters?: Filters
-  bookmark?: ReactNode
+  bookmark?: JSX.Element
 }) {
   const reader = item.readable ? articleUrl(item.id, item.title) : null
   const inFeed = 'author' in item
-  const Heading = inFeed ? 'h2' : 'h3'
+  const Heading = dynamic(() => (inFeed ? 'h2' : 'h3'))
   return (
-    <article className={styles.entry}>
+    <article class={styles.entry}>
       {inFeed ? (
         <Author author={item.author} createdAt={item.createdAt} />
       ) : (
-        <div className={styles.stat}>
+        <div class={styles.stat}>
           Published an article <span aria-hidden="true">·</span> <Timestamp time={item.createdAt} />
         </div>
       )}
-      <Heading className={styles.title}>
+      <Heading class={styles.title}>
         <a href={reader ?? item.canonicalUrl} rel={reader ? undefined : 'ugc noreferrer'}>
           {item.title}
           {!reader && (
@@ -183,16 +188,16 @@ export function ArticlePreview({
           )}
         </a>
       </Heading>
-      {item.excerpt && <p className={styles.excerpt}>{item.excerpt}</p>}
-      <div className={styles.actions}>
-        {inFeed && item.topics.map(name => <Topic key={name} name={name} filters={filters} />)}
-        <span className={styles.stat}>
+      {item.excerpt && <p class={styles.excerpt}>{item.excerpt}</p>}
+      <div class={styles.actions}>
+        {inFeed && item.topics.map(name => <Topic name={name} filters={filters} />)}
+        <span class={styles.stat}>
           <BookIcon />
           {new URL(item.canonicalUrl).hostname}
         </span>
         {item.threadUrl && (
           <a
-            className={styles.stat}
+            class={styles.stat}
             href={reader ? reader + '#comments' : item.threadUrl}
             rel="ugc noreferrer"
             aria-label={'Comments on ' + item.title}

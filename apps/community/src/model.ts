@@ -1,4 +1,4 @@
-import type {Reaction} from './controls/Reactions'
+import type {Reaction} from 'comments/types'
 
 export interface GitHubProfile {
   name: string | null

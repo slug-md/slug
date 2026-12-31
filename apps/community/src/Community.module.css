@@ -622,7 +622,7 @@
 
 @media (max-width: 480px) {
   .brand span,
-  .feeds svg {
+  .feeds [aria-hidden='true'] {
     display: none;
   }
 

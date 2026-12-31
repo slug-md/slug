@@ -1,6 +1,6 @@
-import {useState} from 'react'
-import {Button, TextInput} from '@primer/react'
-import {BookmarkIcon, HashIcon, PeopleIcon, SearchIcon, SignOutIcon, TelescopeIcon} from '@primer/octicons-react'
+import {createSignal} from 'solid-js'
+import {Button, TextInput} from './controls/Fields'
+import {BookmarkIcon, HashIcon, PeopleIcon, SearchIcon, SignOutIcon, TelescopeIcon} from './controls/Icons'
 import styles from './Community.module.css'
 import slug from './slug.svg?url'
 import {request, type LoginTarget, type Session} from './api'
@@ -24,7 +24,7 @@ export function Header({
   const ready = useHydrated()
   const scoped = following && !!session?.viewer
   const topic = !following ? (filters?.topic ?? undefined) : undefined
-  const [error, setError] = useState('')
+  const [error, setError] = createSignal('')
   async function logout() {
     try {
       await request('/auth/logout', {})
@@ -34,14 +34,14 @@ export function Header({
     }
   }
   return (
-    <header className={styles.header}>
-      <div className={styles.inner}>
-        <a className={styles.brand} href="/">
+    <header class={styles.header}>
+      <div class={styles.inner}>
+        <a class={styles.brand} href="/">
           <img src={slug} width={42} height={34} alt="" />
           <strong>Slug</strong>
           <span>Community</span>
         </a>
-        <nav aria-label="Feeds" className={styles.feeds}>
+        <nav aria-label="Feeds" class={styles.feeds}>
           <a href="/" aria-current={filters && !following && !topic ? 'page' : undefined}>
             <TelescopeIcon /> Explore
           </a>
@@ -56,7 +56,7 @@ export function Header({
           </a>
         </nav>
         {!topics && !bookmarks && (
-          <search className={styles.search}>
+          <search class={styles.search}>
             <form
               method="get"
               action={scoped ? '/following' : filters?.topic ? topicUrl(filters.topic) : '/'}
@@ -68,12 +68,12 @@ export function Header({
                 block
                 name="q"
                 type="search"
-                maxLength={100}
+                maxlength={100}
                 defaultValue={filters?.q ?? ''}
                 leadingVisual={SearchIcon}
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck={false}
                 aria-label={scoped ? 'Search posts in Following' : 'Search posts'}
                 placeholder={scoped ? 'Search feed' : 'Search posts'}
               />
@@ -82,9 +82,9 @@ export function Header({
         )}
         {session &&
           (session.viewer ? (
-            <div className={styles.account}>
+            <div class={styles.account}>
               <Author author={session.viewer} />
-              <Button size="small" leadingVisual={SignOutIcon} onClick={logout} disabled={!ready}>
+              <Button size="small" leadingVisual={SignOutIcon} onClick={logout} disabled={!ready()}>
                 Sign out
               </Button>
             </div>
@@ -104,7 +104,7 @@ export function Header({
           Enable JavaScript to save posts, follow authors and topics, post, react, moderate or sign out.
         </noscript>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error() && <p role="alert">{error()}</p>}
     </header>
   )
 }
