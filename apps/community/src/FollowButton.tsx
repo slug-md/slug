@@ -6,10 +6,14 @@ import {useHydrated} from './shared'
 import styles from './Community.module.css'
 
 export function BylineFollow(props: {author: Viewer; following: boolean | null; viewer: Viewer | null}) {
-  return !props.viewer ? (
-    <a href={loginUrl({profile: props.author.id})}>Sign in to follow</a>
-  ) : (
-    props.following !== null && <FollowButton author={props.author} initial={props.following} />
+  return (
+    <>
+      {!props.viewer ? (
+        <a href={loginUrl({profile: props.author.id})}>Sign in to follow</a>
+      ) : (
+        props.following !== null && <FollowButton author={props.author} initial={props.following} />
+      )}
+    </>
   )
 }
 

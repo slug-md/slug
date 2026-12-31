@@ -7,11 +7,16 @@ import {RenderTime} from '../src/shared'
 type Props = {session: Session; data: Profile; follow: FollowStatus; now: number; canonical: string; archive: boolean}
 
 export default function User(props: Props) {
-  const {session, data, follow, now, canonical, archive} = props
   return (
-    <RenderTime value={now}>
-      <Header session={session} profile={data.author.id} />
-      <ProfilePage initial={data} follow={follow} viewer={session.viewer} canonical={canonical} archive={archive} />
+    <RenderTime value={props.now}>
+      <Header session={props.session} profile={props.data.author.id} />
+      <ProfilePage
+        initial={props.data}
+        follow={props.follow}
+        viewer={props.session.viewer}
+        canonical={props.canonical}
+        archive={props.archive}
+      />
     </RenderTime>
   )
 }

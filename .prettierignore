@@ -2,6 +2,7 @@ node_modules/
 dist/
 out/
 build/
+!apps/blog/src/build/
 .slug-build/
 coverage/
 pnpm-lock.yaml

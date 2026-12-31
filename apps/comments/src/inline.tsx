@@ -9,7 +9,7 @@ export const mountDiscussion: typeof api.mountDiscussion = (element, options) =>
   return render(
     () => (
       <CommentLanguage value={language}>
-        <Thread params={new URLSearchParams(options.query)} loginUrl={options.loginUrl} />
+        <Thread initialQuery={options.query} loginUrl={options.loginUrl} />
       </CommentLanguage>
     ),
     element,

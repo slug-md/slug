@@ -1,4 +1,4 @@
-import {createMemo, Show} from 'solid-js'
+import {createMemo, For, Show} from 'solid-js'
 import {PAGE_SIZE} from '../src/lib/pagination'
 import type {Pagination as PageInfo} from './data'
 import {Icon} from './Icon'
@@ -85,7 +85,11 @@ export function Pagination(props: Props) {
     <Show when={last() > 1}>
       <nav aria-label={labels().label} data-pagination="" class={styles.pages}>
         {control(current() - 1, 'prev')}
-        <div class={styles.numbers}>{numbers().map(n => control(n))}</div>
+        <div class={styles.numbers}>
+          <For each={numbers()} keyed={false}>
+            {n => <>{control(n())}</>}
+          </For>
+        </div>
         {control(current() + 1, 'next')}
       </nav>
     </Show>

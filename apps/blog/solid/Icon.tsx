@@ -9,18 +9,25 @@ const icons = new Map(
     return [name, markup.replace('<svg ', '<svg class="octicon octicon-' + name + '" ')]
   }),
 )
-export function Icon(props: {name: string; size?: number; class?: string}) {
-  const size = () => String(props.size ?? 16)
-  const svg = () =>
-    icons
+type IconProps = {class?: string} & ({name: string; size?: number} | {svg: string})
+
+export function Icon(props: IconProps) {
+  function svg() {
+    if ('svg' in props) return props.svg
+    const size = String(props.size ?? 16)
+    return icons
       .get(props.name)
-      ?.replace('width="16"', 'width="' + size() + '"')
-      .replace('height="16"', 'height="' + size() + '"')
+      ?.replace('width="16"', 'width="' + size + '"')
+      .replace('height="16"', 'height="' + size + '"')
+  }
   return (
     <span
       class={props.class}
       aria-hidden="true"
-      style={{display: 'inline-flex', fill: 'currentColor', 'vertical-align': 'text-bottom'}}
+      style={
+        'svg' in props ? undefined : {display: 'inline-flex', fill: 'currentColor', 'vertical-align': 'text-bottom'}
+      }
+      // oxlint-disable-next-line solid/no-innerhtml -- Only Octicons from Vite or the publication compiler.
       innerHTML={svg() ?? ''}
     />
   )

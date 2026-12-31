@@ -150,6 +150,7 @@ Run these commands at the root of each checkout.
 | `pnpm dev:comments` | Start the optional [local comments Worker](apps/comments/README.md). |
 | `pnpm dev:community` | Start the [community forum](apps/community/README.md) with local D1, sample discussions and a demo login. |
 | `pnpm build && pnpm preview` | Build, verify and serve the Pages artifact. |
+| `pnpm lint` | Run Oxlint with Solid 2 and JSX accessibility rules, then Stylelint for CSS. |
 | `pnpm verify` | Run typechecking, lint and Vitest. |
 | `pnpm test:workers` | Build Community and Comments, then check their service binding locally without credentials. |
 | `pnpm test:e2e` | Install missing browsers in the shared Playwright cache, then test the blog, comments and community. |

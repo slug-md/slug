@@ -13,6 +13,7 @@ import {defaultFilters, filterListing, listingEntry, menuOptions, type ListingEn
 import type {FilterCounts, SearchMatch} from '../src/lib/search'
 import {useLanguage} from './Language'
 import {Icon} from './Icon'
+import {MarkdownBody} from './MarkdownBody'
 import {SearchControls, SearchExcerpt} from './SearchControls'
 import {usePagefind} from './usePagefind'
 import styles from '../src/components/Listing.module.css'
@@ -22,67 +23,70 @@ import controls from './Search.module.css'
 
 export function ProjectLinks(props: {project: ProjectEntry}) {
   const ui = useLanguage()
-  const {repository, demo, href} = props.project
-  const source = repository?.url !== href && repository?.url
-  if (!demo && !source) return null
+  const source = () => {
+    const {repository, href} = props.project
+    return repository?.url !== href ? repository?.url : undefined
+  }
   return (
-    <div class={styles.actions}>
-      {source && (
-        <a class={styles.action} href={source} target="_blank" rel="noopener noreferrer">
-          <Icon name="mark-github" /> {ui.messages.listing.source}
-        </a>
-      )}
-      {demo && (
-        <a class={styles.action} href={demo} target="_blank" rel="noopener noreferrer">
-          <Icon name="link-external" /> {ui.messages.listing.liveDemo}
-        </a>
-      )}
-    </div>
+    <Show when={source() || props.project.demo}>
+      <div class={styles.actions}>
+        {source() && (
+          <a class={styles.action} href={source()} target="_blank" rel="noopener noreferrer">
+            <Icon name="mark-github" /> {ui.messages.listing.source}
+          </a>
+        )}
+        {props.project.demo && (
+          <a class={styles.action} href={props.project.demo} target="_blank" rel="noopener noreferrer">
+            <Icon name="link-external" /> {ui.messages.listing.liveDemo}
+          </a>
+        )}
+      </div>
+    </Show>
   )
 }
 
-export function RepositoryMeta({repo}: {repo: ProjectRecord}) {
+export function RepositoryMeta(props: {repo: ProjectRecord}) {
   const ui = useLanguage()
   return (
     <div class={meta.meta}>
-      {repo.primaryLanguage && (
+      {props.repo.primaryLanguage && (
         <span class={meta.metaItem}>
           <span
             aria-hidden="true"
             class={meta.langDot}
-            style={{'background-color': repo.primaryLanguage.color ?? 'var(--fgColor-muted)'}}
+            style={{'background-color': props.repo.primaryLanguage.color ?? 'var(--fgColor-muted)'}}
           />
-          <span>{repo.primaryLanguage.name}</span>
+          <span>{props.repo.primaryLanguage.name}</span>
         </span>
       )}
-      {repo.stargazerCount > 0 && (
+      {props.repo.stargazerCount > 0 && (
         <a
-          aria-label={ui.messages.controls.stars(repo.stargazerCount, repo.name)}
+          aria-label={ui.messages.controls.stars(props.repo.stargazerCount, props.repo.name)}
           class={meta.metaLink}
-          href={repo.url + '/stargazers'}
+          href={props.repo.url + '/stargazers'}
           target="_blank"
           rel="noopener noreferrer"
         >
           <Icon name="star" />
-          <span>{repo.stargazerCount}</span>
+          <span>{props.repo.stargazerCount}</span>
         </a>
       )}
-      {repo.forkCount > 0 && (
+      {props.repo.forkCount > 0 && (
         <a
-          aria-label={ui.messages.controls.forks(repo.forkCount, repo.name)}
+          aria-label={ui.messages.controls.forks(props.repo.forkCount, props.repo.name)}
           class={meta.metaLink}
-          href={repo.url + '/forks'}
+          href={props.repo.url + '/forks'}
           target="_blank"
           rel="noopener noreferrer"
         >
           <Icon name="repo-forked" />
-          <span>{repo.forkCount}</span>
+          <span>{props.repo.forkCount}</span>
         </a>
       )}
-      {repo.license && (
+      {props.repo.license && (
         <span class={meta.metaItem}>
           <Icon name="law" />
-          <span>{repo.license.name}</span>
+          <span>{props.repo.license.name}</span>
         </span>
       )}
     </div>
@@ -129,10 +133,8 @@ function ListingRow(props: {
   toggle: (value: string) => void
 }) {
   const ui = useLanguage()
-  const row = props.row
-  const post = 'post' in row ? row.post : undefined
-  const project = 'project' in row ? row.project : undefined
   const entry = createMemo(() => {
+    const row = props.row
     if ('project' in row) return {...row.project, lang: props.lang, readingTime: undefined, tags: row.tags ?? []}
     const {versions} = row
     const preferred = versionFor(versions, ui.lang) ?? versionFor(versions, ui.siteLang) ?? versions[0]
@@ -145,7 +147,11 @@ function ListingRow(props: {
   const hit = () => props.matches?.get(entry().href)
   const external = () => !entry().href.startsWith('/')
   return (
-    <li class={styles.item} data-post-row={post?.stem} data-project-row={project?.href}>
+    <li
+      class={styles.item}
+      data-post-row={'post' in props.row ? props.row.post.stem : undefined}
+      data-project-row={'project' in props.row ? props.row.project.href : undefined}
+    >
       <h2 class={styles.title} lang={entry().lang}>
         <a
           class={styles.titleLink}
@@ -190,71 +196,78 @@ function ListingRow(props: {
           </For>
         </div>
       </Show>
-      {post && (
-        <>
-          <div class={styles.meta}>
-            <span class={styles.metaItem}>
-              <Icon name="calendar" />
-              <time datetime={post.publishedAt}>
-                {ui.messages.listing.publishedOn(formatLocalizedDate(post.publishedLocalDate, ui.lang))}
-              </time>
-            </span>
-            {post.modifiedLocalDate !== post.publishedLocalDate && (
+      <Show keyed when={'post' in props.row && props.row.post}>
+        {post => (
+          <>
+            <div class={styles.meta}>
               <span class={styles.metaItem}>
-                <Icon name="pencil" />
-                <time datetime={post.modifiedAt}>
-                  {ui.messages.listing.modifiedOn(formatLocalizedDate(post.modifiedLocalDate, ui.lang))}
+                <Icon name="calendar" />
+                <time datetime={post.publishedAt}>
+                  {ui.messages.listing.publishedOn(formatLocalizedDate(post.publishedLocalDate, ui.lang))}
                 </time>
               </span>
-            )}
-            <span class={styles.metaItem}>
-              <Icon name="clock" />
-              <span>{ui.messages.listing.readingTime(entry().readingTime ?? post.readingTime)}</span>
-            </span>
-          </div>
-          {post.translations && (
-            <div class={styles.languages} role="group" aria-label={ui.messages.controls.articleLanguage}>
-              <Icon name="globe" />
-              {post.translations.map(link => (
-                <a href={siteHref(props.basePath, link.href)} hreflang={link.lang} lang={link.lang} dir="auto">
-                  {link.label}
-                </a>
-              ))}
+              {post.modifiedLocalDate !== post.publishedLocalDate && (
+                <span class={styles.metaItem}>
+                  <Icon name="pencil" />
+                  <time datetime={post.modifiedAt}>
+                    {ui.messages.listing.modifiedOn(formatLocalizedDate(post.modifiedLocalDate, ui.lang))}
+                  </time>
+                </span>
+              )}
+              <span class={styles.metaItem}>
+                <Icon name="clock" />
+                <span>{ui.messages.listing.readingTime(entry().readingTime ?? post.readingTime)}</span>
+              </span>
             </div>
-          )}
-        </>
-      )}
-      {project && (
-        <div class={styles.projectMeta}>
-          {project.repository && <RepositoryMeta repo={project.repository} />}
-          <ProjectLinks project={project} />
-        </div>
-      )}
+            {post.translations && (
+              <div class={styles.languages} role="group" aria-label={ui.messages.controls.articleLanguage}>
+                <Icon name="globe" />
+                <For each={post.translations}>
+                  {link => (
+                    <a href={siteHref(props.basePath, link.href)} hreflang={link.lang} lang={link.lang} dir="auto">
+                      {link.label}
+                    </a>
+                  )}
+                </For>
+              </div>
+            )}
+          </>
+        )}
+      </Show>
+      <Show keyed when={'project' in props.row && props.row.project}>
+        {project => (
+          <div class={styles.projectMeta}>
+            {project.repository && <RepositoryMeta repo={project.repository} />}
+            <ProjectLinks project={project} />
+          </div>
+        )}
+      </Show>
     </li>
   )
 }
 
 export function Listing(props: ListingProps) {
   const ui = useLanguage()
-  const basePath = props.basePath ?? ''
-  const {intro, kind, titleKey} = props
-  const heading = () => (titleKey ? ui.messages.nav[titleKey] : props.title)
+  const basePath = () => props.basePath ?? ''
+  const heading = () => (props.titleKey ? ui.messages.nav[props.titleKey] : props.title)
   const label = () => ui.messages.search.label(heading())
-  const section = props.kind === 'posts' ? props.items[0]?.[0]?.section : undefined
-  const {facets, pagination} = props.kind === 'posts' ? props : {facets: undefined, pagination: undefined}
-  const rows: Row[] =
+  const section = () => (props.kind === 'posts' ? props.items[0]?.[0]?.section : undefined)
+  const facets = () => (props.kind === 'posts' ? props.facets : undefined)
+  const pagination = () => (props.kind === 'posts' ? props.pagination : undefined)
+  const rows = createMemo<Row[]>(() =>
     props.kind === 'projects'
       ? props.items.map(project => ({...listingEntry(project), project}))
-      : postRows(props.items, props.lang)
+      : postRows(props.items, props.lang),
+  )
   const [filters, update] = createSignal(defaultFilters)
   const [page, setPage] = createSignal(1)
   function setFilters(value: Parameters<typeof update>[0]) {
     setPage(1)
     update(value)
   }
-  const text = () => (kind === 'posts' ? filters().query : '')
+  const text = () => (props.kind === 'posts' ? filters().query : '')
   const searching = createMemo(() => !!text().trim())
-  const options = createMemo(() => menuOptions(rows, kind, searching(), ui.lang, facets))
+  const options = createMemo(() => menuOptions(rows(), props.kind, searching(), ui.lang, facets()))
 
   // Keep unfiltered navigation independent of the section size. A search,
   // filter or custom sort needs the full set of group metadata, once per view.
@@ -263,16 +276,17 @@ export function Listing(props: ListingProps) {
   const [retry, setRetry] = createSignal(0)
   const filtered = createMemo(() => {
     const {tag, year, sort} = filters()
-    return Boolean(pagination && (searching() || tag || year || (sort && sort !== 'newest')))
+    return Boolean(pagination() && (searching() || tag || year || (sort && sort !== 'newest')))
   })
   const pending = createMemo(() => filtered() && !allRows())
   createEffect(
     () => pending() && retry() + 1,
     request => {
       setFailed(false)
-      if (!request || !pagination) return
+      const info = pagination()
+      if (!request || !info) return
       const controller = new AbortController()
-      void archiveIndex<PostGroup>(pagination, 'all', controller.signal)
+      void archiveIndex<PostGroup>(info, 'all', controller.signal)
         .then(groups => {
           if (!controller.signal.aborted) setAllRows(postRows(groups, props.lang))
         })
@@ -284,12 +298,13 @@ export function Listing(props: ListingProps) {
   )
   const byPath = createMemo(() => {
     const map = new Map<string, Row>()
-    for (const row of allRows() ?? rows) if ('versions' in row) for (const item of row.versions) map.set(item.href, row)
+    for (const row of allRows() ?? rows())
+      if ('versions' in row) for (const item of row.versions) map.set(item.href, row)
     return map
   })
   const search = usePagefind(() => ({
-    basePath,
-    section,
+    basePath: basePath(),
+    section: section(),
     query: text(),
     tag: filters().tag,
     year: filters().year,
@@ -300,16 +315,18 @@ export function Listing(props: ListingProps) {
     () => search.response && new Map(search.response.hits.map(hit => [hit.path, hit.matches[0]])),
   )
   const listing = createMemo(() => {
-    if (pagination && facets && (!filtered() || pending() || (search.loading && !search.response))) {
+    const info = pagination()
+    const countsByFilter = facets()
+    if (info && countsByFilter && (!filtered() || pending() || (search.loading && !search.response))) {
       const counts: FilterCounts = {
-        tag: new Map(facets.tag).set('', pagination.total),
-        year: new Map(facets.year).set('', pagination.total),
+        tag: new Map(countsByFilter.tag).set('', info.total),
+        year: new Map(countsByFilter.year).set('', info.total),
       }
-      return {results: rows, counts, total: pagination.total}
+      return {results: rows(), counts, total: info.total}
     }
     const response = search.response
     if (!response) {
-      const result = filterListing(allRows() ?? rows, search.loading ? {...filters(), query: ''} : filters(), ui.lang)
+      const result = filterListing(allRows() ?? rows(), search.loading ? {...filters(), query: ''} : filters(), ui.lang)
       return {...result, total: result.results.length}
     }
     // Multiple translations can match. Preserve the first hit's position and render their row once.
@@ -332,23 +349,23 @@ export function Listing(props: ListingProps) {
           ? ui.messages.search.error
           : ui.messages.search.count(listing().total)
   return (
-    <section aria-label={heading()} data-route={kind === 'posts' ? 'posts-index' : 'projects'}>
+    <section aria-label={heading()} data-route={props.kind === 'posts' ? 'posts-index' : 'projects'}>
       <header
         class={styles.intro + ' ' + paging.heading}
-        id={pagination ? 'posts-heading' : undefined}
-        tabindex={pagination ? -1 : undefined}
+        id={pagination() ? 'posts-heading' : undefined}
+        tabindex={pagination() ? -1 : undefined}
       >
-        {(!intro || intro.headingOnly || titleKey) && (
-          <h1 class={styles.heading} lang={titleKey ? undefined : (intro?.lang ?? ui.siteLang)}>
+        {(!props.intro || props.intro.headingOnly || props.titleKey) && (
+          <h1 class={styles.heading} lang={props.titleKey ? undefined : (props.intro?.lang ?? ui.siteLang)}>
             {heading()}
           </h1>
         )}
-        {intro && !intro.headingOnly && (
-          <div class="markdown-body listing-intro" lang={intro.lang ?? ui.siteLang} innerHTML={intro.html} />
+        {props.intro && !props.intro.headingOnly && (
+          <MarkdownBody class="listing-intro" lang={props.intro.lang ?? ui.siteLang} html={props.intro.html} />
         )}
       </header>
-      {rows.length === 0 ? (
-        kind === 'posts' && (
+      {rows().length === 0 ? (
+        props.kind === 'posts' && (
           <div class={styles.emptyPanel} data-posts-empty="true">
             {ui.messages.listing.emptyPosts}
           </div>
@@ -359,10 +376,10 @@ export function Listing(props: ListingProps) {
             <search class={styles.search} aria-label={label()}>
               <SearchControls
                 label={label()}
-                placeholder={kind === 'projects' ? ui.messages.filters.findProject : label() + '…'}
+                placeholder={props.kind === 'projects' ? ui.messages.filters.findProject : label() + '…'}
                 query={filters().query}
                 onQueryChange={query => setFilters(current => ({...current, query}))}
-                onInputFocus={kind === 'posts' ? search.preload : undefined}
+                onInputFocus={props.kind === 'posts' ? search.preload : undefined}
                 menus={options().menus.map(({key, options}) => ({
                   label: ui.messages.filters[key],
                   options,
@@ -385,8 +402,8 @@ export function Listing(props: ListingProps) {
                 {row => (
                   <ListingRow
                     row={row}
-                    basePath={basePath}
-                    lang={intro?.lang ?? ui.siteLang}
+                    basePath={basePath()}
+                    lang={props.intro?.lang ?? ui.siteLang}
                     tag={filters().tag}
                     matches={matches()}
                     toggle={tag => setFilters(current => ({...current, tag: current.tag === tag ? '' : tag}))}
@@ -394,15 +411,15 @@ export function Listing(props: ListingProps) {
                 )}
               </For>
             </ul>
-            {pagination && (
-              <Show when={!search.response && !pending()}>
+            <Show when={!search.response && !pending() && pagination()}>
+              {info => (
                 <Pagination
-                  page={pagination}
+                  page={info()}
                   heading="posts-heading"
                   filtered={localPages() ? {current: page(), total: listing().total, select: setPage} : undefined}
                 />
-              </Show>
-            )}
+              )}
+            </Show>
             <Show when={!pending() && search.more}>
               <button type="button" class={controls.link} onClick={() => search.more?.()}>
                 {ui.messages.search.more}

@@ -5,6 +5,5 @@ import type {FollowingList} from '../src/model'
 type Props = {session: Session; list: FollowingList; archive: boolean} | {session: Session; signIn: true}
 
 export default function Authors(props: Props) {
-  if ('signIn' in props) return <FollowingSignIn session={props.session} />
-  return <AuthorsPage {...props} />
+  return <>{'signIn' in props ? <FollowingSignIn session={props.session} /> : <AuthorsPage {...props} />}</>
 }

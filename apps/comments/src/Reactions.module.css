@@ -55,7 +55,12 @@
 }
 
 @supports (position-area: block-start span-all) and (justify-self: anchor-center) {
+  .reactionToggle {
+    anchor-name: var(--reaction-anchor, none);
+  }
+
   .dropdownMenu {
+    position-anchor: var(--reaction-anchor, auto);
     position-area: block-start span-all;
     justify-self: anchor-center;
     position-try-fallbacks: flip-block;

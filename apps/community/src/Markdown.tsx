@@ -12,5 +12,6 @@ const markdown = unified().use(parse).use(gfm).use(rehype).use(sanitize).use(str
 
 export function Markdown(props: {text: string}) {
   const html = createMemo(() => String(markdown.processSync(props.text)))
+  // oxlint-disable-next-line solid/no-innerhtml -- The Markdown pipeline above applies rehype-sanitize.
   return <div class="markdown-body" innerHTML={html()} />
 }

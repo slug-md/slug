@@ -14,11 +14,16 @@ type Props = {
 }
 
 export default function Discussion(props: Props) {
-  const {session, data, following, now, canonical, archive} = props
   return (
-    <RenderTime value={now}>
-      <Header session={session} post={data.post.id} />
-      <DiscussionPage canonical={canonical} initial={data} session={session} following={following} archive={archive} />
+    <RenderTime value={props.now}>
+      <Header session={props.session} post={props.data.post.id} />
+      <DiscussionPage
+        canonical={props.canonical}
+        initial={props.data}
+        session={props.session}
+        following={props.following}
+        archive={props.archive}
+      />
     </RenderTime>
   )
 }

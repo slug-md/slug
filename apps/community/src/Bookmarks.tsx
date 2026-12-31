@@ -85,11 +85,13 @@ function Lists(props: ListOverview & {active: string | null}) {
         <a href="/bookmarks" aria-current={!props.active ? 'page' : undefined}>
           <BookmarkIcon /> All bookmarks <span aria-hidden="true">{props.total}</span>
         </a>
-        {props.lists.map(list => (
-          <a href={bookmarksUrl({list: list.id})} aria-current={props.active === list.id ? 'page' : undefined}>
-            <ListUnorderedIcon /> {list.name} <span aria-hidden="true">{list.count}</span>
-          </a>
-        ))}
+        <For each={props.lists}>
+          {list => (
+            <a href={bookmarksUrl({list: list.id})} aria-current={props.active === list.id ? 'page' : undefined}>
+              <ListUnorderedIcon /> {list.name} <span aria-hidden="true">{list.count}</span>
+            </a>
+          )}
+        </For>
       </nav>
       <Show
         keyed
@@ -170,9 +172,7 @@ function SavedRow(props: {item: SavedEntry; refresh: () => void}) {
       {props.item.excerpt && <p class={community.excerpt}>{props.item.excerpt}</p>}
       <div class={community.actions}>
         <span class={community.stat}>{props.item.kind === 'article' ? 'Article' : 'Discussion'}</span>
-        {props.item.topics.map(name => (
-          <Topic name={name} />
-        ))}
+        <For each={props.item.topics}>{name => <Topic name={name} />}</For>
         <BookmarkButton entry={props.item} onChange={props.refresh} />
       </div>
     </article>

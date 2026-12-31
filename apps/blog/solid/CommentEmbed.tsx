@@ -1,4 +1,4 @@
-import {createEffect, createSignal} from 'solid-js'
+import {createEffect, createMemo, createSignal} from 'solid-js'
 import {
   parseFrameChildMessage,
   type CommentInputPosition,
@@ -24,20 +24,22 @@ interface EmbedProps {
 
 export function CommentEmbed(props: EmbedProps) {
   const ui = useLanguage()
-  const {owner, repo, article, origin, title, description} = props
   let frame!: HTMLIFrameElement
   const [height, setHeight] = createSignal(320)
   const [ready, setReady] = createSignal(false)
-  const thread = new URL('/thread/', origin)
-  thread.search = new URLSearchParams({owner, repo, article}).toString()
-  if (props.category) thread.searchParams.set('category', props.category)
-  if (props.inputPosition === 'top') thread.searchParams.set('inputPosition', 'top')
-  if (props.defaultCommentOrder === 'newest') thread.searchParams.set('order', 'newest')
   // Only the fallback link localizes its URL. Reloading the frame loses drafts.
-  const frameUrl = thread.href + '&embed=1'
+  const thread = createMemo(() => {
+    const {owner, repo, article, origin, category, inputPosition, defaultCommentOrder} = props
+    const url = new URL('/thread/', origin)
+    url.search = new URLSearchParams({owner, repo, article}).toString()
+    if (category) url.searchParams.set('category', category)
+    if (inputPosition === 'top') url.searchParams.set('inputPosition', 'top')
+    if (defaultCommentOrder === 'newest') url.searchParams.set('order', 'newest')
+    return url.href
+  })
   createEffect(
-    () => ui.locale,
-    language => {
+    () => ({language: ui.locale, origin: props.origin, title: props.title, description: props.description}),
+    ({language, origin, title, description}) => {
       let synced = false
       const media = matchMedia('(prefers-color-scheme: dark)')
       function syncTheme() {
@@ -89,13 +91,13 @@ export function CommentEmbed(props: EmbedProps) {
         title={ui.messages.controls.comments}
         loading="lazy"
         allow="clipboard-write"
-        src={frameUrl}
+        src={thread() + '&embed=1'}
         style={{'--comment-frame-height': `${height()}px`}}
       />
       <a
         class={styles.fallbackLink}
         hidden={ready()}
-        href={thread.href + (ui.locale === 'en' ? '' : '&lang=' + ui.locale)}
+        href={thread() + (ui.locale === 'en' ? '' : '&lang=' + ui.locale)}
       >
         {ui.messages.controls.openDiscussion}
       </a>

@@ -21,7 +21,7 @@ export function useLanguage() {
 export function LanguageProvider(props: {siteLang: string; basePath: string; children: JSX.Element}) {
   // Keep the author’s language for static HTML and the initial hydration pass.
   const [preference, setPreference] = createSignal<LanguageState['preference']>(undefined)
-  const key = 'slug.language:' + (props.basePath || '/')
+  const key = () => 'slug.language:' + (props.basePath || '/')
   const lang = () => preference() || props.siteLang
 
   function update(value: string | null) {
@@ -32,12 +32,12 @@ export function LanguageProvider(props: {siteLang: string; basePath: string; chi
 
   onSettled(() => {
     try {
-      update(localStorage.getItem(key))
+      update(localStorage.getItem(key()))
     } catch {
       update(null)
     }
     function sync(event: StorageEvent) {
-      if (event.key === key || event.key === null) update(event.newValue)
+      if (event.key === key() || event.key === null) update(event.newValue)
     }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
@@ -63,8 +63,8 @@ export function LanguageProvider(props: {siteLang: string; basePath: string; chi
       if (value && !isInterfaceLanguage(value)) return
       update(value)
       try {
-        if (value) localStorage.setItem(key, value)
-        else localStorage.removeItem(key)
+        if (value) localStorage.setItem(key(), value)
+        else localStorage.removeItem(key())
       } catch {
         // The in-memory selection still applies when browser storage is disabled.
       }

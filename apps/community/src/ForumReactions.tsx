@@ -14,21 +14,22 @@ interface Props {
 
 type Change = {action: 'upvote'; upvoted: boolean} | {action: 'react'; content: ReactionContent; reacted: boolean}
 
-export function ForumReactions({post, comment, session, onChange}: Props) {
+export function ForumReactions(props: Props) {
   const ready = useHydrated()
   const [error, setError] = createSignal('')
-  const item = comment ?? post
-  const canWrite = () => ready() && !!session.viewer && !post.locked
+  const item = () => props.comment ?? props.post
+  const canWrite = () => ready() && !!props.session.viewer && !props.post.locked
   const label = () =>
-    comment
-      ? (comment.parent ? 'Reactions to reply by @' : 'Votes and reactions on comment by @') + comment.author.login
-      : 'Votes and reactions on ' + post.title
+    props.comment
+      ? (props.comment.parent ? 'Reactions to reply by @' : 'Votes and reactions on comment by @') +
+        props.comment.author.login
+      : 'Votes and reactions on ' + props.post.title
 
   async function save(change: Change) {
     setError('')
     try {
-      const updated = await request<Engagement>(endpoint(post.id), {...change, commentId: comment?.id})
-      onChange(updated)
+      const updated = await request<Engagement>(endpoint(props.post.id), {...change, commentId: props.comment?.id})
+      props.onChange(updated)
     } catch (e) {
       // Keep the last confirmed state. The shared controls roll back the optimistic change.
       setError((e as Error).message)
@@ -38,12 +39,12 @@ export function ForumReactions({post, comment, session, onChange}: Props) {
   return (
     <div role="group" aria-label={label()}>
       <Reactions
-        upvoteCount={item.upvoteCount}
-        viewerHasUpvoted={item.viewerHasUpvoted}
-        reactionGroups={item.reactionGroups}
-        canUpvote={canWrite() && !comment?.parent}
+        upvoteCount={item().upvoteCount}
+        viewerHasUpvoted={item().viewerHasUpvoted}
+        reactionGroups={item().reactionGroups}
+        canUpvote={canWrite() && !props.comment?.parent}
         canReact={canWrite()}
-        signInUrl={!session.viewer && !post.locked ? loginUrl({post: post.id}) : undefined}
+        signInUrl={!props.session.viewer && !props.post.locked ? loginUrl({post: props.post.id}) : undefined}
         onToggleUpvote={upvoted => save({action: 'upvote', upvoted})}
         onToggleReaction={(content, reacted) => save({action: 'react', content, reacted})}
       />

@@ -6,18 +6,15 @@ export type TimelineEntry = Pick<
 > & {description?: string; translationLabel?: string}
 
 // Iconic 7x53 "</> WITH ♥" pixel-art doodle (1 = blue, 2 = peach, 3 = red)
-// prettier-ignore
-/* eslint-disable no-sparse-arrays */
-const DOODLE_MATRIX: Array<Array<number | undefined>> = [
-  [  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  , 2,  ,  ,  , 2,  ,  ,  , 2,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ],
-  [  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  , 2,  ,  ,  , 2,  ,  ,  ,  ,  ,  ,  , 3, 3,  , 3, 3,  ,  ,  ,  ],
-  [  ,  ,  ,  , 1,  ,  ,  ,  ,  ,  , 1,  ,  , 1,  ,  ,  ,  ,  , 2,  ,  ,  , 2,  ,  , 2, 2,  ,  , 2, 2, 2,  ,  , 2, 2, 2,  ,  ,  ,  , 3, 3, 3, 3, 3, 3, 3,  ,  ,  ],
-  [  ,  ,  , 1,  ,  ,  ,  ,  ,  , 1,  ,  ,  ,  , 1,  ,  ,  ,  , 2,  , 2,  , 2,  ,  ,  , 2,  ,  ,  , 2,  ,  ,  , 2,  ,  , 2,  ,  ,  , 3, 3, 3, 3, 3, 3, 3,  ,  ,  ],
-  [  ,  , 1,  ,  ,  ,  ,  ,  , 1,  ,  ,  ,  ,  ,  , 1,  ,  ,  , 2,  , 2,  , 2,  ,  ,  , 2,  ,  ,  , 2,  ,  ,  , 2,  ,  , 2,  ,  ,  ,  , 3, 3, 3, 3, 3,  ,  ,  ,  ],
-  [  ,  ,  , 1,  ,  ,  ,  , 1,  ,  ,  ,  ,  ,  , 1,  ,  ,  ,  , 2,  , 2,  , 2,  ,  ,  , 2,  ,  ,  , 2,  ,  ,  , 2,  ,  , 2,  ,  ,  ,  ,  , 3, 3, 3,  ,  ,  ,  ,  ],
-  [  ,  ,  ,  , 1,  ,  , 1,  ,  ,  ,  ,  ,  , 1,  ,  ,  ,  ,  ,  , 2,  , 2,  ,  ,  , 2, 2, 2,  ,  ,  , 2, 2,  , 2,  ,  , 2,  ,  ,  ,  ,  ,  , 3,  ,  ,  ,  ,  ,  ],
+const DOODLE_MATRIX = [
+  '                            2   2   2                ',
+  '                                2   2       33 33    ',
+  '    1      1  1     2   2  22  222  222    3333333   ',
+  '   1      1    1    2 2 2   2   2   2  2   3333333   ',
+  '  1      1      1   2 2 2   2   2   2  2    33333    ',
+  '   1    1      1    2 2 2   2   2   2  2     333     ',
+  '    1  1      1      2 2   222   22 2  2      3      ',
 ]
-/* eslint-enable no-sparse-arrays */
 
 function parseDateParts(ymd: string): {year: number; month: number; day: number} {
   const [y, m, d] = ymd.split('-').map(Number)
@@ -75,7 +72,7 @@ export interface CalendarCell {
 }
 
 function computeDoodleLevel(col: number, row: number): 0 | 1 | 2 | 3 {
-  const val = DOODLE_MATRIX[row]?.[col]
+  const val = Number(DOODLE_MATRIX[row]?.[col])
   if (val === 1 || val === 2 || val === 3) return val
   return 0
 }

@@ -5,11 +5,14 @@ import {Header} from '../src/Header'
 import {Metadata} from '../src/Metadata'
 import {RenderTime} from '../src/shared'
 
-type Props = (TimelineProps & {now: number; canonical: string}) | {session: Session; signIn: true}
+type FeedProps = TimelineProps & {now: number; canonical: string}
+type Props = FeedProps | {session: Session; signIn: true}
 
 export default function Home(props: Props) {
-  if ('signIn' in props) return <FollowingSignIn session={props.session} />
-  const {session, data, authors, filters, now, canonical, archive} = props
+  return <>{'signIn' in props ? <FollowingSignIn session={props.session} /> : <Feed {...props} />}</>
+}
+
+function feedTitle({filters, archive}: FeedProps) {
   const posts =
     filters.kind === 'article'
       ? 'Articles'
@@ -18,16 +21,21 @@ export default function Home(props: Props) {
         : archive
           ? 'Older posts'
           : 'Latest posts'
-  const title = filters.topic ? posts + ' in #' + filters.topic : posts
+  return filters.topic ? posts + ' in #' + filters.topic : posts
+}
+
+function Feed(props: FeedProps) {
   return (
-    <RenderTime value={now}>
+    <RenderTime value={props.now}>
       <Metadata
-        title={authors ? 'Following' : title}
-        canonical={authors ? undefined : canonical}
-        noindex={!!authors || !!filters.q || !data.items.length}
-        description={authors ? undefined : title + ' from people who write and build on the web with Slug.'}
+        title={props.authors ? 'Following' : feedTitle(props)}
+        canonical={props.authors ? undefined : props.canonical}
+        noindex={!!props.authors || !!props.filters.q || !props.data.items.length}
+        description={
+          props.authors ? undefined : feedTitle(props) + ' from people who write and build on the web with Slug.'
+        }
       />
-      <Header session={session} filters={filters} />
+      <Header session={props.session} filters={props.filters} />
       <Timeline {...props} />
     </RenderTime>
   )

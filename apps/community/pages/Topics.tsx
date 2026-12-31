@@ -8,6 +8,5 @@ type Props =
   | {session: Session; signIn: true}
 
 export default function Directory(props: Props) {
-  if ('signIn' in props) return <FollowingSignIn session={props.session} />
-  return <TopicsPage {...props} />
+  return <>{'signIn' in props ? <FollowingSignIn session={props.session} /> : <TopicsPage {...props} />}</>
 }
